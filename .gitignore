@@ -40,3 +40,4 @@ Thumbs.db
 # Local deliverables, model staging, diagnostics and document scratch files.
 /output/
 /tmp/
+/.codex-tmp/

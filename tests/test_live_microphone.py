@@ -128,6 +128,36 @@ def test_device_validation_rejects_missing_input() -> None:
         validate_live_input_device(None, sounddevice_module=sd)
 
 
+def test_wasapi_conversion_negotiated_and_used_for_stream() -> None:
+    class WasapiDevice(FakeSoundDevice):
+        @staticmethod
+        def query_devices(index: int | None = None) -> Any:
+            device = dict(FakeSoundDevice.query_devices()[0], hostapi=3)
+            return [device] if index is None else device
+
+        @staticmethod
+        def query_hostapis(index: int) -> dict[str, str]:
+            assert index == 3
+            return {"name": "Windows WASAPI"}
+
+        @staticmethod
+        def WasapiSettings(*, auto_convert: bool) -> bool:  # noqa: N802
+            return auto_convert
+
+        def check_input_settings(self, **kwargs: object) -> None:
+            if not kwargs.get("extra_settings"):
+                raise RuntimeError("invalid sample rate")
+            super().check_input_settings(**kwargs)
+
+    capture, _, sd = make_capture(sd=WasapiDevice())
+    assert capture.device.wasapi_auto_convert
+    assert sd.settings and sd.settings["extra_settings"] is True
+    capture.start()
+    assert sd.stream_kwargs and sd.stream_kwargs["extra_settings"] is True
+    assert sd.stream_kwargs["blocksize"] == 512
+    capture.close()
+
+
 def test_callback_copies_mono_block_and_preserves_sequence() -> None:
     audio_queue: queue.Queue[object] = queue.Queue(maxsize=2)
     capture, event, _ = make_capture(audio_queue)

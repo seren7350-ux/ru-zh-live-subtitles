@@ -133,6 +133,7 @@ def _translate_audio(args: argparse.Namespace) -> int:
         asr_model=args.asr_model,
         asr_provider=args.asr_provider,
         translation_engine=args.translation_engine,
+        **({"glossary": args.glossary} if args.glossary is not None else {}),
         translation_model=args.translation_model,
         device=args.device,
         num_beams=args.num_beams,
@@ -264,6 +265,7 @@ def _live_vad(args: argparse.Namespace) -> int:
         print(f"Chunk {sequence}: speech_probability={probability:.6f}", flush=True)
 
     session = LiveVadSession(
+        retain_segments=False,
         device_index=args.device,
         duration=args.duration,
         queue_size=args.audio_queue_size,
@@ -412,6 +414,7 @@ def _live_terminal(args: argparse.Namespace) -> int:
         asr_model=args.asr_model,
         asr_provider=args.asr_provider,
         translation_engine=args.translation_engine,
+        glossary=args.glossary,
         translation_model=args.translation_model,
         translation_device=args.translation_device,
         num_beams=args.num_beams,
@@ -534,6 +537,7 @@ def _translate_text(args: argparse.Namespace) -> int:
         args.device,
         args.num_beams,
         args.max_new_tokens,
+        **({"glossary": args.glossary} if args.glossary is not None else {}),
     )
     translation = translator.translate(args.text)
     metrics = translator.last_metrics
@@ -564,6 +568,7 @@ def _benchmark_translation(args: argparse.Namespace) -> int:
         args.device,
         args.num_beams,
         args.max_new_tokens,
+        **({"glossary": args.glossary} if args.glossary is not None else {}),
     )
     summary = run_benchmark(
         translator,
@@ -766,6 +771,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("auto", "cpu", "cuda"),
         default=DEFAULT_TRANSLATION_DEVICE,
     )
+    live_terminal.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
     live_terminal.add_argument("--num-beams", type=int, default=1)
     live_terminal.add_argument("--max-new-tokens", type=int, default=256)
     live_terminal.add_argument(
@@ -829,6 +835,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_TRANSLATION_DEVICE,
         help="translation device; auto prefers CUDA and falls back to CPU",
     )
+    translate_audio.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
     translate_audio.add_argument("--num-beams", type=int, default=1)
     translate_audio.add_argument("--max-new-tokens", type=int, default=256)
     translate_audio.set_defaults(handler=_translate_audio)
@@ -852,6 +859,7 @@ def build_parser() -> argparse.ArgumentParser:
     translate.add_argument(
         "--device", choices=("auto", "cpu", "cuda"), default=DEFAULT_TRANSLATION_DEVICE
     )
+    translate.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
     translate.add_argument("--num-beams", type=int, default=1)
     translate.add_argument("--max-new-tokens", type=int, default=256)
     translate.set_defaults(handler=_translate_text)
@@ -863,6 +871,7 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument(
         "--device", choices=("auto", "cpu", "cuda"), default=DEFAULT_TRANSLATION_DEVICE
     )
+    benchmark.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
     benchmark.add_argument("--num-beams", type=int, default=1)
     benchmark.add_argument("--max-new-tokens", type=int, default=256)
     benchmark.add_argument("--warmup-runs", type=int, default=1)

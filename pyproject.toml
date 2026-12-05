@@ -36,6 +36,7 @@ translation = [
 packaging = [
     "PyInstaller==6.21.0",
 ]
+translation-int8 = ["ctranslate2==4.9.2", "tokenizers>=0.22,<1"]
 
 [project.scripts]
 live-subtitles = "live_subtitles.cli:main"

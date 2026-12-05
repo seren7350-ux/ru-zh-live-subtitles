@@ -80,6 +80,25 @@ def test_import_does_not_load_model(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls == []
 
 
+def test_live_audio_is_passed_to_onnx_asr_with_its_rate(monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np
+
+    model, _ = install_fake_runtime(monkeypatch)
+    samples = np.array([0.2, 0.3], dtype=np.float32)
+    observed = []
+
+    def recognize(data, *, sample_rate):
+        observed.append((data, sample_rate))
+        return "речь"
+
+    monkeypatch.setattr(model, "recognize", recognize)
+    recognizer = GigaAMOnnxRecognizer()
+    assert recognizer.transcribe_samples(samples, 8000) == "речь"
+    assert observed[0][0] is samples
+    assert observed[0][1] == 8000
+    assert recognizer.last_metrics.audio_duration_seconds == pytest.approx(2 / 8000)
+
+
 def test_model_load_is_deferred_and_happens_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     audio = write_wav(tmp_path / "speech.wav")
     model, load_calls = install_fake_runtime(monkeypatch, results=["one", "two"])

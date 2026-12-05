@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import queue
 import time
+from dataclasses import replace
 from typing import Any, Callable
 
 import numpy as np
 
-from ..audio.recording import AudioDevice, AudioDeviceError, select_input_device
+from ..audio.recording import AudioDevice, select_input_device
 from .metrics import AudioBlock, CaptureMetrics
 from .vad_model import CHUNK_SAMPLES, SAMPLE_RATE
 
@@ -34,25 +35,29 @@ def validate_live_input_device(
     *,
     sounddevice_module: Any | None = None,
 ) -> tuple[Any, AudioDevice]:
-    """Select a real input and require native 16 kHz mono float32 support."""
+    """Negotiate 16 kHz mono, allowing the shared WASAPI engine to convert."""
 
     sd = sounddevice_module or _sounddevice()
+    selected = select_input_device(device_index, sd)
+    settings = dict(device=selected.index, channels=CHANNELS, dtype=DTYPE, samplerate=SAMPLE_RATE)
     try:
-        selected = select_input_device(device_index, sd)
-    except AudioDeviceError:
-        raise
-    try:
-        sd.check_input_settings(
-            device=selected.index,
-            channels=CHANNELS,
-            dtype=DTYPE,
-            samplerate=SAMPLE_RATE,
-        )
+        sd.check_input_settings(**settings)
     except Exception as exc:
-        raise MicrophoneCaptureError(
-            f"Input device {selected.index} ({selected.name}) cannot open as mono float32 "
-            f"at {SAMPLE_RATE} Hz: {exc}"
-        ) from exc
+        message = (f"Input device {selected.index} ({selected.name}) cannot open as mono "
+                   f"float32 at {SAMPLE_RATE} Hz: {exc}")
+        try:
+            host = sd.query_hostapis(sd.query_devices(selected.index)["hostapi"])
+        except Exception:
+            raise MicrophoneCaptureError(message) from exc
+        if host["name"] != "Windows WASAPI":
+            raise MicrophoneCaptureError(message) from exc
+        try:
+            sd.check_input_settings(**settings, extra_settings=sd.WasapiSettings(auto_convert=True))
+        except Exception as fallback_error:
+            raise MicrophoneCaptureError(
+                f"{message}. WASAPI shared conversion also failed: {fallback_error}"
+            ) from fallback_error
+        selected = replace(selected, wasapi_auto_convert=True)
     return sd, selected
 
 
@@ -140,6 +145,7 @@ class MicrophoneCapture:
         if self.stream is not None:
             raise MicrophoneCaptureError("Microphone stream is already open.")
         try:
+            extra = self._sd.WasapiSettings(auto_convert=True) if self.device.wasapi_auto_convert else None
             self.stream = self._sd.InputStream(
                 device=self.device.index,
                 samplerate=SAMPLE_RATE,
@@ -147,6 +153,7 @@ class MicrophoneCapture:
                 dtype=DTYPE,
                 blocksize=CHUNK_SAMPLES,
                 callback=self.callback,
+                extra_settings=extra,
             )
             self.accepting = True
             self.stream.start()
@@ -154,7 +161,7 @@ class MicrophoneCapture:
             self.accepting = False
             self.close()
             raise MicrophoneCaptureError(
-                "Unable to start the microphone; check permission, native 16 kHz support, "
+                "Unable to start the microphone; check permission, 16 kHz stream support, "
                 f"and whether device {self.device.index} is busy: {exc}"
             ) from exc
 

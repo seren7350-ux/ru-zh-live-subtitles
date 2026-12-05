@@ -75,6 +75,21 @@ def test_pinned_model_ids_and_revisions_are_canonical() -> None:
     assert model_assets.NLLB_REVISION == "f8d333a098d19b4fd9a8b18f94170487ad3f821d"
 
 
+def test_ct2_preflight_tracks_selected_derivative(tmp_path, monkeypatch):
+    root, hub = make_ready_tree(tmp_path, monkeypatch)
+    derivative = tmp_path / "int8"
+    derivative.mkdir()
+    def check():
+        return model_assets.quick_check_model_assets(model_root=root, hf_cache_roots=[hub],
+                                                     ct2_directory=derivative)
+    assert [model.key for model in check().missing_models] == ["nllb-ct2-int8"]
+    for name in model_assets.NLLB_CT2_SPEC.required_files:
+        (derivative / name).write_bytes(b"x")
+    report = check()
+    assert report.ready
+    assert model_assets.NLLB_MODEL_ID not in [status.model_id for status in report.statuses]
+
+
 def test_hf_cache_priority_preserves_explicit_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import numpy as np
 
 from live_subtitles.asr.gigaam_onnx import AsrError, RecognitionMetrics
 from live_subtitles.config import (
@@ -104,6 +105,29 @@ def make_pipeline(
         clock=lambda: next(clock_values),
     )
     return pipeline, recognizer_creations, translator_creations
+
+
+def test_live_sample_input_preserves_float_audio_and_backend_errors():
+    class MemoryRecognizer(FakeRecognizer):
+        def transcribe_samples(self, samples, sample_rate=16_000):
+            assert sample_rate == 16_000
+            assert samples is audio
+            if self.error:
+                raise self.error
+            return self.text
+
+    audio = np.array([0.000001, -0.000001], dtype=np.float32)
+    recognizer = MemoryRecognizer()
+    pipeline, _, _ = make_pipeline(recognizer, FakeTranslator())
+    assert pipeline.supports_sample_input
+    assert pipeline.transcribe_samples(audio, 16_000) == (recognizer.text, recognizer.last_metrics)
+    recognizer.error = AsrError("native sample error")
+    with pytest.raises(PipelineAsrError, match="native sample error"):
+        pipeline.transcribe_samples(audio, 16_000)
+    assert not recognizer.calls
+
+    old_pipeline, _, _ = make_pipeline(FakeRecognizer(), FakeTranslator())
+    assert not old_pipeline.supports_sample_input
 
 
 def test_preparation_reports_stages_and_can_cancel_before_translation():

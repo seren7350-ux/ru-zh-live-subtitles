@@ -105,6 +105,26 @@ def test_processor_preserves_order_is_serial_and_removes_all_temp_wavs() -> None
     assert metrics.worker_exited
 
 
+def test_sample_pipeline_processes_original_audio_even_without_a_writable_tempdir(tmp_path) -> None:
+    source = segment()
+
+    class SamplePipeline(FakePipeline):
+        supports_sample_input = True
+
+        def transcribe_samples(self, samples, sample_rate):
+            assert samples is source.samples
+            assert not samples.flags.writeable
+            assert sample_rate == 16_000
+            return "речь", SimpleNamespace(recognition_seconds=0.01)
+
+    processor = SegmentProcessor(SamplePipeline(), temp_directory=tmp_path / "absent")
+    processor.start()
+    processor.enqueue(1, source)
+    processor.finish()
+    assert processor.results[0].succeeded
+    assert processor.metrics().temp_files_created == 0
+
+
 def test_segment_asr_error_is_reported_and_next_segment_continues() -> None:
     pipeline = FakePipeline(fail_first_asr=True)
     processor = SegmentProcessor(pipeline, queue_size=2)

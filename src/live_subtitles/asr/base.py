@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+import numpy as np
+
 
 class AsrError(RuntimeError):
     """Base class for user-facing ASR errors from any backend."""
@@ -23,6 +25,28 @@ class ModelLoadError(AsrError):
 
 class AudioTranscriptionError(AsrError):
     """Raised when an ASR backend cannot recognize the input audio."""
+
+
+def mono_float_samples(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+    """Validate mono floating-point input and preserve the capture's float32 precision."""
+
+    if not isinstance(sample_rate, (int, np.integer)) or sample_rate <= 0:
+        raise InvalidAudioFileError("Sample rate must be a positive integer.")
+    values = np.asarray(samples)
+    if values.ndim != 1 or values.dtype.kind != "f":
+        raise InvalidAudioFileError("Expected one-dimensional floating-point mono samples.")
+    values = np.ascontiguousarray(values, dtype=np.float32)
+    if not np.isfinite(values).all():
+        raise InvalidAudioFileError("Audio samples must be finite.")
+    return values
+
+
+@runtime_checkable
+class SampleSpeechRecognizer(Protocol):
+    """Optional fast path for completed VAD segments already in memory."""
+
+    def transcribe_samples(self, samples: np.ndarray, sample_rate: int = 16_000) -> str:
+        ...
 
 
 @dataclass(frozen=True)

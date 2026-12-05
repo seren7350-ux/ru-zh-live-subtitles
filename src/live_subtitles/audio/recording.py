@@ -25,6 +25,7 @@ class AudioDevice:
     max_input_channels: int
     default_sample_rate: float
     is_default: bool
+    wasapi_auto_convert: bool = False
 
 
 @dataclass(frozen=True)

@@ -143,6 +143,33 @@ def test_backend_satisfies_protocol_and_is_lazy() -> None:
     assert recognizer.last_metrics is None
 
 
+def test_transcribe_samples_preserves_sub_pcm16_detail_and_handles_read_only_input(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    recognizer, _, calls = recognizer_with_fakes(monkeypatch, tmp_path)
+    samples = np.array([1e-6, -1e-6], dtype=np.float32)
+    samples.setflags(write=False)
+    assert recognizer.transcribe_samples(samples) == "русский текст"
+    audio, _ = calls[0]
+    np.testing.assert_array_equal(audio.samples, samples)
+    assert audio.samples.flags.writeable
+    assert not samples.flags.writeable
+    assert recognizer.last_metrics.audio_duration_seconds == pytest.approx(2 / 16_000)
+
+
+@pytest.mark.parametrize(("samples", "rate"), [
+    (np.ones((2, 2), dtype=np.float32), 16_000),
+    (np.array([1], dtype=np.int16), 16_000),
+    (np.array([np.nan], dtype=np.float32), 16_000),
+    (np.ones(4, dtype=np.float32), 0),
+])
+def test_invalid_sample_input_fails_before_model_load(samples, rate) -> None:
+    recognizer = GigaAMMultilingualCtcRecognizer(snapshot_path=Path("unused"))
+    with pytest.raises(InvalidAudioFileError):
+        recognizer.transcribe_samples(samples, rate)
+    assert recognizer.model_load_count == 0
+
+
 def test_prepare_loads_once_with_fixed_local_identity(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

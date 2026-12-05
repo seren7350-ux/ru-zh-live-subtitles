@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from ..asr.base import AsrError, SpeechRecognizer
+import numpy as np
+
+from ..asr.base import AsrError, SampleSpeechRecognizer, SpeechRecognizer
 from ..asr.factory import create_recognizer
 from ..config import (
     DEFAULT_ASR_BACKEND,
@@ -77,6 +79,7 @@ class OfflineAudioTranslationPipeline:
         device: str = DEFAULT_TRANSLATION_DEVICE,
         num_beams: int = 1,
         max_new_tokens: int = 256,
+        glossary: Path | None = None,
         recognizer_factory: RecognizerFactory = create_recognizer,
         translator_factory: Callable[..., Any] = create_translator,
         clock: Callable[[], float] = time.perf_counter,
@@ -86,6 +89,7 @@ class OfflineAudioTranslationPipeline:
         self.asr_provider = asr_provider
         self.translation_engine = translation_engine
         self.translation_model = translation_model
+        self.glossary = glossary
         self.device = device
         self.num_beams = num_beams
         self.max_new_tokens = max_new_tokens
@@ -116,6 +120,7 @@ class OfflineAudioTranslationPipeline:
                 self.device,
                 self.num_beams,
                 self.max_new_tokens,
+                **({"glossary": self.glossary} if self.glossary is not None else {}),
             )
             self.translator_creation_count += 1
         return self._translator
@@ -152,9 +157,24 @@ class OfflineAudioTranslationPipeline:
         return self.prepare_metrics
 
     def transcribe_file(self, audio_path: Path) -> tuple[str, Any]:
+        return self._transcribe(lambda recognizer: recognizer.transcribe_file(audio_path))
+
+    @property
+    def supports_sample_input(self) -> bool:
+        return isinstance(self._get_recognizer(), SampleSpeechRecognizer)
+
+    def transcribe_samples(self, samples: np.ndarray, sample_rate: int) -> tuple[str, Any]:
+        def recognize(recognizer: SpeechRecognizer) -> str:
+            if not isinstance(recognizer, SampleSpeechRecognizer):
+                raise PipelineAsrError("The selected ASR backend requires a WAV file.")
+            return recognizer.transcribe_samples(samples, sample_rate)
+
+        return self._transcribe(recognize)
+
+    def _transcribe(self, recognize: Callable[[SpeechRecognizer], str]) -> tuple[str, Any]:
         try:
             recognizer = self._get_recognizer()
-            russian_text = str(recognizer.transcribe_file(audio_path)).strip()
+            russian_text = str(recognize(recognizer)).strip()
         except OfflinePipelineError:
             raise
         except AsrError as exc:

@@ -109,7 +109,7 @@ class SegmentProcessorMetrics:
 
 
 class SegmentProcessor:
-    """Serialize temporary-WAV ASR and translation on one bounded worker."""
+    """Run ASR and translation in order, using the recognizer's native input."""
 
     def __init__(
         self,
@@ -303,13 +303,18 @@ class SegmentProcessor:
         asr_seconds: float | None = None
         result: LiveSubtitleResult | None = None
         try:
-            path = self._temp_wav(item.segment)
             try:
                 diagnostic_logger().info(
                     "ASR stage started; segment=%d; audio_seconds=%.3f",
                     item.index, item.segment.duration_seconds,
                 )
-                russian_text, asr_metrics = self.pipeline.transcribe_file(path)
+                if getattr(self.pipeline, "supports_sample_input", False):
+                    russian_text, asr_metrics = self.pipeline.transcribe_samples(
+                        item.segment.samples, SAMPLE_RATE
+                    )
+                else:
+                    path = self._temp_wav(item.segment)
+                    russian_text, asr_metrics = self.pipeline.transcribe_file(path)
             except PipelineAsrError as exc:
                 diagnostic_logger().exception("ASR stage failed; segment=%d", item.index)
                 result = self._result_for_error(item, processing_started, "asr", exc)

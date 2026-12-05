@@ -5,11 +5,11 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 from ..config import (
     DEFAULT_ASR_BACKEND,
-    DEFAULT_ASR_MODEL,
     DEFAULT_PROVIDER,
     DEFAULT_TRANSLATION_DEVICE,
     DEFAULT_TRANSLATION_ENGINE,
@@ -56,13 +56,14 @@ class LiveTerminalSession:
         min_segment_ms: int = 300,
         max_segment_seconds: float = 15.0,
         asr_backend: str = DEFAULT_ASR_BACKEND,
-        asr_model: str = DEFAULT_ASR_MODEL,
+        asr_model: str | None = None,
         asr_provider: str = DEFAULT_PROVIDER,
         translation_engine: str = DEFAULT_TRANSLATION_ENGINE,
         translation_model: str | None = None,
         translation_device: str = DEFAULT_TRANSLATION_DEVICE,
         num_beams: int = 1,
         max_new_tokens: int = 256,
+        glossary: Path | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
         on_listening: Callable[[], None] | None = None,
         pipeline: OfflineAudioTranslationPipeline | None = None,
@@ -82,6 +83,7 @@ class LiveTerminalSession:
             device=translation_device,
             num_beams=num_beams,
             max_new_tokens=max_new_tokens,
+            glossary=glossary,
             clock=clock,
         )
         self.processor = SegmentProcessor(
@@ -94,6 +96,7 @@ class LiveTerminalSession:
             join_timeout=join_timeout,
         )
         self.vad_session = LiveVadSession(
+            retain_segments=False,
             device_index=device_index,
             duration=duration,
             queue_size=audio_queue_size,

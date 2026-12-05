@@ -191,6 +191,23 @@ def test_worker_flushes_segment_and_emits_callback(tmp_path: Path) -> None:
     assert emitted[0][0] == 1
 
 
+def test_streaming_session_counts_and_flushes_without_retaining_pcm(tmp_path: Path) -> None:
+    probabilities = [0.9] * 12 + [0.0] * 20 + [0.9] * 12
+    emitted_indices = []
+    session = LiveVadSession(
+        retain_segments=False,
+        vad=FakeVad(tmp_path, probabilities),
+        sounddevice_module=FakeSoundDevice(blocks=len(probabilities)),
+        on_segment=lambda index, segment: emitted_indices.append(index),
+    )
+    session._sleeper = lambda seconds: session.request_stop()
+    result = session.run()
+    assert result.succeeded
+    assert result.segments == ()
+    assert result.metrics.detected_segments == 2
+    assert emitted_indices == [1, 2]
+
+
 def test_worker_passes_vad_probability_to_segmenter(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

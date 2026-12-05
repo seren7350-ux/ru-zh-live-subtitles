@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, Callable
 
 from ..diagnostic_logging import (
@@ -16,6 +17,7 @@ from ..diagnostic_logging import (
     diagnostic_logger,
     sanitize_diagnostic_text,
 )
+from ..config import DEFAULT_ASR_BACKEND
 from ..pipeline.offline_file import OfflineAudioTranslationPipeline
 from ..realtime.live_subtitles import LiveTerminalSession
 from ..realtime.vad_model import SileroOnnxVad
@@ -47,7 +49,7 @@ class LiveWorkerConfig:
     pre_roll_ms: int
     min_segment_ms: int
     max_segment_seconds: float
-    asr_model: str
+    asr_model: str | None
     asr_provider: str
     translation_engine: str
     translation_model: str | None
@@ -56,6 +58,8 @@ class LiveWorkerConfig:
     max_new_tokens: int
     session_id: str | None = None
     log_filename: str | None = None
+    glossary: Path | None = None
+    asr_backend: str = DEFAULT_ASR_BACKEND
 
 
 @dataclass(frozen=True)
@@ -327,12 +331,14 @@ def _build_session(
     on_listening: Callable[[], None],
 ) -> LiveTerminalSession:
     pipeline = OfflineAudioTranslationPipeline(
+        asr_backend=config.asr_backend,
         asr_model=config.asr_model,
         asr_provider=config.asr_provider,
         translation_engine=config.translation_engine,
         translation_model=config.translation_model,
         device=config.translation_device,
         num_beams=config.num_beams,
+        glossary=config.glossary,
         max_new_tokens=config.max_new_tokens,
     )
     return LiveTerminalSession(

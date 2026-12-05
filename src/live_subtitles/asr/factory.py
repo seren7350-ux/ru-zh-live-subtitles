@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from typing import Any
+from pathlib import Path
 
 from ..config import (
     DEFAULT_ASR_BACKEND,
+    ASR_BACKENDS,
+    GIGAAM_INT8_BACKEND,
     GIGAAM_MULTILINGUAL_BACKEND,
     LEGACY_ASR_MODEL,
     LEGACY_GIGAAM_ONNX_BACKEND,
 )
 from .base import ModelLoadError, SpeechRecognizer
+from ..model_assets import default_int8_asr_directory
 from .gigaam_multilingual_ctc import GigaAMMultilingualCtcRecognizer
 from .gigaam_onnx import GigaAMOnnxRecognizer
 
@@ -30,6 +34,12 @@ def create_recognizer(
             provider=provider,
             **kwargs,
         )
+    if backend == GIGAAM_INT8_BACKEND:
+        if provider.casefold() not in {"cpu", "cpuexecutionprovider"}:
+            raise ModelLoadError("GigaAM RNNT INT8 requires the CPU provider.")
+        return GigaAMOnnxRecognizer(model_name=LEGACY_ASR_MODEL, provider="CPUExecutionProvider",
+                                    int8_directory=Path(model_name) if model_name else default_int8_asr_directory(),
+                                    **kwargs)
     if backend == LEGACY_GIGAAM_ONNX_BACKEND:
         provider_aliases = {
             "cpu": "CPUExecutionProvider",
@@ -42,6 +52,5 @@ def create_recognizer(
             **kwargs,
         )
     raise ModelLoadError(
-        f"Unknown ASR backend {backend!r}. Select {GIGAAM_MULTILINGUAL_BACKEND!r} "
-        f"or {LEGACY_GIGAAM_ONNX_BACKEND!r}."
+        f"Unknown ASR backend {backend!r}. Select one of {', '.join(ASR_BACKENDS)}."
     )

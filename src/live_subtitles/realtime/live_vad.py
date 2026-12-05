@@ -71,6 +71,7 @@ class LiveVadSession:
         min_segment_ms: int = 300,
         max_segment_seconds: float = 15.0,
         output_dir: Path | None = None,
+        retain_segments: bool = True,
         show_probabilities: bool = False,
         vad: SileroOnnxVad | None = None,
         sounddevice_module: Any | None = None,
@@ -113,6 +114,7 @@ class LiveVadSession:
         self.min_segment_ms = min_segment_ms
         self.max_segment_seconds = max_segment_seconds
         self.output_dir = output_dir
+        self._retain_segments = retain_segments or output_dir is not None
         self.show_probabilities = show_probabilities
         self.vad = vad or SileroOnnxVad()
         self._sd = sounddevice_module
@@ -128,6 +130,8 @@ class LiveVadSession:
         self._worker_exited = threading.Event()
         self._worker_error: str | None = None
         self._segments: list[AudioSegment] = []
+        self._detected_segments = 0
+        self._forced_segments = 0
         self._timings = TimingAccumulator()
         self._queue_waits = TimingAccumulator()
         self._processed_blocks = 0
@@ -166,6 +170,14 @@ class LiveVadSession:
         self.device = device
         self._prepared = True
         return device
+
+    def _emit_segment(self, segment: AudioSegment) -> None:
+        self._detected_segments += 1
+        self._forced_segments += int(segment.forced_split)
+        if self._retain_segments:
+            self._segments.append(segment)
+        if self.on_segment is not None:
+            self.on_segment(self._detected_segments, segment)
 
     def _worker(self) -> None:
         diagnostic_logger().info("VAD worker started")
@@ -209,16 +221,12 @@ class LiveVadSession:
                         probability,
                         item.started_at,
                     ):
-                        self._segments.append(segment)
-                        if self.on_segment is not None:
-                            self.on_segment(len(self._segments), segment)
+                        self._emit_segment(segment)
                 finally:
                     self._audio_queue.task_done()
             if clean_stop:
                 for segment in segmenter.flush():
-                    self._segments.append(segment)
-                    if self.on_segment is not None:
-                        self.on_segment(len(self._segments), segment)
+                    self._emit_segment(segment)
         except Exception as exc:
             diagnostic_logger().exception("VAD worker failed; processed_blocks=%d", self._processed_blocks)
             self._worker_error = f"VAD worker failed ({type(exc).__name__}): {exc}"
@@ -238,7 +246,7 @@ class LiveVadSession:
                 diagnostic_logger().info(
                     "VAD worker exited; reason=%s; processed_blocks=%d; segments=%d",
                     "infrastructure error" if self._worker_error else "stop signal",
-                    self._processed_blocks, len(self._segments),
+                    self._processed_blocks, self._detected_segments,
                 )
 
     def _request_worker_stop(self) -> None:
@@ -314,9 +322,6 @@ class LiveVadSession:
             stop_reason = "Ctrl+C"
         except Exception:
             diagnostic_logger().exception("Microphone/VAD session failed")
-            capture.close()
-            self._request_worker_stop()
-            worker.join(self.join_timeout)
             raise
         finally:
             capture.close()
@@ -355,8 +360,8 @@ class LiveVadSession:
             queue_final_depth=self._audio_queue.qsize(),
             portaudio_status_count=capture.metrics.portaudio_status_count,
             portaudio_status_texts=tuple(capture.metrics.portaudio_status_texts),
-            detected_segments=len(self._segments),
-            forced_segments=sum(segment.forced_split for segment in self._segments),
+            detected_segments=self._detected_segments,
+            forced_segments=self._forced_segments,
             ignored_short_segments=self._ignored_short_segments,
             saved_segments=len(output_paths),
             save_failures=len(save_errors),

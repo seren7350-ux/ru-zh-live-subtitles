@@ -14,18 +14,21 @@ from ..model_assets import (
     ModelAssetsModel,
     ModelAssetsReport,
     configure_offline_environment,
+    default_int8_asr_directory,
     display_path,
 )
 from ..runtime_paths import bundled_resource_path, is_frozen, subtitle_directory
 from ..subtitles import SrtSession
 from ..preferences import Preferences, BOOL_FIELDS, COLOR_FIELDS, NUM_FIELDS
 from ..config import (
-    DEFAULT_ASR_MODEL,
+    DEFAULT_ASR_BACKEND,
+    GIGAAM_INT8_BACKEND,
     DEFAULT_PROVIDER,
     DEFAULT_TRANSLATION_DEVICE,
     DEFAULT_TRANSLATION_ENGINE,
 )
 from ..translation.factory import TRANSLATION_ENGINES
+from ..translation.nllb_ct2 import default_ct2_directory
 from .controller import DemoOverlayController, GuiMetricsSnapshot, sanitize_message
 from .events import (
     FatalErrorEvent,
@@ -144,6 +147,9 @@ def add_gui_subcommands(subparsers: Any) -> None:
         ),
     )
     live.add_argument("--device", type=int, help="input device number")
+    live.add_argument("--asr-backend", choices=(DEFAULT_ASR_BACKEND, GIGAAM_INT8_BACKEND),
+                      default=DEFAULT_ASR_BACKEND)
+    live.add_argument("--asr-model", help="Local model directory for the INT8 recognizer")
     live.add_argument(
         "--duration", type=_bounded_float(0.0, 3_600, "Duration"), default=0.0
     )
@@ -151,6 +157,7 @@ def add_gui_subcommands(subparsers: Any) -> None:
         "--translation-engine", choices=TRANSLATION_ENGINES, default=DEFAULT_TRANSLATION_ENGINE
     )
     live.add_argument("--translation-model")
+    live.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
     live.add_argument(
         "--translation-device",
         choices=("auto", "cpu", "cuda"),
@@ -876,9 +883,11 @@ def _live_overlay(args: argparse.Namespace) -> int:
             pre_roll_ms=args.pre_roll_ms,
             min_segment_ms=args.min_segment_ms,
             max_segment_seconds=args.max_segment_seconds,
-            asr_model=DEFAULT_ASR_MODEL,
+            asr_model=args.asr_model,
+            asr_backend=args.asr_backend,
             asr_provider=DEFAULT_PROVIDER,
             translation_engine=args.translation_engine,
+            glossary=args.glossary,
             translation_model=args.translation_model,
             translation_device=args.translation_device,
             num_beams=args.num_beams,
@@ -890,7 +899,12 @@ def _live_overlay(args: argparse.Namespace) -> int:
         controller,
         args,
         microphone_selector=selector,
-        model_assets=ModelAssetsModel(),
+        model_assets=ModelAssetsModel(
+            ct2_directory=(Path(args.translation_model or default_ct2_directory())
+                           if args.translation_engine == "nllb-ct2" else None),
+            asr_int8_directory=(Path(args.asr_model or default_int8_asr_directory())
+                                if args.asr_backend == GIGAAM_INT8_BACKEND else None),
+        ),
     )
     _log_live_exit_metrics(controller)
     for index, summary in enumerate(controller.summaries, start=1):

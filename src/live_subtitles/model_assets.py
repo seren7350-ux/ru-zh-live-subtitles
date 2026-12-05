@@ -129,6 +129,30 @@ LEGACY_GIGAAM_SPEC = ModelAssetSpec(
 
 ALL_MODEL_SPECS = (*MODEL_SPECS, LEGACY_GIGAAM_SPEC)
 
+# The converter packages the tokenizer and shared CT2 vocabulary with the
+# weights. This derivative can run on a computer without the FP32 snapshot.
+NLLB_CT2_SPEC = ModelAssetSpec(
+    key="nllb-ct2-int8", model_id=f"{NLLB_MODEL_ID} (CT2 INT8)",
+    cache_name=None, revision=NLLB_REVISION, license_id="CC-BY-NC-4.0",
+    required_files=("model.bin", "config.json", "shared_vocabulary.json", "tokenizer.json"),
+    expected_sizes=(),
+)
+
+GIGAAM_INT8_SPEC = ModelAssetSpec(
+    key="gigaam-v3-e2e-rnnt-int8", model_id="istupakov/gigaam-v3-onnx (E2E RNNT INT8)",
+    cache_name=None, revision=LEGACY_GIGAAM_REVISION, license_id="MIT",
+    required_files=("config.json", "v3_e2e_rnnt_vocab.txt", "v3_e2e_rnnt_encoder.int8.onnx",
+                    "v3_e2e_rnnt_decoder.int8.onnx", "v3_e2e_rnnt_joint.int8.onnx"),
+    expected_sizes=(("config.json", 135), ("v3_e2e_rnnt_vocab.txt", 13_354),
+                    ("v3_e2e_rnnt_encoder.int8.onnx", 224_570_477),
+                    ("v3_e2e_rnnt_decoder.int8.onnx", 1_159_170),
+                    ("v3_e2e_rnnt_joint.int8.onnx", 687_791)),
+)
+
+
+def default_int8_asr_directory() -> Path:
+    return user_model_root() / GIGAAM_INT8_SPEC.key / LEGACY_GIGAAM_REVISION
+
 
 @dataclass(frozen=True)
 class ModelAssetStatus:
@@ -302,6 +326,8 @@ def quick_check_model_assets(
     *,
     model_root: Path | None = None,
     hf_cache_roots: Iterable[Path] | None = None,
+    ct2_directory: Path | None = None,
+    asr_int8_directory: Path | None = None,
 ) -> ModelAssetsReport:
     """Check paths, pinned refs, files and sizes without loading model runtimes."""
 
@@ -314,7 +340,9 @@ def quick_check_model_assets(
         candidates = ((managed_hf_home(resolved_model_root) / "hub").resolve(),)
 
     specs = (*MODEL_SPECS, LEGACY_GIGAAM_SPEC)
-    hf_specs = tuple(spec for spec in specs if spec.cache_name is not None)
+    hf_specs = tuple(spec for spec in specs if spec.cache_name is not None
+                     and (ct2_directory is None or spec.model_id != NLLB_MODEL_ID)
+                     and (asr_int8_directory is None or spec.model_id != GIGAAM_MODEL_ID))
     selected_root = candidates[0]
     selected_statuses = tuple(_check_hf_model(spec, selected_root) for spec in hf_specs)
     for candidate in candidates:
@@ -325,6 +353,10 @@ def quick_check_model_assets(
             break
 
     silero_spec = next(spec for spec in MODEL_SPECS if spec.cache_name is None)
+    if ct2_directory is not None:
+        selected_statuses += (_check_snapshot(NLLB_CT2_SPEC, ct2_directory.expanduser().resolve()),)
+    if asr_int8_directory is not None:
+        selected_statuses += (_check_snapshot(GIGAAM_INT8_SPEC, asr_int8_directory.expanduser().resolve()),)
     return ModelAssetsReport(
         model_root=resolved_model_root,
         hf_cache_root=selected_root,
@@ -418,12 +450,16 @@ def format_model_report(report: ModelAssetsReport) -> str:
 class ModelAssetsModel:
     """Small stateful wrapper used by Tk callbacks without polling."""
 
-    def __init__(self, *, model_root: Path | None = None) -> None:
+    def __init__(self, *, model_root: Path | None = None, ct2_directory: Path | None = None,
+                 asr_int8_directory: Path | None = None) -> None:
         self.model_root = model_root
+        self.ct2_directory = ct2_directory
+        self.asr_int8_directory = asr_int8_directory
         self._report: ModelAssetsReport | None = None
 
     def refresh(self) -> ModelAssetsReport:
-        self._report = quick_check_model_assets(model_root=self.model_root)
+        self._report = quick_check_model_assets(model_root=self.model_root, ct2_directory=self.ct2_directory,
+                                                asr_int8_directory=self.asr_int8_directory)
         return self._report
 
     def snapshot(self) -> ModelAssetsReport:

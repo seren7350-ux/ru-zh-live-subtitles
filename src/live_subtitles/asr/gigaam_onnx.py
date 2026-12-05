@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import importlib
+import os
 import time
 import warnings
 import wave
 from pathlib import Path
 from typing import Any, Callable
+
+import numpy as np
 
 from ..config import LEGACY_ASR_MODEL, LEGACY_PROVIDER
 from .base import (
@@ -17,6 +20,7 @@ from .base import (
     ModelLoadError,
     ProviderUnavailableError,
     RecognitionMetrics,
+    mono_float_samples,
 )
 
 
@@ -28,10 +32,12 @@ class GigaAMOnnxRecognizer:
         model_name: str = LEGACY_ASR_MODEL,
         provider: str = LEGACY_PROVIDER,
         *,
+        int8_directory: Path | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self.model_name = model_name
         self.provider = provider
+        self.int8_directory = int8_directory
         self._clock = clock
         self._model: Any | None = None
         self._model_load_seconds = 0.0
@@ -84,7 +90,17 @@ class GigaAMOnnxRecognizer:
         started = self._clock()
         try:
             onnx_asr = importlib.import_module("onnx_asr")
-            model = onnx_asr.load_model(self.model_name, providers=[self.provider])
+            if self.int8_directory is None:
+                model = onnx_asr.load_model(self.model_name, providers=[self.provider])
+            else:
+                ort = importlib.import_module("onnxruntime")
+                options = ort.SessionOptions()
+                options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+                options.inter_op_num_threads = 1
+                manager_type = importlib.import_module("onnx_asr.loader").Manager
+                manager = manager_type(sess_options=options, providers=[self.provider])
+                model = manager.create_asr(self.model_name, self.int8_directory.resolve(strict=True),
+                                           quantization="int8", offline=True)
         except Exception as exc:
             raise ModelLoadError(
                 f"Unable to load ASR model {self.model_name!r} with provider {self.provider!r}: {exc}"
@@ -96,12 +112,25 @@ class GigaAMOnnxRecognizer:
 
     def transcribe_file(self, path: Path) -> str:
         resolved, audio_duration = self._validate_wav(path)
+        return self._transcribe(resolved, audio_duration)
+
+    def transcribe_samples(self, samples: np.ndarray, sample_rate: int = 16_000) -> str:
+        values = mono_float_samples(samples, sample_rate)
+        return self._transcribe(values, values.size / sample_rate, sample_rate=sample_rate)
+
+    def _transcribe(
+        self, audio: Path | np.ndarray, audio_duration: float, *, sample_rate: int = 16_000
+    ) -> str:
         model = self._load_model()
         started = self._clock()
         try:
-            raw_result = model.recognize(resolved)
+            if isinstance(audio, Path):
+                raw_result = model.recognize(audio)
+            else:
+                raw_result = model.recognize(audio, sample_rate=sample_rate) if audio.size else ""
         except Exception as exc:
-            raise AudioTranscriptionError(f"Unable to recognize audio from {resolved}: {exc}") from exc
+            source = audio.name if isinstance(audio, Path) else "speech segment"
+            raise AudioTranscriptionError(f"Unable to recognize audio from {source!r}: {exc}") from exc
         recognition_seconds = self._clock() - started
         rtf = recognition_seconds / audio_duration if audio_duration > 0 else None
         self.last_metrics = RecognitionMetrics(

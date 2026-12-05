@@ -70,6 +70,10 @@ class VadSegmenter:
         self.pre_roll_samples = round(sample_rate * pre_roll_ms / 1000)
         self.min_segment_samples = round(sample_rate * min_segment_ms / 1000)
         self.max_segment_samples = round(sample_rate * max_segment_seconds)
+        # Near the cap, a sustained pause can release a long sentence before a
+        # hard cut lands inside the next word. Keep normal endpointing elsewhere.
+        self._long_segment_samples = self.max_segment_samples * 2 // 3
+        self._short_pause_samples = min(self.min_silence_samples, 4 * chunk_samples)
         self.reset()
 
     def reset(self) -> None:
@@ -143,7 +147,8 @@ class VadSegmenter:
             )
 
         if forced_split:
-            overlap_start = max(start_sample, end_sample - self.pre_roll_samples)
+            overlap = min(self.pre_roll_samples, self.max_segment_samples // 2)
+            overlap_start = max(start_sample, end_sample - overlap)
             self._pre_roll = self._records_after(overlap_start)
         else:
             self._pre_roll = self._records_after(end_sample)
@@ -203,13 +208,19 @@ class VadSegmenter:
                 self._silence_samples = 0
 
         completed: AudioSegment | None = None
-        if self._silence_samples >= self.min_silence_samples:
+        duration = self._next_sample - self._segment_records[0].start_sample
+        silence_needed = (
+            self._short_pause_samples
+            if duration >= self._long_segment_samples
+            else self.min_silence_samples
+        )
+        if self._silence_samples >= silence_needed:
             end_sample = min(
                 self._next_sample,
                 self._last_speech_end_sample + self.speech_pad_samples,
             )
             completed = self._finish(end_sample, forced_split=False)
-        elif self._next_sample - self._segment_records[0].start_sample >= self.max_segment_samples:
+        elif duration >= self.max_segment_samples:
             completed = self._finish(self._next_sample, forced_split=True)
         return (completed,) if completed is not None else ()
 

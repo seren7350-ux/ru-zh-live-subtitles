@@ -33,6 +33,7 @@ from .base import (
     ModelLoadError,
     ProviderUnavailableError,
     RecognitionMetrics,
+    mono_float_samples,
 )
 
 SAMPLE_RATE = 16_000
@@ -192,6 +193,11 @@ def _read_pcm_wav(path: Path) -> _WaveAudio:
             sample_rate = wav_file.getframerate()
             frame_count = wav_file.getnframes()
             compression = wav_file.getcomptype()
+            if sample_rate > 0 and frame_count > sample_rate * MAX_SHORT_AUDIO_SECONDS:
+                raise AudioTranscriptionError(
+                    "GigaAM Multilingual short-file recognition accepts at most 25 seconds; "
+                    "keep using the existing Silero VAD segmentation for longer audio."
+                )
             payload = wav_file.readframes(frame_count)
     except (OSError, EOFError, wave.Error) as exc:
         raise InvalidAudioFileError(f"Unable to read WAV audio {path.name!r}: {exc}") from exc
@@ -201,6 +207,8 @@ def _read_pcm_wav(path: Path) -> _WaveAudio:
         raise InvalidAudioFileError(
             "Only uncompressed PCM WAV with 8-, 16-, 24-, or 32-bit samples is supported."
         )
+    if len(payload) != frame_count * channels * width:
+        raise InvalidAudioFileError("WAV PCM payload is truncated.")
     try:
         if width == 1:
             samples = (np.frombuffer(payload, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
@@ -219,7 +227,7 @@ def _read_pcm_wav(path: Path) -> _WaveAudio:
             samples = np.frombuffer(payload, dtype="<i4").astype(np.float32) / 2147483648.0
         if samples.size % channels:
             raise ValueError("sample count is not divisible by channel count")
-        mono = samples.reshape(-1, channels).mean(axis=1, dtype=np.float32)
+        mono = samples if channels == 1 else samples.reshape(-1, channels).mean(axis=1, dtype=np.float32)
     except (ValueError, MemoryError) as exc:
         raise InvalidAudioFileError(f"WAV PCM payload is invalid: {exc}") from exc
     duration = frame_count / sample_rate
@@ -350,11 +358,22 @@ class GigaAMMultilingualCtcRecognizer:
     def transcribe_file(self, path: Path) -> str:
         resolved = self._validate_path(path)
         audio = _read_pcm_wav(resolved)
-        if audio.duration_seconds > MAX_SHORT_AUDIO_SECONDS:
+        return self._transcribe(audio, resolved.name)
+
+    def transcribe_samples(self, samples: np.ndarray, sample_rate: int = SAMPLE_RATE) -> str:
+        values = mono_float_samples(samples, sample_rate)
+        duration = values.size / sample_rate
+        if duration > MAX_SHORT_AUDIO_SECONDS:
             raise AudioTranscriptionError(
-                "GigaAM Multilingual short-file recognition accepts at most 25 seconds; "
-                "keep using the existing Silero VAD segmentation for longer audio."
+                "GigaAM Multilingual segment recognition accepts at most 25 seconds."
             )
+        # VAD freezes arrays queued for processing. Torch requires a writable
+        # backing array for from_numpy, even inside inference_mode.
+        if not values.flags.writeable:
+            values = values.copy()
+        return self._transcribe(_WaveAudio(values, sample_rate, duration), "speech segment")
+
+    def _transcribe(self, audio: _WaveAudio, source: str) -> str:
         model = self._load_model()
         started = self._clock()
         try:
@@ -369,7 +388,7 @@ class GigaAMMultilingualCtcRecognizer:
             if isinstance(exc, AudioTranscriptionError):
                 raise
             raise AudioTranscriptionError(
-                f"Unable to recognize WAV audio {resolved.name!r}: {exc}"
+                f"Unable to recognize audio {source!r}: {exc}"
             ) from exc
         recognition_seconds = self._clock() - started
         duration = audio.duration_seconds

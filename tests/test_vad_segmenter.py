@@ -97,6 +97,40 @@ def test_flush_finishes_active_speech() -> None:
     assert flushed[0].end_sample == 1536
 
 
+def test_long_sentence_releases_in_short_pause_without_repeating_audio() -> None:
+    vad = segmenter(max_segment_seconds=1, min_silence_ms=600)
+    # Include the chunk index in the signal to check both sides of the seam.
+    probabilities = [0.9] * 24 + [0.1] * 4 + [0.9] * 12
+    source = np.repeat(np.arange(len(probabilities), dtype=np.float32), 512)
+    emitted = []
+    for index, probability in enumerate(probabilities):
+        offset = index * 512
+        emitted.extend(vad.process(source[offset:offset + 512], probability, offset / 16_000))
+        if index == 27:
+            assert len(emitted) == 1
+    first, second = [*emitted, *vad.flush()]
+    assert not first.forced_split and not second.forced_split
+    assert first.end_sample <= second.start_sample
+    assert first.end_sample >= 24 * 512
+    assert second.start_sample <= 28 * 512
+    for part in (first, second):
+        np.testing.assert_array_equal(part.samples, source[part.start_sample:part.end_sample])
+
+
+def test_short_pause_early_in_sentence_keeps_context() -> None:
+    vad = segmenter(max_segment_seconds=2, min_silence_ms=600)
+    assert feed(vad, [0.9] * 10 + [0.1] * 4 + [0.9] * 3) == []
+    assert len(vad.flush()) == 1
+
+
+def test_large_preroll_cannot_consume_whole_next_hard_split() -> None:
+    vad = segmenter(max_segment_seconds=0.256, pre_roll_ms=500)
+    emitted = feed(vad, [0.9] * 24)
+    assert len(emitted) > 1
+    for first, second in zip(emitted, emitted[1:]):
+        assert second.end_sample - first.end_sample >= 4 * 512
+
+
 def test_reset_removes_old_stream_state() -> None:
     vad = segmenter()
     feed(vad, [0.8, 0.8])
