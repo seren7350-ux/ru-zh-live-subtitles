@@ -1,0 +1,70 @@
+{
+  "asr_onnx_revision": "ai-babai/gigaam-v4-onnx@b383b237364db47ff2e0682cde51be5396c97b7b",
+  "mt_revision": "tencent/Hy-MT3-1.8B-GGUF@02969629feae5b30a9c084179517a5de188f8862",
+  "int8_recipe": "benchmarks/quantize_streaming_encoder.py",
+  "files": [
+    {
+      "component": "ASR encoder",
+      "precision": "fp32",
+      "filename": "v4_rnnt_640ms_stream_step.onnx",
+      "bytes": 948130170,
+      "sha256": "b2d8533e213b950c632acfe4dcc726190792f006273239029fc617a83437b9c6"
+    },
+    {
+      "component": "ASR encoder",
+      "precision": "int8",
+      "filename": "v4_rnnt_640ms_stream_step.int8.onnx",
+      "bytes": 240130155,
+      "sha256": "c50f359136a199d824033c319a61cedb0b7278be7e1ce0135c5c849c4712986a"
+    },
+    {
+      "component": "ASR encoder",
+      "precision": "int4",
+      "filename": "v4_rnnt_640ms_stream_step.int4.onnx",
+      "bytes": 151006066,
+      "sha256": "4f4453af2721f0868df2deb9e5675d2982d71258bf609af4db179b540cfc190a"
+    },
+    {
+      "component": "translation",
+      "precision": "Q4_K_M",
+      "filename": "Hy-MT3-1.8B-Q4_K_M.gguf",
+      "bytes": 1348432160,
+      "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942"
+    },
+    {
+      "component": "translation",
+      "precision": "Q8_0",
+      "filename": "Hy-MT3-1.8B-Q8_0.gguf",
+      "bytes": 1908528448,
+      "sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8"
+    }
+  ],
+  "lecture_parquet_sha256": "a74e4be0a6683eae8f46ee18d8c1e868955353016560eb736f64a1b839e57782",
+  "fleurs_revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+  "fleurs_wav_sha256": {
+    "1819": "a866d2e5611280fcf4996e34bd36f8d0b247862376abf21fc7159997dba2e88f",
+    "1781": "af973f8eb0b51ea2086755c83c992f038aa1675e3a8c5416d169a7acf5e23db1",
+    "1926": "2151ecf5905e9dc9985f92980066ad9d567d62528765fdb20b8073aec7aabb7d",
+    "1917": "94f8d6991bf68469f4c2cd6a97b0850620f3ecd4398af7f9256cbf9756e67b86",
+    "1751": "5c13d635bc7826b5a08ec0f626a78f811603d0678d052cd093b6b685a956401d",
+    "1704": "1cea21905fd6c709ae5d58d91f71ea5423510615e56ac56807e176f50c7d1871",
+    "1692": "489cfd257f762cc3f500aa8a9fa59fe7219112607b202274b87fe5e80a05ca32",
+    "1852": "d21bb52c33727a9a9c8c0cf2235c873ab65d51f63ac10144a9a8a0287a45ee4b",
+    "1757": "1cc6876b7460ba7de908101998cc92775b8d1c1592ee3c1141962abbbd0349a4",
+    "1791": "74e8452cbb375d9444bfaaae8e20bfbef5e01afb9cc0c18259e0cd679ad798df",
+    "1903": "00c0679ad3a3c20003f21f9728dd9678558d7003ebad54417555418bf04309f5",
+    "1725": "839301df08214afb3f3b165398ed95fcd4318a3aa9a19d7aae3066d7dd20fa5f",
+    "1762": "b29dcc18ece5810e7b1d081bf21498a150609783ad13281c80815d0e4bae3c58",
+    "1668": "846524b2dcc30537ffb4334ddc6157c62b57eba6b81d836019cf50f617d090d4",
+    "1780": "946417219035d3e5aa5fe016490d16e168dc1ec1d6c599166af0d0f04d923811",
+    "1822": "9e4dfc7cdcc3d47d3bb9972f6bb99dfe7d5e655adf2f653d2e5b28e309073c53",
+    "1763": "89e84d3894c5ffa06a9e5bcd933ff3cdc712819f5c74acbea89c7e305c9a668f",
+    "1884": "d26c067c7eab73e672805b5e49dc6aa279883daa37d035375fef33786eaa7163",
+    "1722": "c43b650d54a126a4cecc163b3b166ee7f1fda35fec405bedd0c3bcbe9b52183c",
+    "1768": "5e8aa886e1bda3a643a859fd8f25c21a9cc269ac5e6d894c5320657c6f28f4bd",
+    "1891": "fd3aa9373b720e79e60ec7b9f220bea37d45854814ab309edff9e00e86b69b06",
+    "1962": "4ecdf80af86f168ba009b8c642ce5cab7de2e28efc48e1c601ca0e582916778c",
+    "1861": "667ebc018af20dea22573f3d374e3e1ad9667639e3aacd9860bcdf1a8bac5d74",
+    "1715": "0ca6c18b9189381dcdad83d26814f73b3f4d2d26dea6892371c2177d30e72ace"
+  }
+}

@@ -149,6 +149,7 @@ class LiveVadMetrics:
     session_creation_count: int
     worker_exited: bool
     microphone_closed: bool
+    empty_transcripts: int = 0
 
 
 def percentile(values: Sequence[float], requested: float) -> float:

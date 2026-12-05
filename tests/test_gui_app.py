@@ -14,10 +14,7 @@ from live_subtitles.gui import app
 from live_subtitles.gui.controller import GuiEventQueue, GuiMetrics
 from live_subtitles.gui.events import FatalErrorEvent, SegmentErrorEvent, StoppedEvent, SubtitleEvent
 from live_subtitles.gui.microphone_selector import MicrophoneSelectorModel
-from live_subtitles.model_assets import (
-    ModelAssetsReport,
-    ModelAssetStatus,
-)
+from live_subtitles.installed_assets import InstalledAssetsReport, AssetProblem
 from live_subtitles.gui.state import SubtitleViewState
 
 
@@ -308,7 +305,6 @@ def test_live_overlay_passes_cli_device_to_selector(
     ],
 )
 def test_live_overlay_autostart_uses_preference_unless_explicit(monkeypatch, saved, options, expected):
-    from live_subtitles.frozen_entry import default_arguments
 
     monkeypatch.setattr(app.Preferences, "load", lambda _self: saved)
     controller = Mock(summaries=(), last_result=None)
@@ -316,7 +312,7 @@ def test_live_overlay_autostart_uses_preference_unless_explicit(monkeypatch, sav
     monkeypatch.setattr(app, "_log_live_exit_metrics", lambda _controller: None)
     launch = Mock(return_value=0)
     monkeypatch.setattr(app, "_run_tk", launch)
-    args = build_parser().parse_args(default_arguments("windowed") + options)
+    args = build_parser().parse_args(["live-overlay"] + options)
     args.explicit_options = {"auto_start"} if options else set()
 
     assert app._live_overlay(args) == 0
@@ -348,32 +344,24 @@ def test_overlay_demo_has_no_microphone_selector(
 
 
 class FakeModelAssets:
-    def __init__(self, reports: list[ModelAssetsReport]) -> None:
+    def __init__(self, reports: list[InstalledAssetsReport]) -> None:
         self.reports = reports
         self.index = 0
         self.refresh_count = 0
 
-    def refresh(self) -> ModelAssetsReport:
+    def refresh(self) -> InstalledAssetsReport:
         self.refresh_count += 1
         report = self.reports[min(self.index, len(self.reports) - 1)]
         self.index += 1
         return report
 
-    def snapshot(self) -> ModelAssetsReport:
+    def snapshot(self) -> InstalledAssetsReport:
         return self.reports[min(max(self.index - 1, 0), len(self.reports) - 1)]
 
 
-def model_report(tmp_path: Path, *, ready: bool) -> ModelAssetsReport:
-    status = ModelAssetStatus(
-        key="nllb",
-        model_id="facebook/nllb-200-distilled-600M",
-        revision="f" * 40,
-        ready=ready,
-        location=tmp_path / "snapshot",
-        cache_root=tmp_path / "hub",
-        missing_files=() if ready else ("pytorch_model.bin",),
-    )
-    return ModelAssetsReport(tmp_path / "models", tmp_path / "hub", (status,))
+def model_report(tmp_path: Path, *, ready: bool) -> InstalledAssetsReport:
+    missing = () if ready else (AssetProblem("asr/streaming.json"),)
+    return InstalledAssetsReport(tmp_path / "models", missing)
 
 
 def test_missing_models_block_start_without_worker_or_microphone(
@@ -388,14 +376,13 @@ def test_missing_models_block_start_without_worker_or_microphone(
         controller,
         ui_poll_ms=50,
         model_assets=models,  # type: ignore[arg-type]
-        offline=True,
     )
     gui.start()
     assert controller.started == 0
     assert controller.device_indexes == []
     assert gui.state.status == "Model setup required"
     assert "pinned" not in gui.state.latest_error.lower()
-    assert "offline model bundle" in gui.state.latest_error
+    assert "offline installer" in gui.state.latest_error
     assert "not included" not in gui.state.latest_error
 
 
@@ -413,18 +400,15 @@ def test_recheck_success_allows_next_start(
         controller,
         ui_poll_ms=50,
         model_assets=models,  # type: ignore[arg-type]
-        offline=True,
     )
     gui.start()
     assert controller.started == 1
     assert gui.state.preparing
 
 
-def test_offline_cli_boolean_options() -> None:
-    parser = build_parser()
-    assert parser.parse_args(["live-overlay", "--offline"]).offline is True
-    assert parser.parse_args(["live-overlay", "--no-offline"]).offline is False
-
+def test_live_overlay_has_no_online_mode() -> None:
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["live-overlay", "--no-offline"])
 
 def test_invalid_microphone_blocks_start_before_preparing_or_process_creation(
     monkeypatch: pytest.MonkeyPatch,

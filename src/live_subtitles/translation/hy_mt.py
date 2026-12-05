@@ -1,0 +1,134 @@
+"""Local GGUF translation through one persistent CPU-only llama.cpp process."""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import re
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from .base import TranslationMetrics
+
+
+class HyTranslator:
+    engine = "hy-mt3"
+    actual_device = "cpu"
+
+    def __init__(self, executable: Path, model: Path, *, threads: int = 4,
+                 glossary: Path | None = None):
+        self.executable = executable.resolve(strict=True)
+        self.model = model.resolve(strict=True)
+        self.threads = threads
+        self.model_name = self.model.name
+        self.dtype = self.model.stem.split("-")[-1]
+        self.model_load_count = self.tokenizer_load_count = 0
+        self.total_load_seconds = 0.
+        self.last_metrics = None
+        self._job = None
+        self._terms = {}
+        if glossary is not None:
+            entries = json.loads(glossary.read_text(encoding="utf8"))
+            if not isinstance(entries, dict) or len(entries) > 256:
+                raise ValueError("Expected a Russian to Chinese terminology dictionary.")
+            for key, value in entries.items():
+                if not isinstance(value, str) or not 0 < len(key.strip()) <= 160 or not 0 < len(value.strip()) <= 160:
+                    raise ValueError("Invalid terminology entry.")
+                self._terms[key.casefold()] = value.strip()
+        names = sorted(self._terms, key=len, reverse=True)
+        self._matches = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I)
+                         if names else None)
+        self._child = None
+        self._key = secrets.token_hex(32)
+        self._http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def _request(self, path, payload=None, timeout=60):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf8") if payload is not None else None
+        request = urllib.request.Request(self._url + path, data=body, headers={
+            "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
+        })
+        with self._http.open(request, timeout=timeout) as response:
+            return json.load(response)
+
+    def prepare(self):
+        if self._child is not None and self._child.poll() is None:
+            return self.total_load_seconds
+        self.close()
+        started = time.perf_counter()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        self._url = f"http://127.0.0.1:{port}"
+        self._child = subprocess.Popen([
+            str(self.executable), "--model", str(self.model), "--host", "127.0.0.1", "--port", str(port),
+            "--offline", "-ngl", "0", "--threads", str(self.threads), "--threads-batch", str(self.threads),
+            "--parallel", "1", "--ctx-size", "2048", "--jinja", "--no-webui", "--api-key", self._key,
+        ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            if os.name == "nt":
+                from .windows_job import ChildProcessJob
+                self._job = ChildProcessJob(self._child)
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                if self._child.poll() is not None:
+                    raise RuntimeError(f"Local translation process exited with code {self._child.returncode}.")
+                try:
+                    if self._request("/health", timeout=1).get("status") == "ok":
+                        self.total_load_seconds = time.perf_counter() - started
+                        self.tokenizer_load_count += 1
+                        self.model_load_count += 1
+                        return self.total_load_seconds
+                except (OSError, urllib.error.URLError):
+                    pass
+                time.sleep(0.1)
+            raise TimeoutError("Local translator startup timed out.")
+        except BaseException:
+            self.close()
+            raise
+
+    def translate(self, source: str, *, previous: str = "", terms: dict | None = None) -> str:
+        if not source.strip():
+            raise ValueError("Translation requires non-empty Russian text.")
+        if len(source) > 2000:
+            raise ValueError("Russian subtitle exceeds the input limit.")
+        self.prepare()
+        start = time.perf_counter()
+        if terms is None and self._matches:
+            terms = {m.group(): self._terms[m.group().casefold()] for m in self._matches.finditer(source)
+                     if m.group().casefold() in self._terms}
+        prefix = ""
+        if previous:
+            prefix += "参考上文：\n" + previous[-320:] + "\n\n"
+        if terms:
+            prefix += "参考下面的翻译：\n" + "\n".join(f"{k} 翻译成 {v}" for k,v in terms.items()) + "\n\n"
+        prompt = prefix + "将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n" + source
+        result = self._request("/v1/chat/completions", {
+            "model": self.model.name, "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,
+            "chat_template_kwargs": {"enable_thinking": False},
+        })
+        choice = result["choices"][0]
+        text = choice["message"]["content"].strip()
+        if not text or choice["finish_reason"] == "length":
+            raise RuntimeError("Local translation was empty or exceeded its output limit.")
+        self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
+            time.perf_counter()-start, len(source), len(text), "cpu", self.dtype, 0, self.last_metrics is None)
+        return text
+
+    def close(self):
+        proc, self._child = self._child, None
+        job, self._job = self._job, None
+        if job is not None:
+            job.close()
+        if proc is not None and proc.poll() is None:
+            if job is None:
+                proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()

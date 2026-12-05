@@ -1,0 +1,12 @@
+{
+  "installer_sha256": "482e862d33fdf20b88a20b3e07716133ae2b7ba05ffa018d5e6b2105299ef025",
+  "installer_bytes": 2394088386,
+  "runtime_files": 1125,
+  "target": "isolated directory, same Windows host",
+  "setup_exit": 0,
+  "installed_probe_exit": 0,
+  "overlay_window": true,
+  "overlay_exit": 0,
+  "valley_window_blocks": 64,
+  "source_tests_passed": 423
+}

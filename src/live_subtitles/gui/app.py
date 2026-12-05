@@ -10,25 +10,10 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio.recording import AudioDeviceError
 from ..diagnostic_logging import diagnostic_logger
-from ..model_assets import (
-    ModelAssetsModel,
-    ModelAssetsReport,
-    configure_offline_environment,
-    default_int8_asr_directory,
-    display_path,
-)
+from ..installed_assets import InstalledAssets, InstalledAssetsReport, display_path
 from ..runtime_paths import bundled_resource_path, is_frozen, subtitle_directory
 from ..subtitles import SrtSession
 from ..preferences import Preferences, BOOL_FIELDS, COLOR_FIELDS, NUM_FIELDS
-from ..config import (
-    DEFAULT_ASR_BACKEND,
-    GIGAAM_INT8_BACKEND,
-    DEFAULT_PROVIDER,
-    DEFAULT_TRANSLATION_DEVICE,
-    DEFAULT_TRANSLATION_ENGINE,
-)
-from ..translation.factory import TRANSLATION_ENGINES
-from ..translation.nllb_ct2 import default_ct2_directory
 from .controller import DemoOverlayController, GuiMetricsSnapshot, sanitize_message
 from .events import (
     FatalErrorEvent,
@@ -141,32 +126,13 @@ def add_gui_subcommands(subparsers: Any) -> None:
     live = subparsers.add_parser(
         "live-overlay",
         help="show offline VAD/ASR/translation in an always-on-top Tk overlay",
-        description=(
-            "VAD-segmented short-file offline ASR/translation overlay; this is not native "
-            "streaming ASR."
-        ),
+        description="Offline Russian speech recognition and Chinese subtitles.",
     )
     live.add_argument("--device", type=int, help="input device number")
-    live.add_argument("--asr-backend", choices=(DEFAULT_ASR_BACKEND, GIGAAM_INT8_BACKEND),
-                      default=DEFAULT_ASR_BACKEND)
-    live.add_argument("--asr-model", help="Local model directory for the INT8 recognizer")
     live.add_argument(
         "--duration", type=_bounded_float(0.0, 3_600, "Duration"), default=0.0
     )
-    live.add_argument(
-        "--translation-engine", choices=TRANSLATION_ENGINES, default=DEFAULT_TRANSLATION_ENGINE
-    )
-    live.add_argument("--translation-model")
     live.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
-    live.add_argument(
-        "--translation-device",
-        choices=("auto", "cpu", "cuda"),
-        default=DEFAULT_TRANSLATION_DEVICE,
-    )
-    live.add_argument("--num-beams", type=_bounded_int(1, 16, "Beam count"), default=1)
-    live.add_argument(
-        "--max-new-tokens", type=_bounded_int(1, 2_048, "Maximum new tokens"), default=256
-    )
     live.add_argument(
         "--segment-queue-size",
         type=_bounded_int(1, 32, "Segment queue size"),
@@ -193,12 +159,6 @@ def add_gui_subcommands(subparsers: Any) -> None:
     live.add_argument(
         "--auto-start", action=argparse.BooleanOptionalAction, default=True
     )
-    live.add_argument(
-        "--offline",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="use local model assets only and block model downloads",
-    )
     live.set_defaults(handler=_live_overlay)
 
 
@@ -213,8 +173,7 @@ class GuiRuntime:
         *,
         ui_poll_ms: int,
         microphone_selector: MicrophoneSelectorModel | None = None,
-        model_assets: ModelAssetsModel | None = None,
-        offline: bool = False,
+        model_assets: InstalledAssets | None = None,
         instance_lease: InstanceLease | None = None,
         srt_directory: Path | None = None,
         clock: Callable[[], float] = time.perf_counter,
@@ -226,7 +185,6 @@ class GuiRuntime:
         self.controller = controller
         self.microphone_selector = microphone_selector
         self.model_assets = model_assets
-        self.offline = offline
         self.instance_lease = instance_lease
         self.srt_directory = (
             srt_directory.expanduser() if srt_directory is not None
@@ -413,22 +371,19 @@ class GuiRuntime:
         return snapshot
 
     @staticmethod
-    def _model_setup_message(report: ModelAssetsReport) -> str:
+    def _model_setup_message(report: InstalledAssetsReport) -> str:
         missing = ", ".join(status.model_id for status in report.missing_models)
         return (
             f"Model setup required: {missing}. Model root: "
             f"{display_path(report.model_root)}. Required model files were not found "
-            "or failed validation. Offline mode will not download them. Install the "
-            "offline model bundle or follow Model setup instructions, then "
-            "choose Recheck model assets in Settings."
+            "or failed validation. Run the offline installer again, then choose "
+            "Recheck model assets in Settings."
         )
 
-    def refresh_model_assets(self) -> ModelAssetsReport:
+    def refresh_model_assets(self) -> InstalledAssetsReport:
         if self.model_assets is None:
             raise RuntimeError("Model asset checks are not available in this mode.")
         report = self.model_assets.refresh()
-        if self.offline:
-            configure_offline_environment(report)
         if report.ready:
             if self.state.status == "Model setup required":
                 self.state.set_status("Ready")
@@ -473,7 +428,7 @@ class GuiRuntime:
 
     def open_model_instructions(self) -> None:
         path = (
-            bundled_resource_path("MODEL_SETUP.txt")
+            bundled_resource_path("model-assets-setup.md")
             if is_frozen()
             else Path(__file__).resolve().parents[3] / "docs" / "model-assets-setup.md"
         )
@@ -816,7 +771,7 @@ def _run_tk(
     args: argparse.Namespace,
     *,
     microphone_selector: MicrophoneSelectorModel | None = None,
-    model_assets: ModelAssetsModel | None = None,
+    model_assets: InstalledAssets | None = None,
 ) -> int:
     import tkinter as tk
 
@@ -830,7 +785,6 @@ def _run_tk(
         ui_poll_ms=args.ui_poll_ms,
         microphone_selector=microphone_selector,
         model_assets=model_assets,
-        offline=bool(getattr(args, "offline", False)),
         instance_lease=getattr(args, "instance_lease", None),
         srt_directory=getattr(args, "srt_dir", None),
         preferences=getattr(args, "preferences", None),
@@ -883,15 +837,7 @@ def _live_overlay(args: argparse.Namespace) -> int:
             pre_roll_ms=args.pre_roll_ms,
             min_segment_ms=args.min_segment_ms,
             max_segment_seconds=args.max_segment_seconds,
-            asr_model=args.asr_model,
-            asr_backend=args.asr_backend,
-            asr_provider=DEFAULT_PROVIDER,
-            translation_engine=args.translation_engine,
             glossary=args.glossary,
-            translation_model=args.translation_model,
-            translation_device=args.translation_device,
-            num_beams=args.num_beams,
-            max_new_tokens=args.max_new_tokens,
         )
     )
     exit_code = _run_tk(
@@ -899,12 +845,7 @@ def _live_overlay(args: argparse.Namespace) -> int:
         controller,
         args,
         microphone_selector=selector,
-        model_assets=ModelAssetsModel(
-            ct2_directory=(Path(args.translation_model or default_ct2_directory())
-                           if args.translation_engine == "nllb-ct2" else None),
-            asr_int8_directory=(Path(args.asr_model or default_int8_asr_directory())
-                                if args.asr_backend == GIGAAM_INT8_BACKEND else None),
-        ),
+        model_assets=InstalledAssets(),
     )
     _log_live_exit_metrics(controller)
     for index, summary in enumerate(controller.summaries, start=1):
@@ -941,7 +882,7 @@ def _log_live_exit_metrics(controller: LiveProcessOverlayController) -> None:
             "audio_blocks=%d/%d; audio_queue=%d/%d; segment_queue=%d/%d; "
             "dropped_gaps_status_backlog=%d/%d/%d/%d; skipped_segments=%d; rtf_p95=%.3f; "
             "ru_latency_p95=%.3f; zh_latency_p95=%.3f; loads=%d/%d/%d/%d; "
-            "cuda_peak_mib=%.1f; temp_wav=%d/%d/%d; workers=%s/%s; microphone=%s",
+            "workers=%s/%s; microphone=%s",
             index,
             vad.session_seconds,
             metrics.successful_segments,
@@ -964,10 +905,6 @@ def _log_live_exit_metrics(controller: LiveProcessOverlayController) -> None:
             summary.asr_model_load_count,
             summary.translation_tokenizer_load_count,
             summary.translation_model_load_count,
-            summary.cuda_peak_memory_bytes / (1024**2),
-            metrics.temp_files_created,
-            metrics.temp_files_deleted,
-            metrics.temp_files_remaining,
             vad.worker_exited,
             metrics.worker_exited,
             vad.microphone_closed,
@@ -1038,10 +975,5 @@ def _print_live_worker_summary(summary: LiveWorkerSummary) -> None:
         f"{summary.asr_load_seconds:.3f}/{summary.translation_load_seconds:.3f}"
     )
     print(f"  Translation runtime: {summary.translation_device}, {summary.translation_dtype}")
-    print(f"  CUDA peak memory: {summary.cuda_peak_memory_bytes / (1024 ** 2):.1f} MiB")
-    print(
-        f"  Temporary WAV created/deleted/remaining: {metrics.temp_files_created}/"
-        f"{metrics.temp_files_deleted}/{metrics.temp_files_remaining}"
-    )
     print(f"  Workers exited (VAD/subtitle): {vad.worker_exited}/{metrics.worker_exited}")
     print(f"  Microphone released: {vad.microphone_closed}")

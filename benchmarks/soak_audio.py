@@ -21,7 +21,7 @@ from live_subtitles.realtime.live_vad import LiveVadSession
 from live_subtitles.realtime.vad_model import CHUNK_SAMPLES, SAMPLE_RATE
 
 
-def working_set_mib() -> float:
+def working_set_mib(handle=-1, *, peak=False) -> float:
     class MemoryCounters(ctypes.Structure):
         _fields_ = [("cb", wintypes.DWORD), ("page_faults", wintypes.DWORD),
                     ("peak_working_set", ctypes.c_size_t), ("working_set", ctypes.c_size_t),
@@ -30,10 +30,10 @@ def working_set_mib() -> float:
     counters = MemoryCounters()
     counters.cb = ctypes.sizeof(counters)
     if not ctypes.windll.psapi.GetProcessMemoryInfo(
-        wintypes.HANDLE(-1), ctypes.byref(counters), counters.cb
+        wintypes.HANDLE(handle), ctypes.byref(counters), counters.cb
     ):
         raise ctypes.WinError()
-    return counters.working_set / (1024 * 1024)
+    return (counters.peak_working_set if peak else counters.working_set) / (1024 * 1024)
 
 
 class ReplayDevice:

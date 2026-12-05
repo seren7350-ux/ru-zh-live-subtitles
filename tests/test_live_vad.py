@@ -233,7 +233,7 @@ def test_worker_passes_vad_probability_to_segmenter(
         def flush() -> tuple[()]:
             return ()
 
-    monkeypatch.setattr(live_vad, "VadSegmenter", FakeSegmenter)
+    monkeypatch.setattr(live_vad, "UpstreamSegmenter", FakeSegmenter)
     vad = FakeVad(tmp_path, [0.625])
     session = LiveVadSession(vad=vad)
     run_worker(session, [block(0)])
@@ -473,12 +473,12 @@ def test_cli_parser_exposes_all_live_segmentation_controls() -> None:
 
     args = build_parser().parse_args(
         [
-            "live-vad",
+            "live-overlay",
             "--device",
             "9",
             "--duration",
             "12",
-            "--threshold",
+            "--vad-threshold",
             "0.6",
             "--negative-threshold",
             "0.2",
@@ -494,14 +494,11 @@ def test_cli_parser_exposes_all_live_segmentation_controls() -> None:
             "14",
             "--audio-queue-size",
             "400",
-            "--output-dir",
-            "data/segments",
-            "--show-probabilities",
         ]
     )
     assert args.device == 9
     assert args.duration == 12
-    assert args.threshold == 0.6
+    assert args.vad_threshold == 0.6
     assert args.negative_threshold == 0.2
     assert args.min_silence_ms == 700
     assert args.speech_pad_ms == 110
@@ -509,5 +506,3 @@ def test_cli_parser_exposes_all_live_segmentation_controls() -> None:
     assert args.min_segment_ms == 310
     assert args.max_segment_seconds == 14
     assert args.audio_queue_size == 400
-    assert args.output_dir == "data/segments"
-    assert args.show_probabilities

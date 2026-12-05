@@ -1,25 +1,20 @@
-"""Bounded, single-worker ASR/translation processing for completed VAD segments."""
+"""Bounded translation worker for confirmed Russian subtitles."""
 
 from __future__ import annotations
 
 import queue
-import tempfile
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
-from ..audio.wav_io import write_pcm16_mono_wav
 from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
-from ..pipeline.offline_file import (
-    OfflineAudioTranslationPipeline,
-    PipelineAsrError,
-    PipelineTranslationError,
-)
+from ..pipeline.base import PipelineTranslationError
+if TYPE_CHECKING:
+    from ..pipeline.unified import UnifiedPipeline
 from .metrics import TimingAccumulator
-from .segmenter import AudioSegment
+from .confirmed_speech import ConfirmedSpeech
 from .vad_model import SAMPLE_RATE
 
 DEFAULT_SEGMENT_QUEUE_SIZE = 8
@@ -40,7 +35,7 @@ class SegmentBacklogError(SegmentProcessorError):
 @dataclass
 class QueuedSegment:
     index: int
-    segment: AudioSegment
+    segment: ConfirmedSpeech
     emitted_at: float
     queued_at: float | None = None
     queued_ready: threading.Event | None = None
@@ -85,9 +80,6 @@ class SegmentProcessorMetrics:
     backlog_failures: int
     successful_segments: int
     failed_segments: int
-    temp_files_created: int
-    temp_files_deleted: int
-    temp_files_remaining: int
     average_queue_wait_seconds: float
     median_queue_wait_seconds: float
     p95_queue_wait_seconds: float
@@ -109,11 +101,11 @@ class SegmentProcessorMetrics:
 
 
 class SegmentProcessor:
-    """Run ASR and translation in order, using the recognizer's native input."""
+    """Translate confirmed speech in order and record its delivery latency."""
 
     def __init__(
         self,
-        pipeline: OfflineAudioTranslationPipeline,
+        pipeline: UnifiedPipeline,
         *,
         queue_size: int = DEFAULT_SEGMENT_QUEUE_SIZE,
         skip_on_backlog: bool = False,
@@ -121,7 +113,6 @@ class SegmentProcessor:
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
         clock: Callable[[], float] = time.perf_counter,
         join_timeout: float = 30.0,
-        temp_directory: Path | None = None,
     ) -> None:
         if not MIN_SEGMENT_QUEUE_SIZE <= queue_size <= MAX_SEGMENT_QUEUE_SIZE:
             raise SegmentProcessorError(
@@ -137,15 +128,13 @@ class SegmentProcessor:
         self.on_result = on_result
         self._clock = clock
         self.join_timeout = join_timeout
-        self.temp_directory = temp_directory
         self._queue: queue.Queue[object] = queue.Queue(maxsize=queue_size)
         self._thread: threading.Thread | None = None
         self._worker_exited = threading.Event()
         self._next_index = 1
         self._accepting = False
         self._fatal_error: str | None = None
-        # Only the serial worker owns this context. Keep it through temporary
-        # file cleanup and result callbacks, where an exception may echo text.
+        # Keep the caption through result callbacks so errors can redact it.
         self._active_sensitive_text: tuple[str, ...] = ()
         self._results: deque[LiveSubtitleResult] = deque(maxlen=8_192)
         self._successful = 0
@@ -155,9 +144,6 @@ class SegmentProcessor:
         self._high_watermark = 0
         self._backlog_failures = 0
         self._skipped_segments = 0
-        self._temp_created = 0
-        self._temp_deleted = 0
-        self._temp_paths: set[Path] = set()
         self._queue_waits = TimingAccumulator()
         self._processing_times = TimingAccumulator()
         self._rtfs = TimingAccumulator()
@@ -183,7 +169,7 @@ class SegmentProcessor:
         )
         self._thread.start()
 
-    def enqueue(self, vad_index: int, segment: AudioSegment) -> None:
+    def enqueue(self, vad_index: int, segment: ConfirmedSpeech) -> None:
         """Put one complete immutable segment without blocking the VAD worker."""
 
         if not self._accepting:
@@ -215,38 +201,6 @@ class SegmentProcessor:
         self._next_index += 1
         self._enqueued += 1
         self._high_watermark = max(self._high_watermark, self._queue.qsize())
-
-    def _temp_wav(self, segment: AudioSegment) -> Path:
-        try:
-            temporary = tempfile.NamedTemporaryFile(
-                mode="wb",
-                prefix="ru-zh-live-subtitles-",
-                suffix=".wav",
-                dir=self.temp_directory,
-                delete=False,
-            )
-            path = Path(temporary.name)
-            temporary.close()
-        except Exception as exc:
-            raise SegmentProcessorError(
-                "Unable to create a temporary speech WAV in the system temp directory."
-            ) from exc
-        self._temp_created += 1
-        self._temp_paths.add(path)
-        try:
-            write_pcm16_mono_wav(path, segment.samples, sample_rate=SAMPLE_RATE)
-        except Exception as exc:
-            self._delete_temp(path)
-            raise SegmentProcessorError(f"Unable to create temporary PCM16 WAV: {exc}") from exc
-        return path
-
-    def _delete_temp(self, path: Path) -> None:
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as exc:
-            raise SegmentProcessorError("Unable to delete a temporary speech WAV.") from exc
-        self._temp_paths.discard(path)
-        self._temp_deleted += 1
 
     def _result_for_error(
         self,
@@ -297,97 +251,69 @@ class SegmentProcessor:
     def _process(self, item: QueuedSegment) -> LiveSubtitleResult:
         assert item.queued_at is not None
         processing_started = self._clock()
-        path: Path | None = None
-        russian_text = ""
-        russian_ready: float | None = None
-        asr_seconds: float | None = None
-        result: LiveSubtitleResult | None = None
+        russian_text = item.segment.russian_text
+        asr_seconds = item.segment.asr_seconds
+        russian_ready = item.emitted_at
+        self._active_sensitive_text = (russian_text,)
+        diagnostic_logger().info("Translation stage started; segment=%d", item.index)
         try:
-            try:
-                diagnostic_logger().info(
-                    "ASR stage started; segment=%d; audio_seconds=%.3f",
-                    item.index, item.segment.duration_seconds,
-                )
-                if getattr(self.pipeline, "supports_sample_input", False):
-                    russian_text, asr_metrics = self.pipeline.transcribe_samples(
-                        item.segment.samples, SAMPLE_RATE
-                    )
-                else:
-                    path = self._temp_wav(item.segment)
-                    russian_text, asr_metrics = self.pipeline.transcribe_file(path)
-            except PipelineAsrError as exc:
-                diagnostic_logger().exception("ASR stage failed; segment=%d", item.index)
-                result = self._result_for_error(item, processing_started, "asr", exc)
-            else:
-                self._active_sensitive_text = (russian_text,)
-                russian_ready = self._clock()
-                asr_seconds = float(asr_metrics.recognition_seconds)
-                diagnostic_logger().info(
-                    "ASR stage finished; segment=%d; elapsed_seconds=%.3f",
-                    item.index, asr_seconds,
-                )
-                try:
-                    diagnostic_logger().info("Translation stage started; segment=%d", item.index)
-                    chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
-                except PipelineTranslationError as exc:
-                    diagnostic_logger().exception(
-                        "Translation stage failed; segment=%d", item.index,
-                        extra={"sensitive_text": (russian_text,)},
-                    )
-                    result = self._result_for_error(
-                        item,
-                        processing_started,
-                        "translation",
-                        exc,
-                        russian_text=russian_text,
-                        russian_ready_at=russian_ready,
-                        asr_seconds=asr_seconds,
-                    )
-                else:
-                    self._active_sensitive_text = (russian_text, chinese_text)
-                    chinese_ready = self._clock()
-                    translation_seconds = float(translation_metrics.translation_seconds)
-                    diagnostic_logger().info(
-                        "Translation stage finished; segment=%d; elapsed_seconds=%.3f",
-                        item.index, translation_seconds,
-                    )
-                    duration = item.segment.duration_seconds
-                    processing = max(0.0, chinese_ready - processing_started)
-                    result = LiveSubtitleResult(
-                        index=item.index,
-                        segment_start_at=item.segment.started_at,
-                        segment_end_at=item.segment.ended_at,
-                        emitted_at=item.emitted_at,
-                        queued_at=item.queued_at,
-                        processing_started_at=processing_started,
-                        russian_ready_at=russian_ready,
-                        chinese_ready_at=chinese_ready,
-                        audio_duration_seconds=duration,
-                        queue_wait_seconds=max(0.0, processing_started - item.queued_at),
-                        asr_seconds=asr_seconds,
-                        translation_seconds=translation_seconds,
-                        processing_seconds=processing,
-                        rtf=processing / duration if duration > 0 else None,
-                        vad_release_latency_seconds=max(
-                            0.0, item.emitted_at - item.segment.ended_at
-                        ),
-                        russian_latency_seconds=max(
-                            0.0, russian_ready - item.segment.ended_at
-                        ),
-                        chinese_latency_seconds=max(
-                            0.0, chinese_ready - item.segment.ended_at
-                        ),
-                        russian_text=russian_text,
-                        chinese_text=chinese_text,
-                        succeeded=True,
-                        error_stage=None,
-                        error=None,
-                        start_seconds=item.segment.start_sample / SAMPLE_RATE,
-                        end_seconds=item.segment.end_sample / SAMPLE_RATE,
-                    )
-        finally:
-            if path is not None:
-                self._delete_temp(path)
+            chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
+        except PipelineTranslationError as exc:
+            diagnostic_logger().exception(
+                "Translation stage failed; segment=%d", item.index,
+                extra={"sensitive_text": (russian_text,)},
+            )
+            result = self._result_for_error(
+                item,
+                processing_started,
+                "translation",
+                exc,
+                russian_text=russian_text,
+                russian_ready_at=russian_ready,
+                asr_seconds=asr_seconds,
+            )
+        else:
+            self._active_sensitive_text = (russian_text, chinese_text)
+            chinese_ready = self._clock()
+            translation_seconds = float(translation_metrics.translation_seconds)
+            diagnostic_logger().info(
+                "Translation stage finished; segment=%d; elapsed_seconds=%.3f",
+                item.index, translation_seconds,
+            )
+            duration = item.segment.duration_seconds
+            processing = max(0.0, chinese_ready - processing_started)
+            result = LiveSubtitleResult(
+                index=item.index,
+                segment_start_at=item.segment.started_at,
+                segment_end_at=item.segment.ended_at,
+                emitted_at=item.emitted_at,
+                queued_at=item.queued_at,
+                processing_started_at=processing_started,
+                russian_ready_at=russian_ready,
+                chinese_ready_at=chinese_ready,
+                audio_duration_seconds=duration,
+                queue_wait_seconds=max(0.0, processing_started - item.queued_at),
+                asr_seconds=asr_seconds,
+                translation_seconds=translation_seconds,
+                processing_seconds=processing,
+                rtf=processing / duration if duration > 0 else None,
+                vad_release_latency_seconds=max(
+                    0.0, item.emitted_at - item.segment.ended_at
+                ),
+                russian_latency_seconds=max(
+                    0.0, russian_ready - item.segment.ended_at
+                ),
+                chinese_latency_seconds=max(
+                    0.0, chinese_ready - item.segment.ended_at
+                ),
+                russian_text=russian_text,
+                chinese_text=chinese_text,
+                succeeded=True,
+                error_stage=None,
+                error=None,
+                start_seconds=item.segment.start_sample / SAMPLE_RATE,
+                end_seconds=item.segment.end_sample / SAMPLE_RATE,
+            )
         assert result is not None
         return result
 
@@ -504,9 +430,6 @@ class SegmentProcessor:
             skipped_segments=self._skipped_segments,
             successful_segments=self._successful,
             failed_segments=self._failed,
-            temp_files_created=self._temp_created,
-            temp_files_deleted=self._temp_deleted,
-            temp_files_remaining=len(self._temp_paths),
             average_queue_wait_seconds=queue_average,
             median_queue_wait_seconds=queue_median,
             p95_queue_wait_seconds=queue_p95,

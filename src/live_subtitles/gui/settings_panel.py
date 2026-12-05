@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .. import __version__
-from ..model_assets import ModelAssetsReport, display_path
+from ..installed_assets import InstalledAssetsReport, display_path
 from .microphone_selector import MicrophoneSelectorSnapshot
 from .workarea import window_placement
 from .commands import bind_start_stop
@@ -28,8 +28,8 @@ class MicrophonePanelCallbacks:
 class ModelPanelCallbacks:
     """Callbacks for explicit, non-polling model setup actions."""
 
-    recheck: Callable[[], ModelAssetsReport]
-    snapshot: Callable[[], ModelAssetsReport]
+    recheck: Callable[[], InstalledAssetsReport]
+    snapshot: Callable[[], InstalledAssetsReport]
     open_folder: Callable[[], None]
     open_instructions: Callable[[], None]
 

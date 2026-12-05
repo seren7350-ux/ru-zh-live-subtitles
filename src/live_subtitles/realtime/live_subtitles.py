@@ -8,13 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from ..config import (
-    DEFAULT_ASR_BACKEND,
-    DEFAULT_PROVIDER,
-    DEFAULT_TRANSLATION_DEVICE,
-    DEFAULT_TRANSLATION_ENGINE,
-)
-from ..pipeline.offline_file import OfflineAudioTranslationPipeline, PipelinePrepareMetrics
+from ..pipeline.base import PipelinePrepareMetrics
+from ..pipeline.unified import UnifiedPipeline
 from .live_vad import DEFAULT_QUEUE_SIZE, LiveVadResult, LiveVadSession
 from .segment_processor import (
     DEFAULT_SEGMENT_QUEUE_SIZE,
@@ -55,18 +50,10 @@ class LiveTerminalSession:
         pre_roll_ms: int = 250,
         min_segment_ms: int = 300,
         max_segment_seconds: float = 15.0,
-        asr_backend: str = DEFAULT_ASR_BACKEND,
-        asr_model: str | None = None,
-        asr_provider: str = DEFAULT_PROVIDER,
-        translation_engine: str = DEFAULT_TRANSLATION_ENGINE,
-        translation_model: str | None = None,
-        translation_device: str = DEFAULT_TRANSLATION_DEVICE,
-        num_beams: int = 1,
-        max_new_tokens: int = 256,
         glossary: Path | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
         on_listening: Callable[[], None] | None = None,
-        pipeline: OfflineAudioTranslationPipeline | None = None,
+        pipeline: UnifiedPipeline | None = None,
         vad: Any | None = None,
         sounddevice_module: Any | None = None,
         clock: Callable[[], float] = time.perf_counter,
@@ -74,18 +61,7 @@ class LiveTerminalSession:
         join_timeout: float = 30.0,
     ) -> None:
         self._fatal_event = threading.Event()
-        self.pipeline = pipeline or OfflineAudioTranslationPipeline(
-            asr_backend=asr_backend,
-            asr_model=asr_model,
-            asr_provider=asr_provider,
-            translation_engine=translation_engine,
-            translation_model=translation_model,
-            device=translation_device,
-            num_beams=num_beams,
-            max_new_tokens=max_new_tokens,
-            glossary=glossary,
-            clock=clock,
-        )
+        self.pipeline = pipeline or UnifiedPipeline(glossary=glossary)
         self.processor = SegmentProcessor(
             self.pipeline,
             queue_size=segment_queue_size,
@@ -117,6 +93,11 @@ class LiveTerminalSession:
             external_fatal_event=self._fatal_event,
         )
         self._prepare_metrics: PipelinePrepareMetrics | None = None
+        if hasattr(self.pipeline, "segmenter"):
+            self.vad_session.segmenter_factory = self.pipeline.segmenter
+            if vad is None and isinstance(self.pipeline, UnifiedPipeline):
+                from .vad_model import SileroOnnxVad
+                self.vad_session.vad = SileroOnnxVad(self.pipeline.directory / "vad" / "silero_vad.onnx")
         self.preparation_progress: Callable[[str], None] | None = None
 
     def request_stop(self, reason: str = "user requested stop") -> None:

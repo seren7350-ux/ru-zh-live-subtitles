@@ -18,8 +18,9 @@ from ..audio.wav_io import write_pcm16_mono_wav
 from ..diagnostic_logging import diagnostic_logger
 from .metrics import AudioBlock, LiveVadMetrics, TimingAccumulator
 from .microphone import MicrophoneCapture, validate_live_input_device
-from .segmenter import AudioSegment, VadSegmenter
-from .vad_assets import PACKAGE_VERSION
+from .segmenter import AudioSegment
+from .upstream_segments import UpstreamSegmenter
+from .vad_model import PACKAGE_VERSION
 from .vad_model import CHUNK_SAMPLES, SAMPLE_RATE, SileroOnnxVad
 
 DEFAULT_QUEUE_SIZE = 320
@@ -72,6 +73,7 @@ class LiveVadSession:
         max_segment_seconds: float = 15.0,
         output_dir: Path | None = None,
         retain_segments: bool = True,
+        segmenter_factory=None,
         show_probabilities: bool = False,
         vad: SileroOnnxVad | None = None,
         sounddevice_module: Any | None = None,
@@ -94,7 +96,7 @@ class LiveVadSession:
         if join_timeout <= 0:
             raise LiveVadError("Worker join timeout must be greater than zero.")
         # Construct once here to validate every segmenter option before opening a microphone.
-        VadSegmenter(
+        UpstreamSegmenter(
             threshold=threshold,
             negative_threshold=negative_threshold,
             min_silence_ms=min_silence_ms,
@@ -115,6 +117,7 @@ class LiveVadSession:
         self.max_segment_seconds = max_segment_seconds
         self.output_dir = output_dir
         self._retain_segments = retain_segments or output_dir is not None
+        self.segmenter_factory = segmenter_factory or UpstreamSegmenter
         self.show_probabilities = show_probabilities
         self.vad = vad or SileroOnnxVad()
         self._sd = sounddevice_module
@@ -137,6 +140,7 @@ class LiveVadSession:
         self._processed_blocks = 0
         self._sequence_gaps = 0
         self._ignored_short_segments = 0
+        self._empty_transcripts = 0
         self._prepared = False
         self._stop_event = threading.Event()
         self._stop_lock = threading.Lock()
@@ -181,7 +185,7 @@ class LiveVadSession:
 
     def _worker(self) -> None:
         diagnostic_logger().info("VAD worker started")
-        segmenter = VadSegmenter(
+        segmenter = self.segmenter_factory(
             threshold=self.threshold,
             negative_threshold=self.negative_threshold,
             min_silence_ms=self.min_silence_ms,
@@ -233,6 +237,7 @@ class LiveVadSession:
             self._fatal_event.set()
         finally:
             self._ignored_short_segments = segmenter.ignored_short_segments
+            self._empty_transcripts = getattr(segmenter, "empty_transcripts", 0)
             try:
                 self.vad.reset()
             except Exception as exc:
@@ -363,6 +368,7 @@ class LiveVadSession:
             detected_segments=self._detected_segments,
             forced_segments=self._forced_segments,
             ignored_short_segments=self._ignored_short_segments,
+                empty_transcripts=self._empty_transcripts,
             saved_segments=len(output_paths),
             save_failures=len(save_errors),
             audio_seconds=self._processed_blocks * CHUNK_SAMPLES / SAMPLE_RATE,

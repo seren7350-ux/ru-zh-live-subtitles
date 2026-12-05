@@ -17,8 +17,7 @@ from ..diagnostic_logging import (
     diagnostic_logger,
     sanitize_diagnostic_text,
 )
-from ..config import DEFAULT_ASR_BACKEND
-from ..pipeline.offline_file import OfflineAudioTranslationPipeline
+from ..pipeline.unified import UnifiedPipeline
 from ..realtime.live_subtitles import LiveTerminalSession
 from ..realtime.vad_model import SileroOnnxVad
 from .controller import GuiMetrics, sanitize_message
@@ -49,17 +48,9 @@ class LiveWorkerConfig:
     pre_roll_ms: int
     min_segment_ms: int
     max_segment_seconds: float
-    asr_model: str | None
-    asr_provider: str
-    translation_engine: str
-    translation_model: str | None
-    translation_device: str
-    num_beams: int
-    max_new_tokens: int
     session_id: str | None = None
     log_filename: str | None = None
     glossary: Path | None = None
-    asr_backend: str = DEFAULT_ASR_BACKEND
 
 
 @dataclass(frozen=True)
@@ -93,7 +84,6 @@ class LiveWorkerSummary:
     translation_load_seconds: float
     translation_device: str
     translation_dtype: str
-    cuda_peak_memory_bytes: int
 
 
 class ProcessEventTransport:
@@ -330,17 +320,7 @@ def _build_session(
     on_result: Callable[[Any], None],
     on_listening: Callable[[], None],
 ) -> LiveTerminalSession:
-    pipeline = OfflineAudioTranslationPipeline(
-        asr_backend=config.asr_backend,
-        asr_model=config.asr_model,
-        asr_provider=config.asr_provider,
-        translation_engine=config.translation_engine,
-        translation_model=config.translation_model,
-        device=config.translation_device,
-        num_beams=config.num_beams,
-        glossary=config.glossary,
-        max_new_tokens=config.max_new_tokens,
-    )
+    pipeline = UnifiedPipeline(glossary=config.glossary)
     return LiveTerminalSession(
         device_index=config.device_index,
         duration=config.duration,
@@ -357,7 +337,7 @@ def _build_session(
         on_result=on_result,
         on_listening=on_listening,
         pipeline=pipeline,
-        vad=SileroOnnxVad(),
+        vad=SileroOnnxVad(pipeline.directory / "vad" / "silero_vad.onnx"),
     )
 
 
@@ -383,6 +363,7 @@ def _live_process_main(
     enable_fault_diagnostics("worker")
     stop_thread: threading.Thread | None = None
     session_complete = threading.Event()
+    session = None
 
     def emit(event: Any) -> None:
         if not transport.put(event):
@@ -525,7 +506,6 @@ def _live_process_main(
                 translation_load_seconds=float(translator.total_load_seconds),
                 translation_device=str(getattr(translator, "actual_device", "unknown")),
                 translation_dtype=str(getattr(translator, "dtype", "unknown")),
-                cuda_peak_memory_bytes=int(getattr(translator, "peak_cuda_memory_bytes", 0)),
             )
         )
     except PreparationCancelled:
@@ -548,6 +528,10 @@ def _live_process_main(
         stop_signal.set()
         if stop_thread is not None:
             stop_thread.join(timeout=0.2)
+        if session is not None:
+            close = getattr(session.pipeline, "close", None)
+            if close is not None:
+                close()
         transport.writer.close()
         logger.info("Worker exiting")
         close_fault_diagnostics()

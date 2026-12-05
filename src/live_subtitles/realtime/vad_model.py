@@ -10,7 +10,9 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .vad_assets import VadAssetError, validate_vad_assets
+from ..installed_assets import asset_directory
+
+PACKAGE_VERSION = "6.2.1"
 
 SAMPLE_RATE = 16_000
 CHUNK_SAMPLES = 512
@@ -88,15 +90,9 @@ class SileroOnnxVad:
 
         if self.model_path is not None:
             return self.model_path
-        if self._requested_model_path is None:
-            try:
-                path = validate_vad_assets().model_path
-            except VadAssetError as exc:
-                raise VadInferenceError(str(exc)) from exc
-        else:
-            path = self._requested_model_path.expanduser().resolve()
-            if not path.is_file():
-                raise VadInferenceError(f"Silero ONNX model does not exist: {path}")
+        path = (self._requested_model_path or asset_directory()/"vad/silero_vad.onnx").expanduser().resolve()
+        if not path.is_file():
+            raise VadInferenceError(f"Silero ONNX model does not exist: {path}")
         self.model_path = path
         return path
 

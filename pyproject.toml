@@ -4,39 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ru-zh-live-subtitles"
-version = "0.4.2"
-description = "Автономные субтитры с русского на китайский для Windows | Windows 离线俄中字幕工具"
+version = "0.5.0"
+description = "Windows offline Russian-to-Chinese live subtitles"
 readme = "README.md"
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.11,<3.14"
 dependencies = [
-    "onnx-asr[cpu,hub]==0.12.0",
-    "numpy",
-    "sounddevice",
+    "numpy==2.4.6",
+    "onnxruntime==1.28.0",
+    "sentencepiece==0.2.2",
+    "sounddevice==0.5.5",
 ]
 
 [project.optional-dependencies]
-asr-multilingual = [
-    "torch>=2.10,<2.11",
-    "torchaudio>=2.10,<2.11",
-    "transformers>=5,<6",
-    "hydra-core>=1.3,<1.4",
-    "omegaconf>=2.3,<2.4",
-    "soundfile>=0.13,<0.14",
-]
-dev = [
-    "pytest",
-    "pytest-cov",
-    "sacrebleu",
-]
-translation = [
-    "transformers>=5,<6",
-    "sentencepiece",
-    "safetensors",
-]
-packaging = [
-    "PyInstaller==6.21.0",
-]
-translation-int8 = ["ctranslate2==4.9.2", "tokenizers>=0.22,<1"]
+dev = ["pytest", "pytest-cov", "sacrebleu", "pyarrow", "soundfile"]
+packaging = ["PyInstaller==6.21.0"]
 
 [project.scripts]
 live-subtitles = "live_subtitles.cli:main"

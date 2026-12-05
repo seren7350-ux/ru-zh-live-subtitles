@@ -170,11 +170,10 @@ def test_windowed_launcher_records_failure_when_stderr_is_a_sink(
     monkeypatch.setattr(sys, "stdout", None)
     monkeypatch.setattr(sys, "stderr", None)
     with pytest.raises(RuntimeError, match="synthetic launcher failure"):
-        frozen_entry.run_frozen([])
+        frozen_entry.main([])
     content = (isolated_logs / "application.log").read_text(encoding="utf-8")
     assert "Unhandled launcher failure" in content
     assert "Traceback" in content and "RuntimeError: synthetic launcher failure" in content
-    assert "exit_code=unhandled" in content
 
 
 def test_cli_failure_is_logged_without_printing_a_traceback_to_user(
@@ -211,9 +210,9 @@ def test_subtitle_worker_logs_stage_stack_without_caption_or_model(
 ) -> None:
     import numpy as np
 
-    from live_subtitles.pipeline.offline_file import PipelineTranslationError
+    from live_subtitles.pipeline.base import PipelineTranslationError
     from live_subtitles.realtime.segment_processor import SegmentProcessor
-    from live_subtitles.realtime.segmenter import AudioSegment
+    from live_subtitles.realtime.confirmed_speech import ConfirmedSpeech
 
     caption = "не сохранять содержимое лекции"
 
@@ -228,11 +227,11 @@ def test_subtitle_worker_logs_stage_stack_without_caption_or_model(
                 raise PipelineTranslationError(f"translation failed: {text!r}") from exc
 
     diagnostic_logging.configure_diagnostic_logging(filename="worker.log", session_id="test")
-    processor = SegmentProcessor(FailedTranslatorPipeline(), temp_directory=tmp_path)
+    processor = SegmentProcessor(FailedTranslatorPipeline())
     processor.start()
     processor.enqueue(
         1,
-        AudioSegment(np.zeros(512, dtype=np.float32), 0, 512, 0.0, 0.032, False),
+        ConfirmedSpeech(0, 512, 0.0, 0.032, False, caption, 0.01),
     )
     processor.finish()
     assert len(processor.results) == 1
@@ -241,8 +240,6 @@ def test_subtitle_worker_logs_stage_stack_without_caption_or_model(
     assert "<redacted-caption>" in processor.results[0].error
     content = (isolated_logs / "worker.log").read_text(encoding="utf-8")
     assert "Translation stage failed; segment=1" in content
-    assert "ASR stage started; segment=1" in content
-    assert "ASR stage finished; segment=1; elapsed_seconds=" in content
     assert "Translation stage started; segment=1" in content
     assert "thread=live-subtitle-worker" in content
     assert "RuntimeError:" in content and "PipelineTranslationError:" in content
@@ -258,7 +255,7 @@ def test_fatal_worker_error_redacts_text_before_gui_transport(
     import numpy as np
 
     from live_subtitles.realtime.segment_processor import SegmentProcessor
-    from live_subtitles.realtime.segmenter import AudioSegment
+    from live_subtitles.realtime.confirmed_speech import ConfirmedSpeech
 
     russian = "не записывать секретный русский текст"
     chinese = "不要记录这句中文翻译"
@@ -276,11 +273,11 @@ def test_fatal_worker_error_redacts_text_before_gui_transport(
         raise RuntimeError(f"callback failed: {result.russian_text!r}, {result.chinese_text!r}")
 
     diagnostic_logging.configure_diagnostic_logging(filename="worker.log")
-    processor = SegmentProcessor(Pipeline(), temp_directory=tmp_path, on_result=on_result)
+    processor = SegmentProcessor(Pipeline(),  on_result=on_result)
     processor.start()
     processor.enqueue(
         1,
-        AudioSegment(np.zeros(512, dtype=np.float32), 0, 512, 0.0, 0.032, False),
+        ConfirmedSpeech(0, 512, 0.0, 0.032, False, russian, 0.01),
     )
     processor.finish()
     assert processor.fatal_event.is_set()

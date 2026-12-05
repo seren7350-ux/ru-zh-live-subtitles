@@ -7,7 +7,6 @@ Use PYTHONPATH to choose the application checkout under test.
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import re
@@ -21,11 +20,7 @@ from types import SimpleNamespace
 import numpy as np
 import pyarrow.parquet as pq
 
-from live_subtitles.audio.wav_io import write_pcm16_mono_wav
-from live_subtitles.model_assets import configure_offline_environment
-from live_subtitles.pipeline.offline_file import OfflineAudioTranslationPipeline
 from live_subtitles.realtime.live_subtitles import LiveTerminalSession
-from live_subtitles.realtime.segmenter import VadSegmenter
 from live_subtitles.realtime.vad_model import CHUNK_SAMPLES, SAMPLE_RATE, SileroOnnxVad
 from live_subtitles.subtitles import SrtSession
 
@@ -73,39 +68,6 @@ def word_edits(reference, candidate):
     return previous[-1]
 
 
-def score_asr(samples, reference, pipeline, scratch):
-    vad = SileroOnnxVad()
-    vad.prepare()
-    pipeline.recognizer.prepare()
-    segmenter = VadSegmenter()
-    pieces = []
-    forced = 0
-    asr_time = 0.0
-
-    def recognize(segment):
-        nonlocal forced, asr_time
-        forced += int(segment.forced_split)
-        start = time.perf_counter()
-        if getattr(pipeline, "supports_sample_input", False):
-            text = pipeline.recognizer.transcribe_samples(segment.samples, SAMPLE_RATE)
-        else:
-            write_pcm16_mono_wav(scratch, segment.samples)
-            text = pipeline.recognizer.transcribe_file(scratch)
-        asr_time += time.perf_counter() - start
-        pieces.append(text)
-
-    for offset, block, valid in blocks(samples):
-        for segment in segmenter.process(block, vad.speech_probability(block),
-                                         offset / SAMPLE_RATE, valid_samples=valid):
-            recognize(segment)
-    for segment in segmenter.flush():
-        recognize(segment)
-    ref = words(reference)
-    edits = word_edits(ref, words(" ".join(pieces)))
-    return dict(reference_words=len(ref), edits=edits, wer=edits / len(ref), segments=len(pieces),
-                empty=sum(not text.strip() for text in pieces), forced=forced, asr_seconds=asr_time)
-
-
 class RecordedInput:
     """Feed the real microphone callback, queues and workers from one fixed recording."""
 
@@ -150,7 +112,7 @@ class RecordedInput:
         pass
 
 
-def replay(samples, pipeline, srt_dir):
+def replay(samples, pipeline, srt_dir, *, segmenter_factory=None):
     source = RecordedInput(samples)
     srt = SrtSession.create(srt_dir)
     memory = []
@@ -170,6 +132,8 @@ def replay(samples, pipeline, srt_dir):
 
     session = LiveTerminalSession(pipeline=pipeline, sounddevice_module=source,
                                   on_result=publish, sleeper=poll)
+    if segmenter_factory is not None:
+        session.vad_session.segmenter_factory = segmenter_factory
     result = session.run()
     if memory:
         memory.append(dict(stage="after_drain", rss_mib=working_set_mib()))
@@ -188,57 +152,3 @@ def replay(samples, pipeline, srt_dir):
                 segment_failures=failures, replay_working_set=memory,
                 retained_pcm_bytes=sum(segment.samples.nbytes for segment in result.vad.segments),
                 capture=asdict(capture), subtitles=asdict(subtitles), prepare=asdict(result.prepare_metrics))
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("asr", "live"))
-    parser.add_argument("parquet", type=Path)
-    parser.add_argument("report", type=Path)
-    parser.add_argument("scratch", type=Path, help="New directory for this run's WAV fallback or SRT")
-    parser.add_argument("--lecture", default="savvateev")
-    parser.add_argument("--seconds", type=float, help="Live replay duration, defaults to the full lecture")
-    parser.add_argument("--engine", default="nllb")
-    parser.add_argument("--translation-model")
-    parser.add_argument("--asr-int8", type=Path, help="Local quantized GigaAM E2E RNNT directory")
-    parser.add_argument("--beams", type=int, default=1)
-    parser.add_argument("--glossary", type=Path)
-    args = parser.parse_args()
-    if args.seconds is not None and (args.mode != "live" or args.seconds <= 0):
-        parser.error("--seconds is positive and valid only for live replay")
-    if args.report.exists():
-        parser.error("Choose a new report file")
-    def offline_only(event, _args):
-        if event in {"socket.connect", "socket.getaddrinfo"}:
-            raise RuntimeError(f"Unexpected network access during offline replay: {event}")
-
-    sys.addaudithook(offline_only)
-    configure_offline_environment()
-    samples, reference = read_lecture(args.parquet, args.lecture)
-    if args.seconds:
-        samples = samples[:round(args.seconds * SAMPLE_RATE)]
-    args.scratch.mkdir(parents=True, exist_ok=False)
-    asr_options = ({"asr_backend": "gigaam-v3-e2e-rnnt-int8", "asr_model": str(args.asr_int8)}
-                   if args.asr_int8 else {})
-    if args.glossary:
-        asr_options["glossary"] = args.glossary
-    pipeline = OfflineAudioTranslationPipeline(**asr_options, translation_engine=args.engine,
-                                               translation_model=args.translation_model,
-                                               num_beams=args.beams)
-    metrics = (score_asr(samples, reference, pipeline, args.scratch / "segment.wav")
-               if args.mode == "asr" else replay(samples, pipeline, args.scratch))
-    report = dict(dataset="dangrebenkin/long_audio_youtube_lectures", revision=REVISION,
-                  lecture=args.lecture, audio_seconds=len(samples) / SAMPLE_RATE,
-                  mode=args.mode, asr_backend=pipeline.asr_backend,
-                  engine=args.engine, beams=args.beams,
-                  glossary=args.glossary.name if args.glossary else None, **metrics)
-    with args.report.open("x", encoding="utf-8") as out:
-        json.dump(report, out, ensure_ascii=False, indent=2)
-        out.write("\n")
-    print(json.dumps(report, ensure_ascii=True))
-    if report.get("complete") is False:
-        raise SystemExit(1)
-
-
-if __name__ == "__main__":
-    main()

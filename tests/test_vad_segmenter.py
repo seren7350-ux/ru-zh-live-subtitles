@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from live_subtitles.realtime.segmenter import VadSegmenter
+from live_subtitles.realtime.upstream_segments import UpstreamSegmenter
 
 
 CHUNK = np.full(512, 0.1, dtype=np.float32)
 
 
-def segmenter(**overrides: object) -> VadSegmenter:
+def segmenter(**overrides: object) -> UpstreamSegmenter:
     settings: dict[str, object] = {
         "min_silence_ms": 64,
         "speech_pad_ms": 32,
@@ -20,10 +20,10 @@ def segmenter(**overrides: object) -> VadSegmenter:
         "max_segment_seconds": 5.0,
     }
     settings.update(overrides)
-    return VadSegmenter(**settings)  # type: ignore[arg-type]
+    return UpstreamSegmenter(**settings)  # type: ignore[arg-type]
 
 
-def feed(vad: VadSegmenter, probabilities: list[float]) -> list[object]:
+def feed(vad: UpstreamSegmenter, probabilities: list[float]) -> list[object]:
     results: list[object] = []
     for index, probability in enumerate(probabilities):
         results.extend(vad.process(CHUNK, probability, index * 0.032))
@@ -38,7 +38,7 @@ def test_silence_produces_no_segment() -> None:
 
 def test_one_utterance_preserves_pre_roll_and_padding() -> None:
     vad = segmenter()
-    results = feed(vad, [0.0, 0.0, 0.8, 0.8, 0.8, 0.0, 0.0])
+    results = feed(vad, [0.0, 0.0, 0.8, 0.8, 0.8, 0.0, 0.0, 0.0])
     assert len(results) == 1
     result = results[0]
     assert result.start_sample == 0
@@ -48,14 +48,14 @@ def test_one_utterance_preserves_pre_roll_and_padding() -> None:
 
 
 def test_short_noise_is_ignored() -> None:
-    vad = segmenter(min_segment_ms=64)
-    assert feed(vad, [0.0, 0.8, 0.0, 0.0]) == []
+    vad = segmenter(min_segment_ms=64, pre_roll_ms=0, speech_pad_ms=0)
+    assert feed(vad, [0.0, 0.8, 0.0, 0.0, 0.0]) == []
     assert vad.ignored_short_segments == 1
 
 
 def test_two_utterances_preserve_order() -> None:
     vad = segmenter()
-    results = feed(vad, [0.0, 0.8, 0.8, 0.0, 0.0, 0.0, 0.8, 0.8, 0.0, 0.0])
+    results = feed(vad, [0.0, 0.8, 0.8, 0.0, 0.0, 0.0, 0.8, 0.8, 0.0, 0.0, 0.0])
     assert len(results) == 2
     assert results[0].start_sample < results[1].start_sample
     assert results[0].end_sample <= results[1].start_sample
@@ -63,14 +63,14 @@ def test_two_utterances_preserve_order() -> None:
 
 def test_middle_hysteresis_does_not_start_silence() -> None:
     vad = segmenter()
-    results = feed(vad, [0.8, 0.8, 0.4, 0.4, 0.8, 0.0, 0.0])
+    results = feed(vad, [0.8, 0.8, 0.4, 0.4, 0.8, 0.0, 0.0, 0.0])
     assert len(results) == 1
     assert results[0].end_sample == 3072
 
 
 def test_middle_hysteresis_extends_the_current_speech_boundary() -> None:
     vad = segmenter()
-    results = feed(vad, [0.8, 0.8, 0.4, 0.4, 0.0, 0.0])
+    results = feed(vad, [0.8, 0.8, 0.4, 0.4, 0.0, 0.0, 0.0])
     assert len(results) == 1
     assert results[0].end_sample == 2560
 
@@ -107,9 +107,9 @@ def test_long_sentence_releases_in_short_pause_without_repeating_audio() -> None
         offset = index * 512
         emitted.extend(vad.process(source[offset:offset + 512], probability, offset / 16_000))
         if index == 27:
-            assert len(emitted) == 1
+            assert not emitted  # Wait for a confirmed endpoint or a forced valley cut.
     first, second = [*emitted, *vad.flush()]
-    assert not first.forced_split and not second.forced_split
+    assert first.forced_split and not second.forced_split
     assert first.end_sample <= second.start_sample
     assert first.end_sample >= 24 * 512
     assert second.start_sample <= 28 * 512
@@ -131,17 +131,17 @@ def test_large_preroll_cannot_consume_whole_next_hard_split() -> None:
         assert second.end_sample - first.end_sample >= 4 * 512
 
 
-def test_reset_removes_old_stream_state() -> None:
+def test_new_session_has_no_previous_stream_state() -> None:
     vad = segmenter()
     feed(vad, [0.8, 0.8])
-    vad.reset()
+    vad = segmenter()
     assert vad.flush() == ()
     assert vad.ignored_short_segments == 0
 
 
 def test_audio_segment_samples_are_read_only() -> None:
     vad = segmenter()
-    result = feed(vad, [0.8, 0.8, 0.0, 0.0])[0]
+    result = feed(vad, [0.8, 0.8, 0.0, 0.0, 0.0])[0]
     with pytest.raises(ValueError):
         result.samples[0] = 1.0
 
@@ -152,7 +152,7 @@ def test_segmenter_source_has_no_external_runtime_dependency() -> None:
         / "src"
         / "live_subtitles"
         / "realtime"
-        / "segmenter.py"
+        / "upstream_segments.py"
     ).read_text(encoding="utf-8")
     assert "sounddevice" not in source
     assert "torch" not in source

@@ -49,13 +49,6 @@ def config() -> LiveWorkerConfig:
         pre_roll_ms=250,
         min_segment_ms=300,
         max_segment_seconds=15.0,
-        asr_model="fake-asr",
-        asr_provider="CPUExecutionProvider",
-        translation_engine="nllb",
-        translation_model="fake-nllb",
-        translation_device="cuda",
-        num_beams=1,
-        max_new_tokens=64,
     )
 
 

@@ -1,0 +1,41 @@
+{
+  "files": {
+    "mt/Hy-MT3-1.8B-Q8_0.gguf": [
+      1908528448,
+      "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8"
+    ],
+    "asr/streaming.json": [
+      6198,
+      "ba44c0acb6325b0d15f1fa73399832affa680c8c988f9af30990c8cc9ac02ca2"
+    ],
+    "asr/v4_rnnt_640ms_e2e_decoder.onnx": [
+      4599971,
+      "9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012"
+    ],
+    "asr/v4_rnnt_640ms_e2e_joint.onnx": [
+      2712939,
+      "2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff"
+    ],
+    "asr/v4_rnnt_640ms_e2e_tokenizer.model": [
+      14686,
+      "f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39"
+    ],
+    "asr/v4_rnnt_640ms_stream_frontend.onnx": [
+      3228803,
+      "ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570"
+    ],
+    "asr/v4_rnnt_640ms_stream_step.onnx": [
+      948130170,
+      "b2d8533e213b950c632acfe4dcc726190792f006273239029fc617a83437b9c6"
+    ],
+    "vad/silero_vad.onnx": [
+      2327524,
+      "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+    ],
+    "asr/features.npz": [
+      43008,
+      "47eb7462c2d71f8e920fbcf443b6539c8dee8a272cea0f1f3a3f2083365d71ce"
+    ]
+  },
+  "llama_archive_sha256": "ccabb7900ef842f72679b64845596c9fe67f17e6a3881c820bee56c58991ad26"
+}

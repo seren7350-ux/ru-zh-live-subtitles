@@ -1,0 +1,13 @@
+{
+  "cues": 193,
+  "sha256": "862514ea7ba1a7c3dad3d476ea7398ec7cfcd9d11da0fe4db544cfad3e17f7a8",
+  "bytes": 55007,
+  "word_edits": 317,
+  "reference_words": 2758,
+  "ordered_times": true,
+  "numeric_only": [
+    48,
+    57
+  ],
+  "contains_han": 191
+}

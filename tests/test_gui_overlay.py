@@ -20,7 +20,7 @@ from live_subtitles.gui.overlay import (
     resize_direction_at,
     resized_geometry,
 )
-from live_subtitles.model_assets import ModelAssetsReport, ModelAssetStatus
+from live_subtitles.installed_assets import InstalledAssetsReport, AssetProblem
 from live_subtitles.gui.state import SubtitleEntry, SubtitleViewState
 from live_subtitles.gui.microphone_selector import (
     MicrophoneChoice,
@@ -437,16 +437,7 @@ def microphone_callbacks(
 
 
 def model_callbacks(tmp_path: Path, *, ready: bool) -> tuple[ModelPanelCallbacks, list[str]]:
-    status = ModelAssetStatus(
-        key="nllb",
-        model_id="facebook/nllb-200-distilled-600M",
-        revision="f" * 40,
-        ready=ready,
-        location=tmp_path / "snapshot",
-        cache_root=tmp_path / "hub",
-        missing_files=() if ready else ("pytorch_model.bin",),
-    )
-    report = ModelAssetsReport(tmp_path / "models", tmp_path / "hub", (status,))
+    report = InstalledAssetsReport(tmp_path / "models", () if ready else (AssetProblem("asr/streaming.json"),))
     calls: list[str] = []
     callbacks = ModelPanelCallbacks(
         recheck=lambda: calls.append("recheck") or report,
