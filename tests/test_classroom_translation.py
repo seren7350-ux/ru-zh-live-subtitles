@@ -1,10 +1,13 @@
 import json
 from dataclasses import dataclass
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from live_subtitles import cli
 from live_subtitles.translation.glossary import GlossaryTranslator
+from live_subtitles.translation.nllb_ct2 import NllbCt2Translator
 from live_subtitles.translation.t5_ru_zh import InvalidTranslationInputError
 
 
@@ -65,3 +68,21 @@ def test_glossary_literal_and_damaged_extra_marker(tmp_path):
     assert translator.translate("sın") == "sın"
     assert translator.translate("sin") == "sin"
     assert engine.inputs == ["sın", "ZXQ1X", "sin"]
+
+
+def test_ct2_uses_russian_source_chinese_prefix_and_repetition_control():
+    translator = NllbCt2Translator(device="cpu", num_beams=3)
+    translator._model = Mock()
+    translator._model.translate_batch.return_value = [
+        SimpleNamespace(hypotheses=[["zho_Hans", "你好"]])
+    ]
+    translator._tokenizer = Mock()
+    translator._tokenizer.encode.return_value.tokens = ["Привет"]
+    translator._tokenizer.token_to_id.return_value = 42
+    translator._tokenizer.decode.return_value = "你好"
+    assert translator.translate("Привет") == "你好"
+    translator._model.translate_batch.assert_called_once_with(
+        [["rus_Cyrl", "Привет", "</s>"]], target_prefix=[["zho_Hans"]], beam_size=3,
+        max_decoding_length=256, max_input_length=0, no_repeat_ngram_size=4,
+    )
+    translator._tokenizer.decode.assert_called_once_with([42], skip_special_tokens=True)

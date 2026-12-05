@@ -1,0 +1,108 @@
+{
+  "input": "Zaliznyak cues 10,18,25 from the 240 s wall-clock replay",
+  "order": "0,4,4,0; reverse cue order for second pair",
+  "warmup": "cue 1",
+  "engine": "CT2 INT8 CPU beam 3, identical loaded model and tokenizer, four inference threads",
+  "median_seconds": {
+    "0": 0.8872138499973516,
+    "4": 0.4976787500017963
+  },
+  "rows": [
+    {
+      "run": 1,
+      "cue": 10,
+      "ngram": 0,
+      "seconds": 6.61378930000501,
+      "characters": 132,
+      "flagged": true
+    },
+    {
+      "run": 1,
+      "cue": 18,
+      "ngram": 0,
+      "seconds": 0.8754081000006408,
+      "characters": 40,
+      "flagged": true
+    },
+    {
+      "run": 1,
+      "cue": 25,
+      "ngram": 0,
+      "seconds": 0.521863800000574,
+      "characters": 26,
+      "flagged": true
+    },
+    {
+      "run": 2,
+      "cue": 10,
+      "ngram": 4,
+      "seconds": 0.7580880000023171,
+      "characters": 41,
+      "flagged": false
+    },
+    {
+      "run": 2,
+      "cue": 18,
+      "ngram": 4,
+      "seconds": 0.48841510000056587,
+      "characters": 28,
+      "flagged": false
+    },
+    {
+      "run": 2,
+      "cue": 25,
+      "ngram": 4,
+      "seconds": 0.4618916999970679,
+      "characters": 25,
+      "flagged": false
+    },
+    {
+      "run": 3,
+      "cue": 25,
+      "ngram": 4,
+      "seconds": 0.4253487999958452,
+      "characters": 25,
+      "flagged": false
+    },
+    {
+      "run": 3,
+      "cue": 18,
+      "ngram": 4,
+      "seconds": 0.5069424000030267,
+      "characters": 28,
+      "flagged": false
+    },
+    {
+      "run": 3,
+      "cue": 10,
+      "ngram": 4,
+      "seconds": 0.8157823000001372,
+      "characters": 41,
+      "flagged": false
+    },
+    {
+      "run": 4,
+      "cue": 25,
+      "ngram": 0,
+      "seconds": 0.5702706999945804,
+      "characters": 26,
+      "flagged": true
+    },
+    {
+      "run": 4,
+      "cue": 18,
+      "ngram": 0,
+      "seconds": 0.8990195999940624,
+      "characters": 40,
+      "flagged": true
+    },
+    {
+      "run": 4,
+      "cue": 10,
+      "ngram": 0,
+      "seconds": 6.6392058999990695,
+      "characters": 132,
+      "flagged": true
+    }
+  ]
+}

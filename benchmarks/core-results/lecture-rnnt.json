@@ -1,0 +1,17 @@
+{
+  "dataset": "dangrebenkin/long_audio_youtube_lectures",
+  "revision": "a25340ff06f52197571e93bed55435d57f4825ca",
+  "lecture": "savvateev",
+  "audio_seconds": 1033.23425,
+  "mode": "asr",
+  "asr_backend": "gigaam-v3-e2e-rnnt-int8",
+  "engine": "nllb",
+  "beams": 1,
+  "reference_words": 2016,
+  "edits": 318,
+  "wer": 0.15773809523809523,
+  "segments": 155,
+  "empty": 1,
+  "forced": 2,
+  "asr_seconds": 278.3205144999374
+}

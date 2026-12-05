@@ -2,6 +2,8 @@
 
 [Русский](#русский) · [中文](#中文) · [Скачать / 下载](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/latest)
 
+**本地课堂升级版 / Локальный профиль для лекций** · [启动脚本 / Запуск](start-classroom.cmd) · [模型、实测与回退说明](docs/classroom-core-upgrade.md)
+
 ## Русский
 
 Приложение для Windows, которое распознаёт русскую речь с микрофона и показывает

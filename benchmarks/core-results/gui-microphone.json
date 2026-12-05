@@ -1,0 +1,25 @@
+{
+  "entry": "start-classroom.cmd",
+  "input": "physical default Windows microphone, quiet room",
+  "srt_directory": "isolated",
+  "requested_duration_seconds": 3,
+  "device": "cpu",
+  "preparation_seconds": {
+    "vad": 0.211,
+    "asr": 1.731,
+    "translation": 2.378
+  },
+  "session_duration_seconds": 3.06,
+  "captured_blocks": 93,
+  "processed_blocks": 93,
+  "detected_segments": 0,
+  "successful_subtitles": 0,
+  "dropped_blocks": 0,
+  "sequence_gaps": 0,
+  "stream_status_events": 0,
+  "backlog_failures": 0,
+  "worker_exit_code": 0,
+  "workers_exited": true,
+  "microphone_closed": true,
+  "mainloop_exited": true
+}

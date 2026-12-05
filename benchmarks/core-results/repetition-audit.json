@@ -1,0 +1,53 @@
+{
+  "diagnostic": "Flag any 1-12 character sequence repeated consecutively at least six times, including punctuation. This flag is not a semantic quality score.",
+  "ct2_no_repeat_ngram_size": [
+    0,
+    4
+  ],
+  "lectures": {
+    "mathematics": {
+      "cues": 12,
+      "same_asr_text_and_timestamps": true,
+      "changed_chinese_cues": [
+        3
+      ],
+      "baseline_flags": [],
+      "constrained_flags": []
+    },
+    "philology": {
+      "cues": 30,
+      "same_asr_text_and_timestamps": true,
+      "changed_chinese_cues": [
+        7,
+        10,
+        12,
+        18,
+        25
+      ],
+      "baseline_flags": [
+        {
+          "cue": 10,
+          "unit": ",",
+          "consecutive_count": 126,
+          "span_length": 126,
+          "output_characters": 132
+        },
+        {
+          "cue": 18,
+          "unit": "哈",
+          "consecutive_count": 40,
+          "span_length": 40,
+          "output_characters": 40
+        },
+        {
+          "cue": 25,
+          "unit": ",你",
+          "consecutive_count": 11,
+          "span_length": 22,
+          "output_characters": 26
+        }
+      ],
+      "constrained_flags": []
+    }
+  }
+}

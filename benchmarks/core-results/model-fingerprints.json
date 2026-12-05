@@ -1,0 +1,87 @@
+{
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "versions": {
+    "sounddevice": "0.5.5",
+    "numpy": "2.4.6",
+    "onnxruntime": "1.28.0",
+    "onnx-asr": "0.12.0",
+    "ctranslate2": "4.9.2",
+    "tokenizers": "0.22.2",
+    "torch": "2.10.0+cpu",
+    "transformers": "5.14.1",
+    "faster-whisper": "1.2.1",
+    "sacrebleu": "2.6.0",
+    "pyarrow": "26.0.1"
+  },
+  "gigaam-v3-e2e-rnnt-int8": {
+    "source": "istupakov/gigaam-v3-onnx",
+    "revision": "322c3b29492673eb7d0b434bfa9dfb8653e34d02",
+    "verified_onnx_lfs_sha256": true,
+    "files": {
+      "config.json": {
+        "size": 135,
+        "sha256": "0641fcf73f4af791c73f05083e38a658ff5dcbee3534a0c61396c10f4b97f0fe"
+      },
+      "LICENSE.txt": {
+        "size": 1070,
+        "sha256": "f00de6715714c7a63d08639cdbfaa40224eefc407302614bd19f1a8b98c875aa"
+      },
+      "README.md": {
+        "size": 1501,
+        "sha256": "5fe26483daa57aaccaa0b59981c0787951df3fc90444f26c7c454dc4342f9f57"
+      },
+      "v3_e2e_rnnt_decoder.int8.onnx": {
+        "size": 1159170,
+        "sha256": "89014e134865615b91e037157e46e389b1271e6072460efc010ea08e61e23146"
+      },
+      "v3_e2e_rnnt_encoder.int8.onnx": {
+        "size": 224570477,
+        "sha256": "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b"
+      },
+      "v3_e2e_rnnt_joint.int8.onnx": {
+        "size": 687791,
+        "sha256": "ade116563dbf66e503b0994efab6b5861412743e52bf31c39fc3fffa3783d5d1"
+      },
+      "v3_e2e_rnnt_vocab.txt": {
+        "size": 13354,
+        "sha256": "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7"
+      }
+    }
+  },
+  "nllb-ct2-int8": {
+    "conversion": {
+      "source": "facebook/nllb-200-distilled-600M",
+      "source_revision": "f8d333a098d19b4fd9a8b18f94170487ad3f821d",
+      "quantization": "int8",
+      "ctranslate2": "4.9.2",
+      "license": "CC-BY-NC-4.0"
+    },
+    "files": {
+      "ATTRIBUTION.txt": {
+        "size": 285,
+        "sha256": "d5c45dd44460d66e7870a72049f5efc6e453b4a05f3e65cfb76d535ea237ed3e"
+      },
+      "config.json": {
+        "size": 233,
+        "sha256": "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee"
+      },
+      "conversion.json": {
+        "size": 204,
+        "sha256": "8d138a6081df00449406239480e8d7f68e48a8f53c0232d0dd327735217ef716"
+      },
+      "model.bin": {
+        "size": 622596105,
+        "sha256": "398726640cc2a02cc6a35277fa3cf2159ce8a1a66b48aa1b6c8837a47e3dd00c"
+      },
+      "shared_vocabulary.json": {
+        "size": 6177383,
+        "sha256": "768aa4170693765cb4c62fc485ea4fd954cd3e5a44bc645d11d83f41f2393776"
+      },
+      "tokenizer.json": {
+        "size": 17331176,
+        "sha256": "e316b82de11d0f951f370943b3c438311629547285129b0b81dadabd01bca665"
+      }
+    }
+  }
+}

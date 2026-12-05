@@ -86,7 +86,7 @@ class NllbCt2Translator(NllbRuZhTranslator):
                 )
             result = self._model.translate_batch(
                 [source], target_prefix=[[self.target_language]], beam_size=self.num_beams,
-                max_decoding_length=self.max_new_tokens, max_input_length=0,
+                max_decoding_length=self.max_new_tokens, max_input_length=0, no_repeat_ngram_size=4,
             )[0]
             hypothesis = result.hypotheses[0]
             if hypothesis[:1] != [self.target_language]:

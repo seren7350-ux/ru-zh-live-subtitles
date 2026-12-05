@@ -87,3 +87,9 @@ The legacy `istupakov/gigaam-v3-onnx` backend remains an explicit developer
 comparison path, but its weights are not part of the 0.3.0 required bundle.
 The published 0.1.0 RNNT and 0.2.0 Large CTC installers and tags remain
 unchanged; they are never overwritten or relabeled as the 0.3.0 candidate.
+
+## Local classroom profile and evaluation
+
+- The classroom recognizer uses the MIT-licensed GigaAM v3 E2E RNN-T weights in Istupakov's INT8 ONNX conversion. Its model directory includes the upstream license and model card. [Pinned ONNX snapshot](https://huggingface.co/istupakov/gigaam-v3-onnx/tree/322c3b29492673eb7d0b434bfa9dfb8653e34d02)
+- CTranslate2 (MIT) runs the locally converted NLLB weights. Meta AI's CC-BY-NC-4.0 terms apply to the INT8 derivative. The converter writes attribution, the source revision and a description of the modification alongside the model. [CTranslate2 license](https://github.com/OpenNMT/CTranslate2/blob/270f605ba80d3c4dc5a73e6a40351420b3deab25/LICENSE) · [NLLB model card](https://huggingface.co/facebook/nllb-200-distilled-600M/tree/f8d333a098d19b4fd9a8b18f94170487ad3f821d)
+- FLEURS evaluation excerpts and sentence references are from Google FLEURS under CC BY 4.0. The benchmark selects aligned Russian and Mandarin test prompts, converts the audio to PCM16 and generates recognition and translation hypotheses. The lecture evaluation uses the Savvateev and Zaliznyak items from Dan Grebenkin's Russian scientific lectures dataset, labeled Apache-2.0. The repository contains evaluation results and diagnostic examples. [FLEURS dataset card](https://huggingface.co/datasets/google/fleurs) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Lecture dataset card](https://huggingface.co/datasets/dangrebenkin/long_audio_youtube_lectures)

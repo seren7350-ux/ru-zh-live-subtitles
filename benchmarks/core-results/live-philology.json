@@ -1,0 +1,116 @@
+{
+  "dataset": "dangrebenkin/long_audio_youtube_lectures",
+  "revision": "a25340ff06f52197571e93bed55435d57f4825ca",
+  "lecture": "zaliznyak",
+  "audio_seconds": 240.0,
+  "mode": "live",
+  "asr_backend": "gigaam-v3-e2e-rnnt-int8",
+  "engine": "nllb-ct2",
+  "beams": 3,
+  "glossary": "mathematics_glossary.json",
+  "complete": true,
+  "errors": [],
+  "srt_cues": 30,
+  "segment_failures": [],
+  "replay_working_set": [
+    {
+      "stage": "before_model_load",
+      "rss_mib": 963.56640625
+    },
+    {
+      "stage": "result",
+      "index": 1,
+      "rss_mib": 1967.6796875
+    },
+    {
+      "stage": "result",
+      "index": 10,
+      "rss_mib": 1981.203125
+    },
+    {
+      "stage": "result",
+      "index": 20,
+      "rss_mib": 1999.2890625
+    },
+    {
+      "stage": "result",
+      "index": 30,
+      "rss_mib": 1988.66015625
+    },
+    {
+      "stage": "after_drain",
+      "rss_mib": 1988.54296875
+    }
+  ],
+  "retained_pcm_bytes": 0,
+  "capture": {
+    "captured_blocks": 7500,
+    "processed_blocks": 7500,
+    "enqueued_blocks": 7500,
+    "dequeued_blocks": 7500,
+    "dropped_blocks": 0,
+    "sequence_gaps": 0,
+    "queue_capacity": 320,
+    "queue_high_watermark": 1,
+    "queue_current_size": 0,
+    "queue_final_depth": 0,
+    "portaudio_status_count": 0,
+    "portaudio_status_texts": [],
+    "detected_segments": 30,
+    "forced_segments": 5,
+    "ignored_short_segments": 2,
+    "saved_segments": 0,
+    "save_failures": 0,
+    "audio_seconds": 240.0,
+    "session_seconds": 240.0052027999991,
+    "inference_total_seconds": 7.925532100198325,
+    "average_chunk_seconds": 0.0010567376133597767,
+    "median_chunk_seconds": 0.0010501000033400487,
+    "p95_chunk_seconds": 0.0016191149959922768,
+    "maximum_chunk_seconds": 0.0054466000001411885,
+    "average_queue_wait_seconds": 0.00023441256001824513,
+    "median_queue_wait_seconds": 0.0001921499970194418,
+    "p95_queue_wait_seconds": 0.0004235600015817911,
+    "maximum_queue_wait_seconds": 0.0031132999938563444,
+    "model_load_seconds": 0.14714490000187652,
+    "session_creation_count": 1,
+    "worker_exited": true,
+    "microphone_closed": true
+  },
+  "subtitles": {
+    "queue_capacity": 8,
+    "enqueued_segments": 30,
+    "dequeued_segments": 30,
+    "queue_high_watermark": 1,
+    "queue_final_depth": 0,
+    "backlog_failures": 0,
+    "successful_segments": 30,
+    "failed_segments": 0,
+    "temp_files_created": 0,
+    "temp_files_deleted": 0,
+    "temp_files_remaining": 0,
+    "average_queue_wait_seconds": 0.6948525566668347,
+    "median_queue_wait_seconds": 0.0001358499976049643,
+    "p95_queue_wait_seconds": 2.4106682849975187,
+    "average_processing_seconds": 3.4943917433338356,
+    "median_processing_seconds": 2.929403949998232,
+    "p95_processing_seconds": 5.5889064050017625,
+    "average_rtf": 0.5634481378533401,
+    "median_rtf": 0.4511026658057158,
+    "p95_rtf": 1.124661159697711,
+    "average_russian_latency_seconds": 2.356524636665078,
+    "median_russian_latency_seconds": 1.8654819000003044,
+    "p95_russian_latency_seconds": 4.323787210001321,
+    "average_chinese_latency_seconds": 4.512835859999419,
+    "median_chinese_latency_seconds": 3.6256064499975764,
+    "p95_chinese_latency_seconds": 13.33070493500091,
+    "retained_results": 30,
+    "worker_exited": true,
+    "skipped_segments": 0
+  },
+  "prepare": {
+    "asr_prepare_seconds": 1.0766684000045643,
+    "translation_prepare_seconds": 2.8701311999975587,
+    "total_prepare_seconds": 3.946799600002123
+  }
+}

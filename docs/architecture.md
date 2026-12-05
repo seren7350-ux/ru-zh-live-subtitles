@@ -73,9 +73,22 @@ PortAudio callback
 ```
 
 This is a **VAD 分段后调用短音频离线 ASR 的近实时终端字幕原型**. Each segment
-is temporarily encoded as mono PCM16 16 kHz WAV in the system temporary
-directory, closed before GigaAM reads it, and removed in `finally`. No segment
-audio is written under `data/`, and no temporary path is printed.
+is passed to the installed GigaAM wrappers as a mono float32 array at 16 kHz.
+File-only third-party adapters use a temporary PCM16 WAV removed after inference.
+The live subtitle session releases each segment's PCM once processed. The optional
+VAD audio-export command can retain segments until its requested WAVs are saved.
+
+On Windows a device that rejects 16 kHz mono can use WASAPI shared-mode conversion
+if its host API accepts the same stream with `auto_convert=True`. The sample clock
+still advances by 512 frames per callback. At the default 15-second segment limit,
+the segmenter waits for 600 ms of silence on short segments and accepts a 128 ms
+pause after 10 seconds. Continuous speech still ends at the configured cap.
+
+The local classroom launcher selects ONNX-ASR E2E RNNT INT8 and CTranslate2 NLLB
+INT8 with beam size 3. The GUI worker loads both from explicit local directories.
+An optional phrase glossary substitutes markers within the complete segment and
+retries the unmodified input when the translated markers cannot be recovered.
+The comparison with the earlier release is recorded in the [classroom evaluation](classroom-core-upgrade.md).
 
 The ASR/translation worker is the only caller of the reusable preloaded GigaAM
 and translator instances. It never processes segments in parallel. Individual

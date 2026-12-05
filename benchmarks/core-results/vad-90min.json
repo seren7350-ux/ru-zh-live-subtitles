@@ -1,0 +1,90 @@
+{
+  "minutes": 90,
+  "seconds_elapsed": 111.41,
+  "blocks": 168750,
+  "gaps": 0,
+  "drops": 0,
+  "queue_high_watermark": 192,
+  "queue_capacity": 320,
+  "segments": 517,
+  "forced": 57,
+  "worker_exited": true,
+  "microphone_closed": true,
+  "emitted_pcm_bytes": 284427136,
+  "retained_segments": 0,
+  "retained_pcm_bytes": 0,
+  "rss_checkpoints": [
+    {
+      "minutes": 5.0,
+      "rss_mib": 126.125
+    },
+    {
+      "minutes": 10.0,
+      "rss_mib": 126.19140625
+    },
+    {
+      "minutes": 15.0,
+      "rss_mib": 125.1796875
+    },
+    {
+      "minutes": 20.0,
+      "rss_mib": 126.68359375
+    },
+    {
+      "minutes": 25.0,
+      "rss_mib": 126.22265625
+    },
+    {
+      "minutes": 30.0,
+      "rss_mib": 126.73828125
+    },
+    {
+      "minutes": 35.0,
+      "rss_mib": 126.76171875
+    },
+    {
+      "minutes": 40.0,
+      "rss_mib": 126.7734375
+    },
+    {
+      "minutes": 45.0,
+      "rss_mib": 126.765625
+    },
+    {
+      "minutes": 50.0,
+      "rss_mib": 127.53125
+    },
+    {
+      "minutes": 55.0,
+      "rss_mib": 127.47265625
+    },
+    {
+      "minutes": 60.0,
+      "rss_mib": 127.47265625
+    },
+    {
+      "minutes": 65.0,
+      "rss_mib": 127.47265625
+    },
+    {
+      "minutes": 70.0,
+      "rss_mib": 127.47265625
+    },
+    {
+      "minutes": 75.0,
+      "rss_mib": 127.46875
+    },
+    {
+      "minutes": 80.0,
+      "rss_mib": 128.24609375
+    },
+    {
+      "minutes": 85.0,
+      "rss_mib": 128.25
+    },
+    {
+      "minutes": 90.0,
+      "rss_mib": 128.265625
+    }
+  ]
+}
