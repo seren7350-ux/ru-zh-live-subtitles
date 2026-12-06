@@ -1,0 +1,476 @@
+{
+  "runtime_commit": "848f85bcc21915bb6fa08785514a1b6f9d112b44",
+  "source_baseline_commit": "1979a9da7ddf824b578a25d9e22373853251b3a7",
+  "environment": {
+    "cpu": "Intel Core i7-13700H",
+    "ram_gib": 16,
+    "logical_processors": 20,
+    "windows": "10.0.26300",
+    "python": "3.11.9"
+  },
+  "models": [
+    "GigaAM-v4 RNNT FP32 / 640 ms",
+    "Hy-MT3-1.8B GGUF Q8_0"
+  ],
+  "lecture_data": {
+    "revision": "a25340ff06f52197571e93bed55435d57f4825ca",
+    "sha256": "a74e4be0a6683eae8f46ee18d8c1e868955353016560eb736f64a1b839e57782",
+    "order": [
+      "zaliznyak",
+      "savvateev"
+    ],
+    "input": "Repeated pinned lectures through the real-time capture callback"
+  },
+  "fleurs": {
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "clips": 24,
+    "reference_words": 450,
+    "word_errors": 25,
+    "baseline_cascade_chrF": 28.284784953274894,
+    "current_cascade_chrF": 28.284784953274894,
+    "identical_chinese_outputs": 24
+  },
+  "lecture_asr": {
+    "savvateev": {
+      "audio_seconds": 1033.23425,
+      "edits": 347,
+      "words": 2016,
+      "segments": 153,
+      "empty": 3
+    },
+    "zaliznyak": {
+      "audio_seconds": 1810.7691875,
+      "edits": 317,
+      "words": 2758,
+      "segments": 193,
+      "empty": 4
+    }
+  },
+  "timed_display": {
+    "v051": {
+      "version": "0.5.1",
+      "rendered": 17,
+      "confirmed_after_end": {
+        "n": 17,
+        "median": 2.338284799986752,
+        "p95": 4.039438339979523
+      },
+      "chinese_after_end": {
+        "n": 17,
+        "median": 2.338284799986752,
+        "p95": 4.039438339979523
+      },
+      "first_preview_after_start": null,
+      "preview_lead": null,
+      "audio_seconds": 180
+    },
+    "v060": {
+      "version": "0.6.0",
+      "rendered": 17,
+      "confirmed_after_end": {
+        "n": 17,
+        "median": 0.6696574999799481,
+        "p95": 1.3335213399829389
+      },
+      "chinese_after_end": {
+        "n": 17,
+        "median": 2.1571550999940357,
+        "p95": 3.84432351999464
+      },
+      "first_preview_after_start": {
+        "n": 16,
+        "median": 1.8736618499998032,
+        "p95": 2.820581374987313
+      },
+      "preview_lead": {
+        "n": 16,
+        "median": 11.041639050017693,
+        "p95": 16.440570625003602
+      },
+      "audio_seconds": 180
+    },
+    "identical_srt": true
+  },
+  "development_soak": {
+    "passed": true,
+    "checks": {
+      "clean_exit": true,
+      "all_blocks": true,
+      "continuous": true,
+      "all_sources": true,
+      "all_translations": true,
+      "complete_cues": true,
+      "no_backlog": true,
+      "delivered": true,
+      "drained": true,
+      "baseline_prefix": true
+    },
+    "sources": 867,
+    "bilingual": 867,
+    "audio_seconds": 7200.0,
+    "gui": {
+      "events_enqueued": 7695,
+      "events_dequeued": 7695,
+      "event_queue_high_watermark": 3,
+      "event_queue_capacity": 256,
+      "event_queue_final_depth": 0,
+      "event_queue_overflows": 0,
+      "displayed_subtitles": 867,
+      "failed_segments": 0,
+      "average_render_latency_seconds": 0.049690068857896064,
+      "median_render_latency_seconds": 0.05064109998056665,
+      "p95_render_latency_seconds": 0.07928602999309078,
+      "maximum_mainloop_delay_seconds": 0.13836450000526385,
+      "confirmed_sources": 867,
+      "preview_updates": 5953,
+      "skipped_translations": 0
+    },
+    "baseline": {
+      "baseline_cues": 153,
+      "comparable": 152,
+      "identical": 152
+    },
+    "resources": {
+      "samples": 231,
+      "window_seconds": 7063.340229988098,
+      "processes": {
+        "gui": {
+          "private_mib": {
+            "min": 650.86,
+            "max": 654.04,
+            "first": 650.86,
+            "last": 653.57
+          },
+          "rss_mib": {
+            "min": 32.85,
+            "max": 70.89,
+            "first": 66.79,
+            "last": 32.85
+          },
+          "handles": {
+            "min": 293,
+            "max": 318,
+            "first": 295,
+            "last": 318
+          },
+          "gdi": {
+            "min": 35,
+            "max": 35,
+            "first": 35,
+            "last": 35
+          },
+          "user": {
+            "min": 32,
+            "max": 35,
+            "first": 32,
+            "last": 34
+          }
+        },
+        "worker": {
+          "private_mib": {
+            "min": 2764.21,
+            "max": 2778.95,
+            "first": 2767.33,
+            "last": 2774.14
+          },
+          "rss_mib": {
+            "min": 1108.55,
+            "max": 2068.68,
+            "first": 2057.95,
+            "last": 1115.59
+          },
+          "handles": {
+            "min": 291,
+            "max": 297,
+            "first": 296,
+            "last": 292
+          }
+        },
+        "mt": {
+          "private_mib": {
+            "min": 306.75,
+            "max": 310.35,
+            "first": 307.8,
+            "last": 310.32
+          },
+          "rss_mib": {
+            "min": 1862.38,
+            "max": 2022.91,
+            "first": 2020.55,
+            "last": 1862.56
+          },
+          "handles": {
+            "min": 125,
+            "max": 144,
+            "first": 125,
+            "last": 143
+          }
+        }
+      }
+    },
+    "same_filename": false,
+    "first_preview_after_speech_start": null,
+    "source_display_after_speech_end": null,
+    "translation_display_after_speech_end": null,
+    "preview_lead_over_translation": null,
+    "worker": {
+      "p95_russian_latency_seconds": 1.2430252299905993,
+      "p95_chinese_latency_seconds": 3.697794269994484,
+      "median_chinese_latency_seconds": 1.5283051999867894,
+      "median_processing_seconds": 0.8369339999917429,
+      "p95_rtf": 0.29522565312589794,
+      "queue_high_watermark": 2,
+      "retained_results": 0
+    },
+    "capture": {
+      "captured_blocks": 225000,
+      "processed_blocks": 225000,
+      "dropped_blocks": 0,
+      "sequence_gaps": 0,
+      "empty_transcripts": 16,
+      "ignored_short_segments": 2,
+      "queue_high_watermark": 11,
+      "session_seconds": 7200.014380799985
+    },
+    "wall_seconds": 7216.960641000012
+  },
+  "faults": {
+    "kill": {
+      "app_exit": 0,
+      "worker_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "errors": [],
+      "captured_blocks": 2000,
+      "capture_seconds": 64.17072980001103,
+      "translation_loads": 2,
+      "russian": 7,
+      "bilingual": 7,
+      "dropped_blocks": 0,
+      "microphone_closed": true,
+      "workers_exited": true
+    },
+    "stall": {
+      "app_exit": 2,
+      "worker_exit": 0,
+      "stop_reason": "microphone stopped delivering audio",
+      "errors": [
+        "No microphone audio blocks for 10 seconds. Check the input device and start the session again."
+      ],
+      "captured_blocks": 782,
+      "capture_seconds": 35.10926060000202,
+      "translation_loads": 1,
+      "russian": 3,
+      "bilingual": 3,
+      "dropped_blocks": 0,
+      "microphone_closed": true,
+      "workers_exited": true
+    }
+  },
+  "prompt_context": {
+    "turns": 10,
+    "chrF": {
+      "single": 26.319720723340474,
+      "context": 23.451906191633125,
+      "paired": 26.80237851240098
+    },
+    "median_request_seconds": {
+      "single": 0.8567620000103489,
+      "context": 1.40320055000484,
+      "paired": 1.747131399999489
+    }
+  },
+  "installed": {
+    "installer": "RuZhSubtitles-0.6.0-Windows-x64.exe",
+    "bytes": 2394098473,
+    "sha256": "b7291904f479d1aecfcc71940ee7eed3076483a671972b4a6838f1503aee5ead",
+    "files_verified": 1126,
+    "identical_math64_cues": 12,
+    "wav_sha256": "d59939afdf028b303529f28041ffce641eda33d23d22a5c0dd6ee744ea119592"
+  },
+  "installed_gui": {
+    "window_detected": true,
+    "exit_code": 0,
+    "matching_cues": 1
+  },
+  "source_checks": {
+    "tests": 443,
+    "coverage": 78.01196627685613,
+    "coverage_kind": "statements and branches",
+    "ruff": "pass",
+    "mypy_modules": 63,
+    "windows_ci": "https://github.com/seren7350-ux/ru-zh-live-subtitles/actions/runs/47654676856"
+  },
+  "release_soak": {
+    "passed": true,
+    "checks": {
+      "clean_exit": true,
+      "all_blocks": true,
+      "continuous": true,
+      "all_sources": true,
+      "all_translations": true,
+      "complete_cues": true,
+      "no_backlog": true,
+      "delivered": true,
+      "drained": true,
+      "baseline_prefix": true
+    },
+    "sources": 867,
+    "bilingual": 867,
+    "audio_seconds": 7200.0,
+    "gui": {
+      "events_enqueued": 7695,
+      "events_dequeued": 7695,
+      "event_queue_high_watermark": 3,
+      "event_queue_capacity": 256,
+      "event_queue_final_depth": 0,
+      "event_queue_overflows": 0,
+      "displayed_subtitles": 867,
+      "failed_segments": 0,
+      "average_render_latency_seconds": 0.050520498731173306,
+      "median_render_latency_seconds": 0.049339799996232614,
+      "p95_render_latency_seconds": 0.07917888001829852,
+      "maximum_mainloop_delay_seconds": 0.8547252000018488,
+      "confirmed_sources": 867,
+      "preview_updates": 5953,
+      "skipped_translations": 0
+    },
+    "baseline": {
+      "baseline_cues": 153,
+      "comparable": 152,
+      "identical": 152
+    },
+    "resources": {
+      "samples": 232,
+      "window_seconds": 7074.60201215744,
+      "processes": {
+        "gui": {
+          "private_mib": {
+            "min": 651.91,
+            "max": 656.79,
+            "first": 651.91,
+            "last": 656.2
+          },
+          "rss_mib": {
+            "min": 13.13,
+            "max": 71.56,
+            "first": 69.68,
+            "last": 19.34
+          },
+          "handles": {
+            "min": 314,
+            "max": 318,
+            "first": 316,
+            "last": 314
+          },
+          "average_cpu_cores": 0.06565740365348807,
+          "gdi": {
+            "min": 35,
+            "max": 35,
+            "first": 35,
+            "last": 35
+          },
+          "user": {
+            "min": 34,
+            "max": 35,
+            "first": 34,
+            "last": 34
+          }
+        },
+        "worker": {
+          "private_mib": {
+            "min": 2964.97,
+            "max": 2977.02,
+            "first": 2965.74,
+            "last": 2976.62
+          },
+          "rss_mib": {
+            "min": 971.44,
+            "max": 1953.76,
+            "first": 1952.3,
+            "last": 995.03
+          },
+          "handles": {
+            "min": 291,
+            "max": 295,
+            "first": 295,
+            "last": 292
+          },
+          "average_cpu_cores": 0.2857360734252161
+        },
+        "mt": {
+          "private_mib": {
+            "min": 306.37,
+            "max": 309.46,
+            "first": 306.37,
+            "last": 309.46
+          },
+          "rss_mib": {
+            "min": 1737.04,
+            "max": 2021.68,
+            "first": 2019.98,
+            "last": 1864.13
+          },
+          "handles": {
+            "min": 143,
+            "max": 144,
+            "first": 144,
+            "last": 143
+          },
+          "average_cpu_cores": 0.6402945341965043
+        }
+      }
+    },
+    "same_filename": true,
+    "first_preview_after_speech_start": {
+      "n": 720,
+      "median": 1.4751118499871154,
+      "p95": 3.2141457949929872
+    },
+    "source_display_after_speech_end": {
+      "n": 867,
+      "median": 0.6699592999850665,
+      "p95": 1.2792587799864577
+    },
+    "translation_display_after_speech_end": {
+      "n": 867,
+      "median": 1.6826971999953457,
+      "p95": 3.940215639982955
+    },
+    "preview_lead_over_translation": {
+      "n": 720,
+      "median": 6.9241441000049235,
+      "p95": 16.583991509985935
+    },
+    "worker": {
+      "p95_russian_latency_seconds": 1.2231920800055383,
+      "p95_chinese_latency_seconds": 3.874053870010539,
+      "median_chinese_latency_seconds": 1.6104062999947928,
+      "median_processing_seconds": 0.9024510000017472,
+      "p95_rtf": 0.3184239501681876,
+      "queue_high_watermark": 2,
+      "retained_results": 0
+    },
+    "capture": {
+      "captured_blocks": 225000,
+      "processed_blocks": 225000,
+      "dropped_blocks": 0,
+      "sequence_gaps": 0,
+      "empty_transcripts": 16,
+      "ignored_short_segments": 2,
+      "queue_high_watermark": 8,
+      "session_seconds": 7200.021068200003
+    },
+    "wall_seconds": 7226.89475430001,
+    "compared_with_development_soak": {
+      "comparable": 867,
+      "matching": 867,
+      "identical": true
+    }
+  },
+  "interrupted_run": {
+    "exit_report_present": false,
+    "russian": 204,
+    "bilingual": 204,
+    "matching_archives": true
+  }
+}
