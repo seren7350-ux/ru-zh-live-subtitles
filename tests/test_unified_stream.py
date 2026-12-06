@@ -2,7 +2,6 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -55,7 +54,7 @@ def test_native_words_are_committed_once_including_spoken_repetitions():
     assert not hasattr(released[0], "samples")
 
 
-def test_gui_backpressure_counts_dropped_text_and_drains_the_rest():
+def test_stalled_translation_preserves_every_source_and_skips_only_the_oldest_waiting_cue():
     entered, resume = threading.Event(), threading.Event()
 
     class Translator:
@@ -64,17 +63,49 @@ def test_gui_backpressure_counts_dropped_text_and_drains_the_rest():
             assert resume.wait(2)
             return source, SimpleNamespace(translation_seconds=.01)
 
-    worker = SegmentProcessor(Translator(), queue_size=1, skip_on_backlog=True)
+    confirmed, skipped, translated = [], [], []
+    worker = SegmentProcessor(
+        Translator(), queue_size=1, skip_on_backlog=True, retain_results=False,
+        on_confirmed=lambda index, segment: confirmed.append((index, segment.russian_text)),
+        on_skipped=skipped.append, on_result=lambda result: translated.append(result.index),
+    )
     worker.start()
     speech = ConfirmedSpeech(0, 512, 0., .032, False, "тест", .01)
     worker.enqueue(1, speech)
     assert entered.wait(2)
     worker.enqueue(2, speech)
     worker.enqueue(3, speech)
+    assert confirmed == [(i, "тест") for i in (1, 2, 3)]
+    assert skipped == [2] and not translated
     resume.set()
     worker.finish()
     metrics = worker.metrics()
+    assert translated == [1, 3] and worker.results == ()
     assert (metrics.successful_segments, metrics.skipped_segments, metrics.queue_final_depth) == (2, 1, 0)
+
+
+def test_preview_uses_last_sentence_and_archive_preserves_spoken_repetitions():
+    from live_subtitles.vendor.gigaam_timestamps import TranscriptionResult, Word
+
+    class Recognizer:
+        def reset(self):
+            self.packets = iter([["Да", "да."], ["Следующий"], ["пример."]])
+
+        def accept(self, audio):
+            return TranscriptionResult("", [Word(text, 0, .1) for text in next(self.packets)])
+
+        def finish(self):
+            return TranscriptionResult("", [])
+
+    preview = []
+    segmenter = NativeSegmenter(Recognizer(), on_preview=preview.append, min_segment_ms=32)
+    block = np.zeros(512, dtype=np.float32)
+    for i in range(60):
+        assert not segmenter.process(block, .95, .032 * i)
+    assert preview == ["Да да.", "Следующий", "Следующий пример."]
+    cue, = segmenter.flush()
+    assert cue.russian_text == "Да да. Следующий пример."
+    assert cue.end_sample == len(block) * 60
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows process containment")

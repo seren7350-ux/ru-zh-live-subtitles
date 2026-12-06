@@ -12,7 +12,7 @@ from ..audio.recording import AudioDeviceError
 from ..diagnostic_logging import diagnostic_logger
 from ..installed_assets import InstalledAssets, InstalledAssetsReport, display_path
 from ..runtime_paths import bundled_resource_path, is_frozen, subtitle_directory
-from ..subtitles import SrtSession
+from ..subtitles import CaptionArchive
 from ..preferences import Preferences, BOOL_FIELDS, COLOR_FIELDS, NUM_FIELDS
 from .controller import DemoOverlayController, GuiMetricsSnapshot, sanitize_message
 from .events import (
@@ -20,6 +20,9 @@ from .events import (
     ListeningEvent,
     ModelsReadyEvent,
     PreparingEvent,
+    GuiEvent,
+    RussianConfirmed,
+    RussianPreview,
     SegmentErrorEvent,
     SessionFinishedEvent,
     StoppedEvent,
@@ -136,7 +139,7 @@ def add_gui_subcommands(subparsers: Any) -> None:
     live.add_argument(
         "--segment-queue-size",
         type=_bounded_int(1, 32, "Segment queue size"),
-        default=32,
+        default=8,
     )
     live.add_argument(
         "--audio-queue-size", type=_bounded_int(16, 2_000, "Audio queue size"), default=320
@@ -190,7 +193,7 @@ class GuiRuntime:
             srt_directory.expanduser() if srt_directory is not None
             else subtitle_directory()
         )
-        self._srt_session: SrtSession | None = None
+        self.archive: CaptionArchive | None = None
         self.ui_poll_ms = ui_poll_ms
         self.clock = clock
         self.exit_code = 0
@@ -275,7 +278,7 @@ class GuiRuntime:
             self._logger.exception("Unable to request stop after Tk callback failure")
 
     def _caption_texts(self) -> tuple[str, ...]:
-        return tuple(
+        return (self.state.russian_line,) + tuple(
             text for entry in self.state.entries
             for text in (entry.russian_text, entry.chinese_text) if text
         )
@@ -443,29 +446,13 @@ class GuiRuntime:
             self.state.latest_error = f"Unable to open subtitles folder: {sanitize_message(exc)}"
             self.overlay.render()
 
-    def _srt_failure(self) -> None:
-        self._logger.exception(
-            "SRT saving failed", extra={"sensitive_text": self._caption_texts()}
-        )
-        self._srt_session = None
+    def _srt_failure(self, source: bool) -> None:
+        self._logger.exception("SRT saving failed; source_only=%s", source,
+                               extra={"sensitive_text": self._caption_texts()})
         self.exit_code = 2
         self.state.srt_error = (
-            "SRT saving failed. Earlier saved captions are retained; new captions are not being saved. "
-            "Check the subtitles folder and diagnostic log, then Stop and Start to retry."
+            "SRT saving failed for Russian captions." if source else "SRT saving failed for bilingual captions."
         )
-
-    def _save_subtitle(self, event: SubtitleEvent) -> None:
-        if self._srt_session is None:
-            return
-        try:
-            self._srt_session.append(
-                event.index, event.start_seconds, event.end_seconds,
-                event.russian_text, event.chinese_text,
-            )
-        except (OSError, ValueError):
-            # Saving failure must remain visible without discarding live captions
-            # or replacing an engine error. Do not retry an ambiguous partial write.
-            self._srt_failure()
 
     def start(self) -> None:
         if self.closing or self.controller.running:
@@ -520,12 +507,9 @@ class GuiRuntime:
             return
         self._queue_fatal_seen = False
         self.state.begin_session()
-        self._srt_session = None
-        try:
-            self._srt_session = SrtSession.create(self.srt_directory)
-            self.state.srt_path = str(self._srt_session.path)
-        except OSError:
-            self._srt_failure()
+        self.archive = CaptionArchive(self.srt_directory, self._srt_failure)
+        if self.archive.bilingual is not None:
+            self.state.srt_path = str(self.archive.bilingual.path)
         self.overlay.set_running(True)
         self.overlay.render()
 
@@ -611,7 +595,7 @@ class GuiRuntime:
             if not self._destroyed:
                 self.root.after(self.ui_poll_ms, self._poll_close)
 
-    def _consume_event(self, event: Any) -> bool:
+    def _consume_event(self, event: GuiEvent) -> bool:
         if isinstance(event, PreparingEvent):
             self._logger.info("%s", event.message)
         elif isinstance(event, ModelsReadyEvent):
@@ -628,7 +612,10 @@ class GuiRuntime:
                 event.index, event.stage, event.message,
                 extra={"sensitive_text": self._caption_texts()},
             )
-            self.controller.metrics.failed_segments += 1
+            if event.stage == "backlog":
+                self.controller.metrics.skipped_translations += 1
+            else:
+                self.controller.metrics.failed_segments += 1
         elif isinstance(event, SessionFinishedEvent):
             self._logger.info(
                 "Subtitle session finished; succeeded=%s; reason=%s; successful=%d; failed=%d; metrics=%s",
@@ -649,8 +636,15 @@ class GuiRuntime:
             running=self.controller.running, closing=self.closing,
             fatal_message=self._fatal_message,
         )
-        if subtitle_added:
-            self._save_subtitle(event)
+        if isinstance(event, RussianPreview):
+            self.controller.metrics.preview_updates += 1
+        elif subtitle_added and isinstance(event, RussianConfirmed):
+            self.controller.metrics.confirmed_sources += 1
+            if self.archive is not None:
+                self.archive.save(event.index, event.start_seconds, event.end_seconds, event.text)
+        elif subtitle_added and isinstance(event, SubtitleEvent):
+            if self.archive is not None:
+                self.archive.save(event.index, event.start_seconds, event.end_seconds, event.russian_text, event.chinese_text)
             self.controller.metrics.displayed_subtitles += 1
         return subtitle_added
 
@@ -812,7 +806,7 @@ def _live_overlay(args: argparse.Namespace) -> int:
         # Preserve a malformed file for diagnosis until the user resets defaults.
         args.preferences = None
     args.saved_preferences = saved
-    explicit = getattr(args, "explicit_options", set())
+    explicit: set[str] = getattr(args, "explicit_options", set())
     for key in (*BOOL_FIELDS, *NUM_FIELDS, *COLOR_FIELDS):
         if key in saved and key not in explicit:
             setattr(args, key, saved[key])
@@ -848,9 +842,8 @@ def _live_overlay(args: argparse.Namespace) -> int:
         model_assets=InstalledAssets(),
     )
     _log_live_exit_metrics(controller)
-    for index, summary in enumerate(controller.summaries, start=1):
-        print(f"Live session {index}")
-        _print_live_worker_summary(summary)
+    if controller.last_summary is not None:
+        _print_live_worker_summary(controller.last_summary)
     result = controller.last_result
     return max(exit_code, 2 if result is not None and result.errors else 0)
 
@@ -873,17 +866,17 @@ def _log_live_exit_metrics(controller: LiveProcessOverlayController) -> None:
         gui.p95_render_latency_seconds,
         gui.maximum_mainloop_delay_seconds,
     )
-    for index, summary in enumerate(controller.summaries, start=1):
+    summary = controller.last_summary
+    if summary is not None:
         result = summary.result
         vad = result.vad.metrics
         metrics = result.subtitle_metrics
         logger.info(
-            "Live session %d exit metrics; duration=%.3f; subtitles=%d/%d; "
+            "Live session exit metrics; duration=%.3f; subtitles=%d/%d; "
             "audio_blocks=%d/%d; audio_queue=%d/%d; segment_queue=%d/%d; "
             "dropped_gaps_status_backlog=%d/%d/%d/%d; skipped_segments=%d; rtf_p95=%.3f; "
             "ru_latency_p95=%.3f; zh_latency_p95=%.3f; loads=%d/%d/%d/%d; "
             "workers=%s/%s; microphone=%s",
-            index,
             vad.session_seconds,
             metrics.successful_segments,
             metrics.failed_segments,
@@ -915,24 +908,6 @@ def _print_live_worker_summary(summary: LiveWorkerSummary) -> None:
     result = summary.result
     vad = result.vad.metrics
     metrics = result.subtitle_metrics
-    print("Live segment results")
-    for segment in result.subtitles:
-        print(f"  Segment {segment.index}: {'success' if segment.succeeded else 'failed'}")
-        print(f"    RU: {segment.russian_text}")
-        print(f"    ZH: {segment.chinese_text}")
-        print(
-            f"    Audio/VAD release/queue wait: {segment.audio_duration_seconds:.3f}/"
-            f"{segment.vad_release_latency_seconds:.3f}/{segment.queue_wait_seconds:.3f} s"
-        )
-        print(
-            f"    ASR/translation/processing: {float(segment.asr_seconds or 0):.3f}/"
-            f"{float(segment.translation_seconds or 0):.3f}/{segment.processing_seconds:.3f} s"
-        )
-        print(
-            f"    RTF/RU latency/ZH latency: {float(segment.rtf or 0):.3f}/"
-            f"{float(segment.russian_latency_seconds or 0):.3f}/"
-            f"{float(segment.chinese_latency_seconds or 0):.3f}"
-        )
     print("Live pipeline summary")
     print(f"  Stop reason: {result.vad.stop_reason}")
     print(f"  Session duration: {vad.session_seconds:.3f} s")

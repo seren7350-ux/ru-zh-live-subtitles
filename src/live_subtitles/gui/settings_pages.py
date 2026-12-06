@@ -15,8 +15,8 @@ def create_settings_pages(window: Any, root: Any, tk: Any, ttk: Any) -> dict[str
     navigation.pack(side="left", fill="y")
     content = tk.Frame(shell, background=theme.SURFACE)
     content.pack(side="left", fill="both", expand=True)
-    buttons = {}
-    containers = {}
+    buttons: dict[str, Any] = {}
+    containers: dict[str, Any] = {}
     def select(title: str) -> None:
         for name, container in containers.items():
             if name == title:
@@ -28,7 +28,7 @@ def create_settings_pages(window: Any, root: Any, tk: Any, ttk: Any) -> dict[str
                 foreground=theme.ACCENT if name == title else theme.MUTED,
             )
     pages = {}
-    scrollers = []
+    scrollers: list[tuple[Any, Any, Any]] = []
     for title, label in (("Appearance", "Subtitles"), ("General", "Input"),
                          ("More", "Window & files"), ("Diagnostics", "Diagnostics")):
         button = tk.Button(navigation, text=label, anchor="w", width=16,
@@ -97,12 +97,12 @@ def create_settings_pages(window: Any, root: Any, tk: Any, ttk: Any) -> dict[str
             parent = widget
             while parent is not None and parent is not body:
                 parent = getattr(parent, "master", None)
-            if parent is body:
-                y = widget.winfo_rooty() - body.winfo_rooty()
+            if parent is not None:
+                y = widget.winfo_rooty() - parent.winfo_rooty()
                 top = canvas.canvasy(0)
                 bottom = top + canvas.winfo_height()
                 if y < top or y + widget.winfo_height() > bottom:
-                    canvas.yview_moveto(max(0, y - 12) / max(1, body.winfo_height()))
+                    canvas.yview_moveto(max(0, y - 12) / max(1, parent.winfo_height()))
                 break
     window.bind("<MouseWheel>", route_wheel)
     window.bind("<FocusIn>", reveal_focus)

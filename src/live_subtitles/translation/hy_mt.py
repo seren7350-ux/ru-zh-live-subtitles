@@ -12,6 +12,10 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .windows_job import ChildProcessJob
 from ..diagnostic_logging import diagnostic_logger
 from .base import TranslationMetrics
 
@@ -59,8 +63,8 @@ class HyTranslator:
         self.dtype = self.model.stem.split("-")[-1]
         self.model_load_count = self.tokenizer_load_count = 0
         self.total_load_seconds = 0.
-        self.last_metrics = None
-        self._job = None
+        self.last_metrics: TranslationMetrics | None = None
+        self._job: ChildProcessJob | None = None
         self._terms = {}
         if glossary is not None:
             entries = json.loads(glossary.read_text(encoding="utf8"))
@@ -73,7 +77,7 @@ class HyTranslator:
         names = sorted(self._terms, key=len, reverse=True)
         self._matches = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I)
                          if names else None)
-        self._child = None
+        self._child: subprocess.Popen[bytes] | None = None
         self._key = secrets.token_hex(32)
         self._http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

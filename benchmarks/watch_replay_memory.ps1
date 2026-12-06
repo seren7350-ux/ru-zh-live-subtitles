@@ -29,6 +29,7 @@ while ((Get-Date) -lt $deadline) {
                     $row[$role + '_private_mib'] = [math]::Round($process.PrivateMemorySize64 / 1MB, 2)
                     $row[$role + '_rss_mib'] = [math]::Round($process.WorkingSet64 / 1MB, 2)
                     $row[$role + '_handles'] = $process.HandleCount
+                    $row[$role + '_cpu_seconds'] = [math]::Round($process.TotalProcessorTime.TotalSeconds, 3)
                 }
             }
             $row | ConvertTo-Json -Compress | Add-Content -LiteralPath $outputFile -Encoding utf8

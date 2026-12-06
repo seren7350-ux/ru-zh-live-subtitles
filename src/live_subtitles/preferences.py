@@ -25,7 +25,7 @@ def validated(values: Any) -> dict[str, Any]:
     result = {key: values[key] for key in BOOL_FIELDS if type(values.get(key)) is bool}
     for key, (minimum, maximum) in NUM_FIELDS.items():
         value = values.get(key)
-        if type(value) in (int, float) and math.isfinite(value) and minimum <= value <= maximum:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and minimum <= value <= maximum:
             result[key] = int(value) if "font_size" in key else float(value)
     for key in COLOR_FIELDS:
         value = values.get(key)

@@ -1,0 +1,75 @@
+"""Audit both SRT files, callback counts and display timing from a wall-clock GUI replay."""
+import argparse
+import json
+from pathlib import Path
+from statistics import median, quantiles
+
+
+def read_srt(path):
+    cues = []
+    for index, block in enumerate(path.read_text(encoding="utf8").strip().split("\n\n"), 1):
+        number, timestamp, *lines = block.splitlines()
+        if int(number) != index:
+            raise ValueError(f"Unexpected cue number at {index}")
+        cues.append((timestamp, tuple(lines)))
+    return cues
+
+
+def distribution(values):
+    if not values:
+        return None
+    return dict(n=len(values), median=median(values),
+                p95=quantiles(values, n=100, method="inclusive")[94] if len(values) > 1 else values[0])
+
+
+def audit(directory, baseline=None):
+    report = json.loads((directory / "report.json").read_text("utf8"))
+    bilingual_path, = directory.glob("*.srt")
+    source_path, = (directory / "russian").glob("*.srt")
+    bilingual, source = read_srt(bilingual_path), read_srt(source_path)
+    capture, mt, gui = (report[key] for key in ("capture", "subtitles", "gui"))
+    count = len(source)
+    checks = dict(
+        clean_exit=(report["exitcode"] == report["gui_exit"] == 0 and not report["errors"]),
+        all_blocks=(capture["processed_blocks"] == capture["captured_blocks"]
+                    == (report["seconds"] * 16000 + 511) // 512),
+        continuous=capture["dropped_blocks"] == capture["sequence_gaps"] == 0,
+        all_sources=(count == capture["detected_segments"] == gui["confirmed_sources"] > 0),
+        all_translations=(count == len(bilingual) == mt["successful_segments"] == gui["displayed_subtitles"]),
+        complete_cues=(all(len(lines) == 2 for _, lines in bilingual)
+                       and [(timestamp, lines[:1]) for timestamp, lines in bilingual] == source),
+        no_backlog=mt["skipped_segments"] == mt["failed_segments"] == mt["queue_final_depth"] == 0,
+        delivered=(gui["preview_updates"] > 0 and gui["events_enqueued"] == gui["events_dequeued"]
+                   and gui["event_queue_overflows"] == gui["event_queue_final_depth"] == 0),
+        drained=(capture["worker_exited"] and mt["worker_exited"] and capture["microphone_closed"]),
+    )
+    comparison = None
+    if baseline is not None:
+        previous = read_srt(baseline)
+        # A shorter replay artificially flushes its last active utterance.
+        common = previous[:-1]
+        matches = sum(a == b for a, b in zip(common, bilingual))
+        checks["baseline_prefix"] = matches == len(common) > 0
+        comparison = dict(baseline_cues=len(previous), comparable=len(common), identical=matches)
+    timing = report.get("display_seconds_since_listening", {}).values()
+    def delays(first, second):
+        return distribution([row[second] - row[first] for row in timing if first in row and second in row])
+    return dict(passed=all(checks.values()), checks=checks, sources=count, bilingual=len(bilingual),
+                audio_seconds=capture["audio_seconds"], gui=gui, baseline=comparison,
+                same_filename=source_path.name == bilingual_path.name,
+                first_preview_after_speech_start=delays("start", "preview"),
+                source_display_after_speech_end=delays("end", "source"),
+                translation_display_after_speech_end=delays("end", "translation"),
+                preview_lead_over_translation=delays("preview", "translation"))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--baseline", type=Path)
+    args = parser.parse_args()
+    result = audit(args.directory, args.baseline)
+    with args.report.open("x", encoding="utf8") as output:
+        json.dump(result, output, indent=2)
+    raise SystemExit(int(not result["passed"]))

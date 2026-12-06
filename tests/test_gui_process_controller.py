@@ -16,11 +16,13 @@ from live_subtitles.gui.events import FatalErrorEvent, ListeningEvent, SegmentEr
 from live_subtitles.gui.process_controller import (
     LiveProcessOverlayController,
     LiveWorkerConfig,
+    _live_process_main,
+)
+from live_subtitles.gui.transport import (
     LiveWorkerSummary,
     ParentProcessEventQueue,
     ProcessEventTransport,
     ProcessStopSignal,
-    _live_process_main,
 )
 
 
@@ -156,7 +158,7 @@ def test_process_worker_emits_events_and_compact_summary() -> None:
     stop = threading.Event()
     holder: dict[str, FakeSession] = {}
 
-    def build(_config: object, on_result: object, on_listening: object) -> FakeSession:
+    def build(_config: object, on_result: object, on_listening: object, emit: object) -> FakeSession:
         holder["session"] = FakeSession(on_result, on_listening)
         return holder["session"]
 
@@ -168,7 +170,8 @@ def test_process_worker_emits_events_and_compact_summary() -> None:
     assert any(isinstance(item, StoppedEvent) for item in transport.items)
     summary = next(item for item in transport.items if isinstance(item, LiveWorkerSummary))
     assert summary.asr_model_load_count == 1
-    assert summary.result.subtitles[0].russian_text == "Привет"
+    assert subtitle.russian_text == "Привет"
+    assert not hasattr(summary.result, "subtitles")
 
 
 def test_exit_during_prepare_never_emits_listening() -> None:
@@ -177,7 +180,7 @@ def test_exit_during_prepare_never_emits_listening() -> None:
     stop.set()
     holder: dict[str, FakeSession] = {}
 
-    def build(_config: object, on_result: object, on_listening: object) -> FakeSession:
+    def build(_config: object, on_result: object, on_listening: object, emit: object) -> FakeSession:
         holder["session"] = FakeSession(on_result, on_listening)
         return holder["session"]
 
@@ -325,6 +328,24 @@ def test_real_spawn_transport_remains_drainable_after_worker_exit() -> None:
     events.discard()
 
 
+def test_lossy_preview_reserves_capacity_for_source_and_translation():
+    from live_subtitles.gui.events import RussianConfirmed, RussianPreview
+
+    transport = ProcessEventTransport(multiprocessing.get_context("spawn"), capacity=4)
+    try:
+        for i in range(50):
+            assert transport.put(RussianPreview(str(i), float(i)))
+        source = RussianConfirmed(1, "текст", 0, 1, 1)
+        assert transport.put(source)
+        assert transport.put(StoppedEvent("done", 2))
+        assert transport.enqueued.value == 4 and transport.overflow_count.value == 0
+        assert [type(transport.reader.recv()) for _ in range(4)] == [
+            RussianPreview, RussianPreview, RussianConfirmed, StoppedEvent,
+        ]
+    finally:
+        transport.close()
+
+
 def wait_for_exit(controller: LiveProcessOverlayController, timeout: float = 10.0) -> list[object]:
     received: list[object] = []
     deadline = time.monotonic() + timeout
@@ -371,7 +392,7 @@ def _spawn_session(config, transport, stop_signal) -> None:
     _live_process_main(config, transport, stop_signal, _build_fake_session)
 
 
-def _build_fake_session(_config, on_result, on_listening):
+def _build_fake_session(_config, on_result, on_listening, emit):
     return FakeSession(on_result, on_listening)
 
 
@@ -464,8 +485,8 @@ def test_real_spawn_serializes_event_and_summary_sends_across_worker_threads() -
         assert controller.last_exitcode == 0
         assert not any(isinstance(event, FatalErrorEvent) for event in received)
         assert [event.chinese_text for event in received if isinstance(event, SubtitleEvent)] == ["你好"]
-        assert len(controller.summaries) == 1
-        assert controller.summaries[0].result.subtitles[0].russian_text == "Привет"
+        assert controller.last_summary is not None
+        assert controller.last_summary.result.subtitle_metrics.successful_segments == 1
         assert controller.events.enqueued == controller.events.dequeued == 2
         assert controller.events.overflow_count == 0
         assert controller.events.settled
@@ -565,7 +586,7 @@ def test_worker_redacts_known_caption_before_sending_error_to_parent() -> None:
 
     _live_process_main(
         config(), transport, threading.Event(),
-        lambda _config, on_result, on_listening: FailingSession(on_result, on_listening),
+        lambda _config, on_result, on_listening, emit: FailingSession(on_result, on_listening),
     )
     event = next(event for event in transport.items if isinstance(event, SegmentErrorEvent))
     assert sensitive not in event.message

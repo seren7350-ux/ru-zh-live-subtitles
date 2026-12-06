@@ -3,12 +3,15 @@ import time
 
 import numpy as np
 
+from ..vendor.whisperlivekit_sentences import active_sentence
 from .confirmed_speech import ConfirmedSpeech
 from .upstream_segments import UpstreamSegmenter
 
 
 class NativeSegmenter:
-    def __init__(self, recognizer, **settings):
+    def __init__(self, recognizer, *, on_preview=None, **settings):
+        self.on_preview = on_preview
+        self.preview = ""
         self.recognizer = recognizer
         self.endpoint = UpstreamSegmenter(**settings)
         self.start = None
@@ -32,6 +35,7 @@ class NativeSegmenter:
 
     def _decode(self, final=False):
         began = time.perf_counter()
+        previous = len(self.words)
         if self.samples:
             self.words.extend(self.recognizer.accept(np.concatenate(self.pending)).words or ())
             self.pending.clear()
@@ -39,6 +43,11 @@ class NativeSegmenter:
         if final:
             self.words.extend(self.recognizer.finish().words or ())
         self.decode_seconds += time.perf_counter() - began
+        if not final and self.on_preview and len(self.words) > previous:
+            text = active_sentence([word.text for word in self.words])
+            if text != self.preview:
+                self.on_preview(text)
+                self.preview = text
 
     def _commit(self, segment):
         self._decode(final=True)
@@ -54,6 +63,9 @@ class NativeSegmenter:
         self.start = None
         if self.endpoint.start is not None:
             self._open(self.endpoint.start, (pcm for _, pcm, _ in self.endpoint.records))
+        if not text and self.preview and self.on_preview:
+            self.on_preview("")
+        self.preview = ""
         if not text:
             self.empty_transcripts += 1
             return ()
@@ -72,6 +84,9 @@ class NativeSegmenter:
         if ready:
             return self._commit(ready[0])
         if self.endpoint.start is None:
+            if self.preview and self.on_preview:
+                self.on_preview("")
+            self.preview = ""
             self.start = None
             self.pending.clear()
             self.samples = 0

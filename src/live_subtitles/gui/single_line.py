@@ -5,9 +5,9 @@ from __future__ import annotations
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 
-from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR, SubtitleEntry
+from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
 
 
 def single_line_text(text: str) -> str:
@@ -64,6 +64,7 @@ class SingleLineSubtitleView:
             self.canvas.create_text(0, 0, anchor="nw", fill="#ffffff", width=0),
         )
         self._texts = ("", "")
+        self._cue_ids = (0, 0)
         self._requested_sizes = (20, 34)
         self.effective_russian_font_size = 20
         self.effective_chinese_font_size = 34
@@ -80,7 +81,7 @@ class SingleLineSubtitleView:
         self._lines: list[_Line] = []
         self._destroyed = False
         self._timer: str | None = None
-        self._started_at = 0.0
+        self._started_at = [0.0, 0.0]
         self.canvas.bind("<Configure>", self._on_configure)
         self.canvas.bind("<Destroy>", self._on_destroy)
         if self._layer is not None:
@@ -119,6 +120,7 @@ class SingleLineSubtitleView:
 
     def sync_window(self, *, resume: bool = True) -> None:
         if self._layer is not None and not self._destroyed:
+            assert self._hit_layer is not None
             self._hit_layer.sync_window(resume=resume)
             self._layer.sync_window(resume=resume)
 
@@ -138,10 +140,12 @@ class SingleLineSubtitleView:
         self._layout()
         return True
 
-    def render_entries(
+    def render_lines(
         self,
-        entries: Sequence[SubtitleEntry],
+        russian: str,
+        chinese: str,
         *,
+        cue_ids: tuple[int, int],
         show_russian: bool,
         russian_font_size: int,
         chinese_font_size: int,
@@ -150,20 +154,21 @@ class SingleLineSubtitleView:
         text_color: str | None = None,
         outline_color: str = DEFAULT_OUTLINE_COLOR,
     ) -> bool:
-        latest = entries[-1] if entries else None
-        texts = (
-            single_line_text(latest.russian_text) if latest is not None else "",
-            single_line_text(latest.chinese_text) if latest is not None else "",
-        )
+        texts = (single_line_text(russian), single_line_text(chinese))
         signature = (
-            latest.index if latest is not None else None, texts, show_russian,
+            cue_ids, texts, show_russian,
             int(russian_font_size), int(chinese_font_size),
             float(text_opacity), bool(text_outline), text_color, outline_color,
         )
         if signature == self._signature:
             return False
         self._signature = signature
+        for index, (old, new) in enumerate(zip(self._texts, texts)):
+            grows = index == 0 and old and new.startswith(old + " ")
+            if cue_ids[index] != self._cue_ids[index] or (old != new and not grows):
+                self._started_at[index] = self._clock()
         self._texts = texts
+        self._cue_ids = cue_ids
         self._show_russian = show_russian
         self._text_opacity = min(1.0, max(0.0, float(text_opacity)))
         self._text_outline = bool(text_outline)
@@ -218,7 +223,7 @@ class SingleLineSubtitleView:
             self._requested_height = requested_height
             self.canvas.configure(height=requested_height)
         while self._height(measured) > height and sizes != minimum_sizes:
-            sizes = tuple(max(minimum, value - 1) for value, minimum in zip(sizes, minimum_sizes))
+            sizes = (max(minimum_sizes[0], sizes[0] - 1), max(minimum_sizes[1], sizes[1] - 1))
             measured = self._measure(sizes)
         self.effective_russian_font_size, self.effective_chinese_font_size = sizes
         if not measured or width <= self.PADDING * 2:
@@ -236,14 +241,13 @@ class SingleLineSubtitleView:
             self.canvas.coords(item, line.origin_x, line.origin_y)
             y += text_height + self.GAP
         self._present()
-        self._started_at = self._clock()
         if any(line.overflow for line in self._lines):
-            self._timer = self.canvas.after(self.FRAME_MS, self._tick)
+            self._tick()
 
     def _present(self) -> None:
         fonts = (("Segoe UI", self.effective_russian_font_size),
                  ("Microsoft YaHei UI", self.effective_chinese_font_size, "bold"))
-        specs = []
+        specs: list[dict[str, Any]] = []
         for line in self._lines:
             index = self._items.index(line.item)
             specs.append(dict(
@@ -253,6 +257,7 @@ class SingleLineSubtitleView:
                 outline=self._outline_color if self._text_outline else None,
             ))
         if self._layer is not None:
+            assert self._hit_layer is not None
             self._hit_layer.sync_window()
             self._layer.render(specs, opacity=self._text_opacity)
             return
@@ -283,11 +288,12 @@ class SingleLineSubtitleView:
         self._timer = None
         if self._destroyed:
             return
-        elapsed = max(0.0, self._clock() - self._started_at)
+        now = self._clock()
         offsets = []
         for line in self._lines:
             offset = 0.0
             if line.overflow:
+                elapsed = max(0.0, now - self._started_at[self._items.index(line.item)])
                 travel = line.overflow / self.SPEED
                 phase = elapsed % (travel + self.PAUSE * 2)
                 offset = min(line.overflow, max(0.0, phase - self.PAUSE) * self.SPEED)

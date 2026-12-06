@@ -28,6 +28,23 @@ class ListeningEvent:
 
 
 @dataclass(frozen=True)
+class RussianPreview:
+    """Replaceable text from the active acoustic segment, never persisted."""
+
+    text: str
+    created_at: float
+
+
+@dataclass(frozen=True)
+class RussianConfirmed:
+    index: int
+    text: str
+    start_seconds: float
+    end_seconds: float
+    created_at: float
+
+
+@dataclass(frozen=True)
 class SubtitleEvent:
     index: int
     russian_text: str
@@ -93,6 +110,8 @@ GuiEvent = (
     PreparingEvent
     | ModelsReadyEvent
     | ListeningEvent
+    | RussianPreview
+    | RussianConfirmed
     | SubtitleEvent
     | SegmentErrorEvent
     | SessionFinishedEvent

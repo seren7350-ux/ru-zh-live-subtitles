@@ -159,7 +159,7 @@ class OverlayRenderer:
 
     def render(self, state: SubtitleViewState) -> None:
         entries = state.entries[-1:]
-        russian = single_line_text(entries[0].russian_text) if entries else ""
+        russian = single_line_text(state.russian_line)
         chinese = single_line_text(entries[0].chinese_text) if entries else ""
         status_prefix = state.status.split("...", 1)[0]
         self.status_widget.config(
@@ -167,8 +167,8 @@ class OverlayRenderer:
             foreground=STATUS_COLORS.get(status_prefix, "#b0b0b0"),
         )
         if self.subtitle_view is not None:
-            self.subtitle_view.render_entries(
-                entries,
+            self.subtitle_view.render_lines(
+                russian, chinese, cue_ids=state.visible_ids,
                 show_russian=state.show_russian,
                 russian_font_size=state.russian_font_size,
                 chinese_font_size=state.chinese_font_size,
@@ -490,11 +490,12 @@ class SubtitleOverlay:
         )
 
     def _update_resize_cursor(self, event: Any) -> None:
+        direction: str | None
         if self._resize_session is not None:
             direction = self._resize_session.direction
         else:
             direction = None if self._pointer_on_control(event) else self._resize_direction_for_event(event)
-        self.root.configure(cursor=RESIZE_CURSORS.get(direction, ""))
+        self.root.configure(cursor=RESIZE_CURSORS.get(direction or "", ""))
 
     def _clear_resize_cursor(self, _event: Any = None) -> None:
         if self._resize_session is None:

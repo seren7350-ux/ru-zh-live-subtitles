@@ -34,7 +34,7 @@ def isolated_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 
 
 def _raise_chained_failure(token: str, caption: str) -> None:
-    unrelated_local = "private local value that must never appear"
+    _unrelated_local = "private local value that must never appear"
     try:
         raise OSError(f"Cannot read {Path.home() / 'private-model'}: {token}")
     except OSError as exc:
@@ -208,7 +208,6 @@ def test_unconfigured_logger_does_not_fall_back_to_console(
 def test_subtitle_worker_logs_stage_stack_without_caption_or_model(
     isolated_logs: Path, tmp_path: Path
 ) -> None:
-    import numpy as np
 
     from live_subtitles.pipeline.base import PipelineTranslationError
     from live_subtitles.realtime.segment_processor import SegmentProcessor
@@ -252,7 +251,6 @@ def test_subtitle_worker_logs_stage_stack_without_caption_or_model(
 def test_fatal_worker_error_redacts_text_before_gui_transport(
     isolated_logs: Path, tmp_path: Path, failure_stage: str
 ) -> None:
-    import numpy as np
 
     from live_subtitles.realtime.segment_processor import SegmentProcessor
     from live_subtitles.realtime.confirmed_speech import ConfirmedSpeech

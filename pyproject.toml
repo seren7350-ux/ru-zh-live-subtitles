@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ru-zh-live-subtitles"
-version = "0.5.1"
+version = "0.6.0"
 description = "Windows offline Russian-to-Chinese live subtitles"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov", "sacrebleu", "pyarrow", "soundfile"]
+dev = ["pytest", "pytest-cov", "ruff==0.17.6", "mypy==2.4.1", "sacrebleu", "pyarrow", "soundfile"]
 packaging = ["PyInstaller==6.21.0"]
 
 [project.scripts]
@@ -28,3 +28,27 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers"
+
+[tool.ruff]
+target-version = "py311"
+src = ["src"]
+[tool.ruff.lint]
+select = ["F", "E9", "B006", "B012", "B023"]
+
+[tool.mypy]
+files = ["src/live_subtitles"]
+python_version = "3.11"
+check_untyped_defs = true
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["onnxruntime.*", "sounddevice.*", "sentencepiece.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["live_subtitles"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

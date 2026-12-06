@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Callable
 
 from .. import __version__
@@ -68,7 +69,9 @@ class SettingsPanel:
         ttk_module: Any | None = None,
     ) -> None:
         if tk_module is None:
-            import tkinter as tk_module
+            import tkinter
+            tk_module = tkinter
+        assert tk_module is not None
 
         self.tk = tk_module
         self.root = root
@@ -94,7 +97,9 @@ class SettingsPanel:
         bind_start_stop(self.window, self.on_start_stop)
 
         if ttk_module is None:
-            from tkinter import ttk as ttk_module
+            from tkinter import ttk
+            ttk_module = ttk
+        assert ttk_module is not None
         self.ttk = ttk_module
         theme.install(ttk_module, root, tk_module)
         self._checks: dict[str, Any] = {}
@@ -106,8 +111,6 @@ class SettingsPanel:
         self.microphone_status: Any | None = None
         self._microphone_snapshot: MicrophoneSelectorSnapshot | None = None
         if microphone is not None:
-            if ttk_module is None:
-                from tkinter import ttk as ttk_module
 
             self._label("Microphone input")
             microphone_row = tk_module.Frame(self._body, background=theme.SURFACE)
@@ -258,7 +261,7 @@ class SettingsPanel:
             for page in ("Appearance", "General", "More"):
                 self._body = self.pages[page]
                 button = self._button(
-                    "Reset this page", lambda name=page: self._confirm_reset(name, on_restore_defaults))
+                    "Reset this page", partial(self._confirm_reset, page, on_restore_defaults))
                 if page == "General":
                     self.input_reset_button = button
         self.sync()

@@ -1,7 +1,7 @@
 """Windows classroom replay through the Tk overlay, its spawned worker and the native text layer.
 
-Use PYTHONPATH=<git archive zip>/src for an archived release. The recorded device replaces
-PortAudio. The test window is mapped off-screen, so animation and native painting still run.
+The recorded device replaces PortAudio. The test window is mapped off-screen so animation
+and native painting still run. To test an old release, use its matching harness revision.
 """
 import argparse
 import ctypes
@@ -16,18 +16,39 @@ import live_subtitles
 from live_subtitles.diagnostic_logging import configure_diagnostic_logging
 from live_subtitles.fault_diagnostics import close_fault_diagnostics, enable_fault_diagnostics
 from live_subtitles.gui import app, process_controller
+from live_subtitles.gui.events import ListeningEvent, RussianConfirmed, SubtitleEvent
 from live_subtitles.realtime.vad_model import SileroOnnxVad
 from replay_lecture import RecordedInput, read_lecture
 from soak_audio import working_set_mib
 
 
-def recorded_session(config, on_result, on_listening):
+def recorded_session(config, on_result, on_listening, emit):
     pcm, _ = read_lecture(Path(os.environ["RU_ZH_TEST_LECTURE"]), "zaliznyak")
     seconds = int(os.environ["RU_ZH_TEST_SECONDS"])
     stall_after = int(os.environ.get("RU_ZH_TEST_STALL_AFTER", 0))
     sample_count = (stall_after or seconds) * 16000
-    source = RecordedInput(pcm[:sample_count].copy())
-    session = process_controller._build_session(config, on_result, on_listening)
+    if sample_count > len(pcm):
+        import numpy as np
+        math_audio, _ = read_lecture(Path(os.environ["RU_ZH_TEST_LECTURE"]), "savvateev")
+        pcm = np.concatenate((pcm, math_audio))
+    source = RecordedInput(pcm, total_samples=sample_count)
+    session = process_controller._build_session(config, on_result, on_listening, emit)
+    kill_after = int(os.environ.get("RU_ZH_TEST_KILL_AFTER", 0))
+    if kill_after:
+        translate = session.pipeline.translate_text
+        translated = 0
+
+        def kill_between_cues(text):
+            nonlocal translated
+            result = translate(text)
+            translated += 1
+            if translated == kill_after:
+                child = session.pipeline.translator._child
+                child.kill()
+                child.wait(timeout=10)
+            return result
+
+        session.pipeline.translate_text = kill_between_cues
     session.vad_session._sd = source
     session.vad_session.vad = SileroOnnxVad(Path(os.environ["RU_ZH_TEST_VAD"]))
 
@@ -60,16 +81,20 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--seconds", type=int, default=1320)
     parser.add_argument("--stall-after", type=int, help="Stop delivering audio at this second, leaving the device open.")
+    parser.add_argument("--kill-after", type=int, help="Kill the local translation server after this many completed cues.")
     args = parser.parse_args()
-    if not 1 <= args.seconds <= 1810:
-        parser.error("Select a positive whole number of seconds within the lecture.")
+    if not 1 <= args.seconds <= 86400:
+        parser.error("Select a positive whole number of seconds up to one day.")
     if args.stall_after is not None and not 0 < args.stall_after < args.seconds:
         parser.error("Select a stall time strictly inside the observation window.")
+    if args.kill_after is not None and (args.kill_after <= 0 or args.stall_after is not None):
+        parser.error("Use one positive fault injection at a time.")
     args.out.mkdir(parents=True, exist_ok=False)
     os.environ["RU_ZH_TEST_LECTURE"] = str(args.parquet.resolve(strict=True))
     os.environ["RU_ZH_TEST_VAD"] = str(args.vad.resolve(strict=True))
     os.environ["RU_ZH_TEST_SECONDS"] = str(args.seconds)
     os.environ["RU_ZH_TEST_STALL_AFTER"] = str(args.stall_after or 0)
+    os.environ["RU_ZH_TEST_KILL_AFTER"] = str(args.kill_after or 0)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     gui = ctypes.WinDLL("user32", use_last_error=True).GetGuiResources
     gui.argtypes, gui.restype = [wintypes.HANDLE, wintypes.DWORD], wintypes.DWORD
@@ -86,6 +111,34 @@ def main():
         runtime.model_assets = None
         runtime.preferences = None
         runtime.root.geometry("760x260+-16000+120")
+        listening = None
+        timing = {}
+        consume = runtime._consume_event
+        render = runtime.overlay.render
+
+        def consume_event(event):
+            nonlocal listening
+            if isinstance(event, ListeningEvent):
+                listening = event.created_at
+            elif isinstance(event, (RussianConfirmed, SubtitleEvent)):
+                row = timing.setdefault(event.index, {})
+                row.update(start=event.start_seconds, end=event.end_seconds)
+            return consume(event)
+
+        def render_overlay():
+            render()
+            if listening is None:
+                return
+            now = time.perf_counter() - listening
+            source, translation = runtime.state.visible_ids
+            if source and runtime.state.russian_line:
+                key = "preview" if runtime.state.preview else "source"
+                timing.setdefault(source, {}).setdefault(key, now)
+            if translation and runtime.state.visible_entries:
+                timing.setdefault(translation, {}).setdefault("translation", now)
+
+        runtime._consume_event = consume_event
+        runtime.overlay.render = render_overlay
 
         def observe():
             controller = runtime.controller
@@ -122,7 +175,11 @@ def main():
             "gui": asdict(controller.metrics.snapshot()),
             "seconds": args.seconds,
             "stall_after": args.stall_after,
+            "kill_after": args.kill_after,
+            "display_seconds_since_listening": timing,
         }
+        if controller.last_summary is not None:
+            data["translation_model_loads"] = controller.last_summary.translation_model_load_count
         if result is not None:
             data.update(
                 capture=asdict(result.vad.metrics),
@@ -143,8 +200,22 @@ def main():
                                               and not result.errors and code == 0):
                     return code
             return 1
-        completed = (result is not None and result.vad.stop_reason == "end of recorded lecture"
-                     and not result.errors and controller.last_exitcode == 0)
+        if result is None:
+            return 1
+        capture, mt = result.vad.metrics, result.subtitle_metrics
+        expected_blocks = (args.seconds * 16000 + 511) // 512
+        completed = (
+            result.vad.stop_reason == "end of recorded lecture" and not result.errors
+            and controller.last_exitcode == 0 and capture.worker_exited and mt.worker_exited
+            and capture.microphone_closed and capture.captured_blocks == capture.processed_blocks == expected_blocks
+            and capture.dropped_blocks == capture.sequence_gaps == mt.failed_segments == mt.skipped_segments == 0
+            and controller.metrics.preview_updates > 0
+            and controller.metrics.confirmed_sources == controller.metrics.displayed_subtitles
+            == capture.detected_segments == mt.successful_segments > 0
+        )
+        if args.kill_after is not None:
+            completed = (completed and mt.successful_segments > args.kill_after
+                         and data.get("translation_model_loads") == 2)
         return code or int(not completed)
 
     app.GuiRuntime.run = run

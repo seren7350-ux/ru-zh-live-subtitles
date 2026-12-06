@@ -13,7 +13,7 @@ class UnifiedPipeline:
         self.directory = directory or asset_directory()
         self.recognizer = NativeCpuRecognizer(self.directory / "asr")
         self._glossary = glossary or self.directory / "terminology.json"
-        self.translator = None
+        self.translator: HyTranslator | None = None
         self.prepare_metrics = None
 
     def prepare(self, on_progress=None):
@@ -42,6 +42,8 @@ class UnifiedPipeline:
         return NativeSegmenter(self.recognizer, **settings)
 
     def translate_text(self, text):
+        if self.translator is None:
+            raise PipelineTranslationError("Translation model has not been prepared.")
         try:
             translated = self.translator.translate(text)
         except (OSError, RuntimeError, ValueError, KeyError) as exc:

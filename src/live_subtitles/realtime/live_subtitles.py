@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 import threading
 import time
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from typing import Any, Callable
 
 from ..pipeline.base import PipelinePrepareMetrics
 from ..pipeline.unified import UnifiedPipeline
+from .confirmed_speech import ConfirmedSpeech
+from .vad_model import SileroOnnxVad
 from .live_vad import DEFAULT_QUEUE_SIZE, LiveVadResult, LiveVadSession
 from .segment_processor import (
     DEFAULT_SEGMENT_QUEUE_SIZE,
@@ -52,6 +55,10 @@ class LiveTerminalSession:
         max_segment_seconds: float = 15.0,
         glossary: Path | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
+        on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
+        on_skipped: Callable[[int], None] | None = None,
+        on_preview: Callable[[str], None] | None = None,
+        retain_results: bool = True,
         on_listening: Callable[[], None] | None = None,
         pipeline: UnifiedPipeline | None = None,
         vad: Any | None = None,
@@ -68,6 +75,9 @@ class LiveTerminalSession:
             skip_on_backlog=skip_on_segment_backlog,
             fatal_event=self._fatal_event,
             on_result=on_result,
+            on_confirmed=on_confirmed,
+            on_skipped=on_skipped,
+            retain_results=retain_results,
             clock=clock,
             join_timeout=join_timeout,
         )
@@ -83,21 +93,17 @@ class LiveTerminalSession:
             pre_roll_ms=pre_roll_ms,
             min_segment_ms=min_segment_ms,
             max_segment_seconds=max_segment_seconds,
-            vad=vad,
+            vad=vad if vad is not None else SileroOnnxVad(self.pipeline.directory / "vad" / "silero_vad.onnx"),
+            segmenter_factory=partial(self.pipeline.segmenter, on_preview=on_preview),
             sounddevice_module=sounddevice_module,
             clock=clock,
             sleeper=sleeper,
             join_timeout=join_timeout,
-            on_segment=self.processor.enqueue,
+            on_confirmed=self.processor.enqueue,
             on_listening=on_listening,
             external_fatal_event=self._fatal_event,
         )
         self._prepare_metrics: PipelinePrepareMetrics | None = None
-        if hasattr(self.pipeline, "segmenter"):
-            self.vad_session.segmenter_factory = self.pipeline.segmenter
-            if vad is None and isinstance(self.pipeline, UnifiedPipeline):
-                from .vad_model import SileroOnnxVad
-                self.vad_session.vad = SileroOnnxVad(self.pipeline.directory / "vad" / "silero_vad.onnx")
         self.preparation_progress: Callable[[str], None] | None = None
 
     def request_stop(self, reason: str = "user requested stop") -> None:

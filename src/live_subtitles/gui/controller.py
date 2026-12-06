@@ -9,16 +9,15 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Callable, Protocol
 
 from ..realtime.metrics import TimingAccumulator
-from ..realtime.segment_processor import LiveSubtitleResult
 from .events import (
-    FatalErrorEvent,
     GuiEvent,
     ListeningEvent,
     ModelsReadyEvent,
     PreparingEvent,
+    RussianConfirmed,
     SegmentErrorEvent,
     SessionFinishedEvent,
     SessionMetricsSnapshot,
@@ -42,17 +41,6 @@ DEFAULT_GUI_QUEUE_SIZE = 256
 
 class GuiControllerError(RuntimeError):
     """Raised when the GUI/session boundary cannot operate safely."""
-
-
-class LiveSession(Protocol):
-    pipeline: Any
-    vad_session: Any
-
-    def prepare(self) -> Any: ...
-
-    def run(self) -> Any: ...
-
-    def request_stop(self, reason: str = "user requested stop") -> None: ...
 
 
 def sanitize_message(error: object) -> str:
@@ -134,13 +122,39 @@ class GuiMetricsSnapshot:
     median_render_latency_seconds: float
     p95_render_latency_seconds: float
     maximum_mainloop_delay_seconds: float
+    confirmed_sources: int = 0
+    preview_updates: int = 0
+    skipped_translations: int = 0
+
+
+class QueueStatistics(Protocol):
+    @property
+    def capacity(self) -> int: ...
+
+    @property
+    def enqueued(self) -> int: ...
+
+    @property
+    def dequeued(self) -> int: ...
+
+    @property
+    def size(self) -> int: ...
+
+    @property
+    def high_watermark(self) -> int: ...
+
+    @property
+    def overflow_count(self) -> int: ...
 
 
 class GuiMetrics:
-    def __init__(self, event_queue: GuiEventQueue) -> None:
+    def __init__(self, event_queue: QueueStatistics) -> None:
         self.event_queue = event_queue
         self.render_latencies = TimingAccumulator()
         self.mainloop_delays = TimingAccumulator()
+        self.confirmed_sources = 0
+        self.preview_updates = 0
+        self.skipped_translations = 0
         self.displayed_subtitles = 0
         self.failed_segments = 0
 
@@ -155,185 +169,15 @@ class GuiMetrics:
             event_queue_final_depth=self.event_queue.size,
             event_queue_overflows=self.event_queue.overflow_count,
             displayed_subtitles=self.displayed_subtitles,
+            confirmed_sources=self.confirmed_sources,
+            preview_updates=self.preview_updates,
+            skipped_translations=self.skipped_translations,
             failed_segments=self.failed_segments,
             average_render_latency_seconds=average,
             median_render_latency_seconds=median,
             p95_render_latency_seconds=p95,
             maximum_mainloop_delay_seconds=maximum_delay,
         )
-
-
-SessionFactory = Callable[[Callable[[LiveSubtitleResult], None], Callable[[], None]], LiveSession]
-
-
-class LiveOverlayController:
-    """Own one background live session; every UI update is emitted as data."""
-
-    def __init__(
-        self,
-        session_factory: SessionFactory,
-        *,
-        event_queue: GuiEventQueue | None = None,
-        clock: Callable[[], float] = time.perf_counter,
-    ) -> None:
-        self.session_factory = session_factory
-        self.events = event_queue or GuiEventQueue()
-        self.metrics = GuiMetrics(self.events)
-        self._clock = clock
-        self._lock = threading.Lock()
-        self._thread: threading.Thread | None = None
-        self._session: LiveSession | None = None
-        self._pending_stop_reason: str | None = None
-        self.last_result: Any | None = None
-
-    @property
-    def running(self) -> bool:
-        thread = self._thread
-        return thread is not None and thread.is_alive()
-
-    def _emit(self, event: GuiEvent) -> None:
-        if not self.events.put(event):
-            self.request_stop("GUI event queue overflow")
-
-    def _on_result(self, result: LiveSubtitleResult) -> None:
-        created = self._clock()
-        if result.succeeded:
-            self._emit(
-                SubtitleEvent(
-                    index=result.index,
-                    russian_text=result.russian_text,
-                    chinese_text=result.chinese_text,
-                    audio_duration_seconds=result.audio_duration_seconds,
-                    russian_latency_seconds=result.russian_latency_seconds,
-                    chinese_latency_seconds=result.chinese_latency_seconds,
-                    created_at=created,
-                    start_seconds=getattr(result, "start_seconds", None),
-                    end_seconds=getattr(result, "end_seconds", None),
-                )
-            )
-        else:
-            self._emit(
-                SegmentErrorEvent(
-                    index=result.index,
-                    stage=result.error_stage or "unknown",
-                    message=sanitize_message(result.error or "Segment processing failed."),
-                    created_at=created,
-                )
-            )
-
-    def _on_listening(self) -> None:
-        session = self._session
-        device = getattr(getattr(session, "vad_session", None), "device", None)
-        self._emit(
-            ListeningEvent(
-                device_name=str(getattr(device, "name", "default input device")),
-                created_at=self._clock(),
-            )
-        )
-
-    @staticmethod
-    def _session_metrics(result: Any) -> SessionMetricsSnapshot:
-        vad = result.vad.metrics
-        subtitles = result.subtitle_metrics
-        return SessionMetricsSnapshot(
-            captured_blocks=vad.captured_blocks,
-            processed_blocks=vad.processed_blocks,
-            detected_segments=vad.detected_segments,
-            successful_subtitles=subtitles.successful_segments,
-            failed_subtitles=subtitles.failed_segments,
-            dropped_blocks=vad.dropped_blocks,
-            sequence_gaps=vad.sequence_gaps,
-            audio_queue_high_watermark=vad.queue_high_watermark,
-            audio_queue_capacity=vad.queue_capacity,
-            segment_queue_high_watermark=subtitles.queue_high_watermark,
-            segment_queue_capacity=subtitles.queue_capacity,
-            microphone_closed=vad.microphone_closed,
-            vad_worker_exited=vad.worker_exited,
-            subtitle_worker_exited=subtitles.worker_exited,
-        )
-
-    def _run(self) -> None:
-        self._emit(PreparingEvent("Preparing cached models...", self._clock()))
-        try:
-            session = self.session_factory(self._on_result, self._on_listening)
-            with self._lock:
-                self._session = session
-                pending_reason = self._pending_stop_reason
-            if pending_reason:
-                session.request_stop(pending_reason)
-            prepared = session.prepare()
-            translator = session.pipeline.translator
-            self._emit(
-                ModelsReadyEvent(
-                    vad_prepare_seconds=float(session.vad_session.vad.load_seconds),
-                    asr_prepare_seconds=float(prepared.asr_prepare_seconds),
-                    translation_prepare_seconds=float(prepared.translation_prepare_seconds),
-                    total_prepare_seconds=float(prepared.total_prepare_seconds),
-                    translation_device=str(
-                        getattr(translator, "actual_device", None)
-                        or getattr(translator, "requested_device", "unknown")
-                    ),
-                    created_at=self._clock(),
-                )
-            )
-            with self._lock:
-                pending_reason = self._pending_stop_reason
-            if pending_reason:
-                session.request_stop(pending_reason)
-            result = session.run()
-            self.last_result = result
-            self._emit(
-                SessionFinishedEvent(
-                    succeeded=bool(result.succeeded),
-                    stop_reason=str(result.vad.stop_reason),
-                    successful_subtitles=int(result.subtitle_metrics.successful_segments),
-                    failed_subtitles=int(result.subtitle_metrics.failed_segments),
-                    metrics=self._session_metrics(result),
-                    created_at=self._clock(),
-                )
-            )
-            if result.errors:
-                self._emit(
-                    FatalErrorEvent(
-                        sanitize_message("; ".join(result.errors)), self._clock()
-                    )
-                )
-            else:
-                self._emit(StoppedEvent(str(result.vad.stop_reason), self._clock()))
-        except Exception as exc:
-            self._emit(
-                FatalErrorEvent(
-                    f"{type(exc).__name__}: {sanitize_message(exc)}", self._clock()
-                )
-            )
-        finally:
-            with self._lock:
-                self._session = None
-
-    def start(self) -> bool:
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return False
-            self._pending_stop_reason = None
-            self.last_result = None
-            thread = threading.Thread(
-                target=self._run,
-                name="subtitle-overlay-session",
-                daemon=True,
-            )
-            self._thread = thread
-        thread.start()
-        return True
-
-    def request_stop(self, reason: str = "user requested stop") -> None:
-        with self._lock:
-            self._pending_stop_reason = self._pending_stop_reason or reason
-            session = self._session
-        if session is not None:
-            session.request_stop(reason)
-
-    def close(self) -> None:
-        self.request_stop("window closed")
 
 
 class DemoOverlayController:
@@ -389,6 +233,9 @@ class DemoOverlayController:
             if now >= next_emit:
                 russian, chinese = samples[index % len(samples)]
                 index += 1
+                start = (index - 1) * 2.0
+                if not self._emit(RussianConfirmed(index, russian, start, start + 1.5, now)):
+                    break
                 if not self._emit(
                     SubtitleEvent(
                         index, russian, chinese, 1.5, 0.3, 0.7, now,

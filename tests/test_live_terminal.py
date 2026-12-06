@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import threading
 import time
-import wave
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,16 +9,13 @@ from typing import Any
 import numpy as np
 import pytest
 
-from live_subtitles.realtime import segment_processor as segment_processor_module
 from live_subtitles.pipeline.base import (
-    PipelineAsrError,
     PipelinePrepareMetrics,
     PipelineTranslationError,
 )
 from live_subtitles.realtime.live_subtitles import LiveTerminalSession
 from live_subtitles.realtime.segment_processor import (
     BACKLOG_MESSAGE,
-    LiveSubtitleResult,
     SegmentBacklogError,
     SegmentProcessor,
     SegmentProcessorError,
@@ -173,6 +169,11 @@ class FakeSoundDevice:
 
 
 class PreparedFakePipeline(FakePipeline):
+    @staticmethod
+    def segmenter(*, on_preview=None, **settings):
+        from live_subtitles.realtime.upstream_segments import UpstreamSegmenter
+        return UpstreamSegmenter(**settings)
+
     def __init__(self, order: list[str] | None = None) -> None:
         super().__init__()
         self.prepare_calls = 0

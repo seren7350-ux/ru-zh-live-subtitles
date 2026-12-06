@@ -7,6 +7,7 @@ from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
+from collections.abc import Callable
 
 
 def _milliseconds(seconds: float | None) -> int:
@@ -33,18 +34,21 @@ class SrtSession:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._seen_indices: set[int] = set()
+        self._last_index = 0
         self._cue_count = 0
         self._length = 0
         self._failed = False
 
     @classmethod
     def create(cls, directory: Path) -> SrtSession:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        return cls._create_file(directory, f"subtitles-{stamp}-{uuid4().hex}.srt")
+
+    @classmethod
+    def _create_file(cls, directory: Path, filename: str) -> SrtSession:
         directory = Path(directory).expanduser()
         directory.mkdir(parents=True, exist_ok=True)
-        directory = directory.resolve(strict=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        path = directory / f"subtitles-{stamp}-{uuid4().hex}.srt"
+        path = directory.resolve(strict=True) / filename
         # Exclusive creation never replaces an earlier session or user file.
         with path.open("xb"):
             pass
@@ -60,7 +64,7 @@ class SrtSession:
     ) -> bool:
         if self._failed:
             raise OSError("SRT output is unavailable after a previous write failure.")
-        if index in self._seen_indices:
+        if index <= self._last_index:
             return False
         start = _milliseconds(start_seconds)
         end = _milliseconds(end_seconds)
@@ -99,5 +103,40 @@ class SrtSession:
             raise
         self._length += len(cue)
         self._cue_count += 1
-        self._seen_indices.add(index)
+        self._last_index = index
         return True
+
+
+class CaptionArchive:
+    """Paired source and bilingual SRT files with independent failure handling."""
+
+    def __init__(self, directory: Path, on_failure: Callable[[bool], None]) -> None:
+        self.on_failure = on_failure
+        self.bilingual: SrtSession | None = None
+        self.source: SrtSession | None = None
+        try:
+            self.bilingual = SrtSession.create(directory)
+        except OSError:
+            on_failure(False)
+        try:
+            source_dir = directory / "russian"
+            self.source = (
+                SrtSession._create_file(source_dir, self.bilingual.path.name)
+                if self.bilingual is not None else SrtSession.create(source_dir)
+            )
+        except OSError:
+            on_failure(True)
+
+    def save(self, index: int, start: float | None, end: float | None,
+             russian: str, chinese: str | None = None) -> None:
+        target = self.source if chinese is None else self.bilingual
+        if target is None:
+            return
+        try:
+            target.append(index, start, end, russian, chinese or "")
+        except (ValueError, OSError):
+            if chinese is None:
+                self.source = None
+            else:
+                self.bilingual = None
+            self.on_failure(chinese is None)

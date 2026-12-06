@@ -13,5 +13,5 @@ class ConfirmedSpeech:
     asr_seconds: float
 
     @property
-    def duration_seconds(self):
+    def duration_seconds(self) -> float:
         return (self.end_sample - self.start_sample) / 16000

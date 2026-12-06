@@ -2,7 +2,7 @@
 
 from .events import (
     GuiEvent, PreparingEvent, ModelsReadyEvent, ListeningEvent, SubtitleEvent,
-    SegmentErrorEvent, SessionFinishedEvent, StoppedEvent, FatalErrorEvent,
+    RussianConfirmed, RussianPreview, SegmentErrorEvent, SessionFinishedEvent, StoppedEvent, FatalErrorEvent,
 )
 from .session_progress import SessionProgress
 from .state import SubtitleEntry, SubtitleViewState
@@ -32,6 +32,10 @@ def apply_session_event(
                 f"Listening... {event.device_name}"
                 if isinstance(event, ListeningEvent) else "Models ready"
             )
+    elif isinstance(event, RussianPreview):
+        state.preview = event.text
+    elif isinstance(event, RussianConfirmed):
+        added = state.confirm_source(event.index, event.text)
     elif isinstance(event, SubtitleEvent):
         added = state.add_subtitle(SubtitleEntry(
             index=event.index,
@@ -43,7 +47,8 @@ def apply_session_event(
         ))
     elif isinstance(event, SegmentErrorEvent):
         state.set_segment_error(
-            f"Segment {event.index}: {event.stage} failed — {event.message}"
+            "Translation is catching up. Russian captions continue."
+            if event.stage == "backlog" else f"Segment {event.index}: {event.stage} failed — {event.message}"
         )
     elif isinstance(event, (SessionFinishedEvent, StoppedEvent)):
         state.set_status("Stopping..." if running else "Stopped")

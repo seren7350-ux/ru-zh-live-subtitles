@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import queue
 import threading
-import time
 import wave
 from pathlib import Path
 from types import SimpleNamespace

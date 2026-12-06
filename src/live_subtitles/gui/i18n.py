@@ -4,6 +4,9 @@ LANGUAGE_NAMES = ("English", "中文", "Русский")
 
 # English is the stable source string; values are Chinese and Russian.
 MESSAGES = {
+    "Translation is catching up. Russian captions continue.": ("翻译正在追赶进度，俄文字幕继续更新。", "Перевод отстаёт. Русские субтитры продолжают обновляться."),
+    "SRT saving failed for Russian captions.": ("俄文字幕写入失败。请检查字幕文件夹后重新开始。", "Не удалось сохранить русские субтитры. Проверьте папку и начните сеанс заново."),
+    "SRT saving failed for bilingual captions.": ("双语字幕写入失败。请检查字幕文件夹后重新开始。", "Не удалось сохранить двуязычные субтитры. Проверьте папку и начните сеанс заново."),
     "Subtitle settings": ("字幕设置", "Настройки субтитров"),
     "Subtitles": ("字幕", "Субтитры"),
     "Input": ("输入", "Ввод"),

@@ -182,7 +182,7 @@ class CaptionLayer:
         if pixels != self._offsets:
             self._offsets = pixels
             self._painted_size = None
-            if self._exists() and not self._suspended and self.window.state() == "normal":
+            if self.window is not None and self._exists() and not self._suspended and self.window.state() == "normal":
                 self._paint((self.anchor.winfo_width(), self.anchor.winfo_height()))
 
     def sync_window(self, *, resume: bool = False) -> None:
@@ -208,6 +208,7 @@ class CaptionLayer:
             return
         if not self._exists():
             self._create()
+        assert self.window is not None
         width, height = self.anchor.winfo_width(), self.anchor.winfo_height()
         if width <= 1 or height <= 1:
             self.hide_window()
@@ -235,14 +236,14 @@ class CaptionLayer:
             self.window.update_idletasks()
         self._native.attach(self.window, self.root)
         self._paint((width, height))
-        if (self.hit_surface is not None and self.hit_surface._exists()
+        if (self.hit_surface is not None and self.hit_surface.window is not None and self.hit_surface._exists()
                 and self.hit_surface.window.state() == "normal"):
             self._native.ensure_above_owner(self.window, self.root, behind=self.hit_surface.window)
         else:
             self._native.ensure_above_owner(self.window, self.root)
 
     def hide_window(self) -> None:
-        if self._exists() and self.window.state() != "withdrawn":
+        if self.window is not None and self._exists() and self.window.state() != "withdrawn":
             self.window.withdraw()
 
     def prepare_window_change(self) -> None:
@@ -252,7 +253,7 @@ class CaptionLayer:
         self._destroy_popup()
 
     def _destroy_popup(self) -> None:
-        if self._exists():
+        if self.window is not None and self._exists():
             self.window.destroy()
         self.window = None
 

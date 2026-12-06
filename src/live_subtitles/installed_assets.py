@@ -57,7 +57,7 @@ class InstalledAssets:
         self._report = None
 
     def refresh(self, *, verify=False):
-        errors = []
+        errors: list[AssetProblem] = []
         try:
             manifest = json.loads((self.directory / "manifest.json").read_text(encoding="utf8"))
             if manifest["format"] != 1 or not manifest["files"]:

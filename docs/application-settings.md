@@ -1,8 +1,10 @@
 # Application settings and diagnostics
 
-The subtitle window shows the current Russian and Chinese caption on separate
-single lines. Only an overflowing line moves horizontally; no subtitle history
-scroll is displayed. Bilingual timestamped SRT is saved automatically.
+The Russian line updates during speech. The Chinese line updates when translation
+finishes. Each line scrolls independently when its text exceeds the window width.
+Open the subtitles folder to find a bilingual SRT for each session. Its matching
+file under `russian/` contains every confirmed Russian cue, including those
+whose translation was skipped or failed. Clear display keeps both recordings.
 
 Settings has four pages, with Start/Stop, Clear display and Exit always in the
 footer. General contains the microphone, session status, Russian visibility and

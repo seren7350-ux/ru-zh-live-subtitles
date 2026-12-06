@@ -73,8 +73,9 @@ class RecordedInput:
 
     default = SimpleNamespace(device=(0, 0))
 
-    def __init__(self, samples):
+    def __init__(self, samples, *, total_samples=None):
         self.samples = samples
+        self.total_samples = len(samples) if total_samples is None else total_samples
         self.stop_event = threading.Event()
         self.finished = threading.Event()
 
@@ -96,7 +97,14 @@ class RecordedInput:
     def _play(self):
         start = time.perf_counter()
         try:
-            for offset, block, _ in blocks(self.samples):
+            for offset in range(0, self.total_samples, CHUNK_SAMPLES):
+                count = min(CHUNK_SAMPLES, self.total_samples - offset)
+                pos = offset % len(self.samples)
+                block = self.samples[pos:pos + count]
+                if len(block) < count:
+                    block = np.concatenate((block, self.samples[:count - len(block)]))
+                if count < CHUNK_SAMPLES:
+                    block = np.pad(block, (0, CHUNK_SAMPLES - count))
                 deadline = start + (offset + CHUNK_SAMPLES) / SAMPLE_RATE
                 if self.stop_event.wait(max(0, deadline - time.perf_counter())):
                     break

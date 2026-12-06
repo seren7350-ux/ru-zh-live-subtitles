@@ -12,7 +12,7 @@ import tempfile
 from collections.abc import Iterable
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import TextIO
+from typing import TextIO, cast
 
 from .runtime_paths import log_directory
 
@@ -40,7 +40,7 @@ class NullTextStream(io.TextIOBase):
 def safe_text_stream(stream: TextIO | None) -> TextIO:
     """Return *stream* or a harmless sink when a windowed process has no console."""
 
-    return stream if stream is not None else NullTextStream()
+    return stream if stream is not None else cast(TextIO, NullTextStream())
 
 
 def _text_variants(text: str) -> set[str]:
@@ -151,7 +151,7 @@ def configure_diagnostic_logging(
     destination.mkdir(parents=True, exist_ok=True)
     log_path = (destination / filename).resolve()
     for existing in tuple(logger.handlers):
-        if not getattr(existing, "_ru_zh_handler", False):
+        if not isinstance(existing, RotatingFileHandler) or not getattr(existing, "_ru_zh_handler", False):
             continue
         if Path(existing.baseFilename) == log_path:
             if session_id is not None:

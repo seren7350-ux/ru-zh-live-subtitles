@@ -28,9 +28,9 @@ class UpstreamSegmenter:
         self.pre_roll = round(pre_roll_ms*16)
         self.minimum = round(min_segment_ms*16)
         self.maximum = round(max_segment_seconds*16000)
-        self.records = deque()
-        self.start = None
-        self.origin = None
+        self.records: deque[tuple[int, np.ndarray, float]] = deque()
+        self.start: int | None = None
+        self.origin: float | None = None
         self.ignored_short_segments = 0
 
     def _discard_before(self, cut):
@@ -45,6 +45,7 @@ class UpstreamSegmenter:
 
     def _emit(self, cut, forced=False):
         start = self.start
+        assert start is not None and self.origin is not None
         pieces = [pcm[:cut-offset] for offset, pcm, _ in self.records if offset < cut]
         self._discard_before(cut)
         self.start = cut if forced and self.records else None

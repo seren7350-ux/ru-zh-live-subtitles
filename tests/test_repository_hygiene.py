@@ -33,8 +33,7 @@ def test_repository_layout_keeps_generated_artifacts_outside_tracked_docs() -> N
     layout = (PROJECT_ROOT / "docs" / "repository-layout.md").read_text(
         encoding="utf-8"
     )
-    assert "data/packaging-manifests/" in layout
-    assert "data/course-delivery/" in layout
-    assert "dist/installer-offline/" in layout
-    assert "GigaAM Multilingual Large CTC" in layout
+    for local_directory in ("unified-assets", "unified-release-060", "validation-060"):
+        assert f"output/{local_directory}/" in layout
+    assert "/output/" in (PROJECT_ROOT / ".gitignore").read_text(encoding="utf8").splitlines()
     assert "C:\\Users\\" not in layout

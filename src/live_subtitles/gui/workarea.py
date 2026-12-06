@@ -4,6 +4,10 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import os
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tkinter import Misc
 
 
 def work_area(rect: tuple[int, int, int, int], fallback: tuple[int, int]) -> tuple[int, int, int, int]:
@@ -37,7 +41,7 @@ def fit_rectangle(rect: tuple[int, int, int, int], area: tuple[int, int, int, in
             max(top, min(y, top + available_height - height)), width, height)
 
 
-def client_placement_area(window: object, area: tuple[int, int, int, int], *, framed: bool) -> tuple[int, int, int, int]:
+def client_placement_area(window: Misc, area: tuple[int, int, int, int], *, framed: bool) -> tuple[int, int, int, int]:
     """Tk sizes describe the client; placement must also fit its outer frame."""
     if not framed:
         return area

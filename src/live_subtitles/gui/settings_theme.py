@@ -60,9 +60,9 @@ def install(ttk, window, tk):
     track.put(LINE, to=(0, size//2-1, size, size//2+2))
     images.append(track)
     switch_images = []
+    width, height = round(34*factor), round(20*factor)
     for selected in (False, True):
-        width, height = round(34*factor), round(20*factor)
-        def switch_pixel(x, y):
+        def switch_pixel(x, y, selected=selected):
             center = min(width-height/2, max(height/2, x))
             color = SURFACE
             if (x-center)**2 + (y-height/2)**2 <= (height/2-1)**2:

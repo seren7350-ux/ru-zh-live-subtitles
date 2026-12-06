@@ -10,9 +10,10 @@ from unittest.mock import Mock
 from live_subtitles.audio.recording import AudioDevice, AudioDeviceError
 from live_subtitles import diagnostic_logging
 from live_subtitles.cli import build_parser, main
+from live_subtitles.subtitles import SrtSession
 from live_subtitles.gui import app
 from live_subtitles.gui.controller import GuiEventQueue, GuiMetrics
-from live_subtitles.gui.events import FatalErrorEvent, SegmentErrorEvent, StoppedEvent, SubtitleEvent
+from live_subtitles.gui.events import FatalErrorEvent, RussianConfirmed, RussianPreview, SegmentErrorEvent, StoppedEvent, SubtitleEvent
 from live_subtitles.gui.microphone_selector import MicrophoneSelectorModel
 from live_subtitles.installed_assets import InstalledAssetsReport, AssetProblem
 from live_subtitles.gui.state import SubtitleViewState
@@ -271,7 +272,7 @@ def test_live_overlay_passes_cli_device_to_selector(
 
     class Controller:
         def __init__(self, _config: object) -> None:
-            self.summaries: list[object] = []
+            self.last_summary = None
             self.last_result = None
 
     def run_tk(
@@ -307,7 +308,7 @@ def test_live_overlay_passes_cli_device_to_selector(
 def test_live_overlay_autostart_uses_preference_unless_explicit(monkeypatch, saved, options, expected):
 
     monkeypatch.setattr(app.Preferences, "load", lambda _self: saved)
-    controller = Mock(summaries=(), last_result=None)
+    controller = Mock(last_summary=None, last_result=None)
     monkeypatch.setattr(app, "LiveProcessOverlayController", lambda _config: controller)
     monkeypatch.setattr(app, "_log_live_exit_metrics", lambda _controller: None)
     launch = Mock(return_value=0)
@@ -954,7 +955,7 @@ def test_srt_creation_failure_keeps_live_captions_and_latches_warning(runtime, m
     def fail_create(_directory):
         raise PermissionError("synthetic readonly destination")
 
-    monkeypatch.setattr(app.SrtSession, "create", fail_create)
+    monkeypatch.setattr(SrtSession, "create", fail_create)
     gui.start()
     controller.events.put(timed_subtitle())
     gui.poll()
@@ -977,7 +978,7 @@ def test_srt_write_failure_keeps_completed_cues_and_retries_only_in_new_session(
     def fail_append(*_args):
         raise OSError("synthetic full disk")
 
-    monkeypatch.setattr(gui._srt_session, "append", fail_append)
+    monkeypatch.setattr(gui.archive.bilingual, "append", fail_append)
     controller.events.put(timed_subtitle(2, 5.0, 6.0))
     gui.poll()
     controller.events.put(timed_subtitle(3, 7.0, 8.0))
@@ -991,6 +992,46 @@ def test_srt_write_failure_keeps_completed_cues_and_retries_only_in_new_session(
     controller.events.put(timed_subtitle())
     gui.poll()
     assert Path(gui.state.srt_path).read_bytes() == original
+
+
+def test_preview_source_archive_and_delayed_translation_progress_independently(runtime):
+    gui, _, controller = runtime
+    gui.start()
+    bilingual = Path(gui.state.srt_path)
+    source = bilingual.parent / "russian" / bilingual.name
+    controller.events.put(RussianPreview("Раз", 0))
+    gui.poll()
+    assert gui.state.russian_line == "Раз" and not source.read_bytes()
+    for index, text in enumerate(("Раз.", "Два.", "Три."), 1):
+        controller.events.put(RussianConfirmed(index, text, index, index + .5, index))
+    controller.events.put(RussianPreview("Четыре", 4))
+    controller.events.put(SubtitleEvent(1, "Раз.", "一。", .5, .1, .2, 5, 1, 1.5))
+    controller.events.put(SegmentErrorEvent(2, "backlog", "", 5))
+    gui.poll()
+    assert gui.state.russian_line == "Четыре" and gui.state.entries[-1].chinese_text == "一。"
+    assert gui.controller.metrics.skipped_translations == 1
+    assert "Два." in source.read_text("utf8") and "Два." not in bilingual.read_text("utf8")
+    gui.stop()
+    # Stop must keep the original pair open while translation drains.
+    controller.events.put(SubtitleEvent(3, "Три.", "三。", .5, .1, .2, 6, 3, 3.5))
+    gui.poll()
+    assert list(source.parent.glob("*.srt")) == [source]
+    assert bilingual.read_text("utf8").endswith("Три.\n三。\n\n")
+    assert "00:00:03,000 --> 00:00:03,500" in source.read_text("utf8")
+
+
+@pytest.mark.parametrize("fail_source", [True, False])
+def test_failed_srt_leaves_other_language_archive_writable(runtime, monkeypatch, fail_source):
+    gui, _, controller = runtime
+    gui.start()
+    pair = gui.archive
+    failed, surviving = (pair.source, pair.bilingual) if fail_source else (pair.bilingual, pair.source)
+    monkeypatch.setattr(failed, "append", Mock(side_effect=OSError("disk full")))
+    controller.events.put(RussianConfirmed(1, "Один", 1, 2, 0))
+    controller.events.put(SubtitleEvent(1, "Один", "一", 1, .1, .2, 1, 1, 2))
+    gui.poll()
+    assert gui.exit_code == 2 and gui.state.russian_line == "Один"
+    assert failed.path.read_bytes() == b"" and "Один" in surviving.path.read_text("utf8")
 
 
 def test_missing_audio_timing_is_not_replaced_by_translation_completion(runtime) -> None:

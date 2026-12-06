@@ -24,7 +24,7 @@ def read_rows(language: str) -> list[list[str]]:
         return [line.split("\t") for line in response.read().decode("utf-8").splitlines()]
 
 
-def fetch(directory: Path, count: int) -> None:
+def fetch(directory: Path, count: int, archive_path: Path | None = None) -> None:
     import soundfile as sf
 
     if count < 1:
@@ -34,7 +34,9 @@ def fetch(directory: Path, count: int) -> None:
     directory.mkdir(parents=True, exist_ok=False)
     rows = []
     seen = set()
-    with urllib.request.urlopen(f"{BASE}/ru_ru/audio/test.tar.gz", timeout=90) as response:
+    stream = (archive_path.open("rb") if archive_path is not None else
+              urllib.request.urlopen(f"{BASE}/ru_ru/audio/test.tar.gz", timeout=90))
+    with stream as response:
         with tarfile.open(fileobj=response, mode="r|gz") as archive:
             for member in archive:
                 name = PurePosixPath(member.name).name
@@ -69,5 +71,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="New directory for the selected recordings")
     parser.add_argument("--count", type=int, default=24)
+    parser.add_argument("--archive", type=Path, help="Local pinned Russian test.tar.gz or its sufficient prefix")
     args = parser.parse_args()
-    fetch(args.directory, args.count)
+    fetch(args.directory, args.count, args.archive)

@@ -7,6 +7,7 @@
 | 音频特征 | [onnx-asr](https://github.com/istupakov/onnx-asr)，0.12.0，MIT。NumPy STFT 与自然对数梅尔谱取自 GigaAM 预处理器。窗口及滤波器从 v4 官方特征提取器导出。 |
 | Silero VAD 与端点状态机 | [Silero VAD](https://github.com/snakers4/silero-vad)，模型 6.2.1，MIT。[Whisper-Streaming VADIterator](https://github.com/ufal/whisper_streaming/blob/6da90b44b7e50d79695e68166d2a2c7609c75abb/silero_vad_iterator.py)，MIT。单一 ONNX 会话提供概率。 |
 | 最长段切分 | [LiveTranslate vad_processor.py](https://github.com/TheDeathDragon/LiveTranslate/blob/190ef027f38e577b0d2ecd06058ff6cbd236496b/vad_processor.py)，MIT。保留置信度平滑、谷点搜索、回切和剩余音频续接。 |
+| 增量字幕断句 | WhisperLiveKit，Apache-2.0。将已发布词中最后一个含标点的边界适配为当前俄文行，保留声学确认原文。[固定版 audio_processor.py](https://github.com/QuentinFuxa/WhisperLiveKit/blob/474284dedb3f068e33ecf3245abf1fd2cefe9923/whisperlivekit/audio_processor.py) · [许可](src/live_subtitles/vendor/WhisperLiveKit-LICENSE.txt) |
 | Hy-MT3-1.8B GGUF Q8_0 | [腾讯官方权重及许可证](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/02969629feae5b30a9c084179517a5de188f8862)，Apache-2.0。 |
 | llama.cpp Windows x64 CPU | [b13007](https://github.com/ggml-org/llama.cpp/releases/tag/b13007)，MIT。保留 LLVM OpenMP 许可证。 |
 

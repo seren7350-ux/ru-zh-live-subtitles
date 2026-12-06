@@ -96,7 +96,10 @@ class SubtitleViewState:
         self.srt_path = ""
         self.srt_error = ""
         self._entries: deque[SubtitleEntry] = deque(maxlen=history_lines)
-        self._seen_indices: set[int] = set()
+        self._last_translation = 0
+        self._last_source = 0
+        self._source = ""
+        self.preview = ""
 
     @property
     def background_opacity(self) -> float:
@@ -130,6 +133,22 @@ class SubtitleViewState:
     def visible_entries(self) -> tuple[SubtitleEntry, ...]:
         return tuple(self._entries)[-self.display_lines :]
 
+    @property
+    def russian_line(self) -> str:
+        return self.preview or self._source
+
+    @property
+    def visible_ids(self) -> tuple[int, int]:
+        return (self._last_source + int(bool(self.preview)), self._last_translation)
+
+    def confirm_source(self, index: int, text: str) -> bool:
+        if index <= self._last_source:
+            return False
+        self._last_source = index
+        self._source = text
+        self.preview = ""
+        return True
+
     def begin_session(self) -> None:
         self.status = "Preparing models..."
         self.preparing = True
@@ -139,12 +158,15 @@ class SubtitleViewState:
         self.srt_path = ""
         self.srt_error = ""
         self._entries.clear()
-        self._seen_indices.clear()
+        self._last_translation = self._last_source = 0
+        self.preview = self._source = ""
 
     def add_subtitle(self, entry: SubtitleEntry) -> bool:
-        if entry.index in self._seen_indices:
+        if entry.index <= self._last_translation:
             return False
-        self._seen_indices.add(entry.index)
+        self._last_translation = entry.index
+        if entry.index > self._last_source:
+            self.confirm_source(entry.index, entry.russian_text)
         self._entries.append(entry)
         self.latest_error = ""
         return True
@@ -160,6 +182,7 @@ class SubtitleViewState:
 
     def clear(self) -> None:
         self._entries.clear()
+        self._source = self.preview = ""
         self.latest_error = ""
 
     def set_position(self, position: str) -> None:

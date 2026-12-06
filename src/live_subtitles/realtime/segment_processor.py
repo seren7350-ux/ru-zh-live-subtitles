@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import queue
 import threading
 import time
 from collections import deque
@@ -21,7 +20,6 @@ DEFAULT_SEGMENT_QUEUE_SIZE = 8
 MIN_SEGMENT_QUEUE_SIZE = 1
 MAX_SEGMENT_QUEUE_SIZE = 32
 BACKLOG_MESSAGE = "字幕处理积压，完整语音片段无法入队"
-_STOP = object()
 
 
 class SegmentProcessorError(RuntimeError):
@@ -32,13 +30,12 @@ class SegmentBacklogError(SegmentProcessorError):
     """Raised when a complete segment would be lost at the queue boundary."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class QueuedSegment:
     index: int
     segment: ConfirmedSpeech
     emitted_at: float
-    queued_at: float | None = None
-    queued_ready: threading.Event | None = None
+    queued_at: float
 
 
 @dataclass(frozen=True)
@@ -111,6 +108,9 @@ class SegmentProcessor:
         skip_on_backlog: bool = False,
         fatal_event: threading.Event | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
+        on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
+        on_skipped: Callable[[int], None] | None = None,
+        retain_results: bool = True,
         clock: Callable[[], float] = time.perf_counter,
         join_timeout: float = 30.0,
     ) -> None:
@@ -128,15 +128,17 @@ class SegmentProcessor:
         self.on_result = on_result
         self._clock = clock
         self.join_timeout = join_timeout
-        self._queue: queue.Queue[object] = queue.Queue(maxsize=queue_size)
+        self._pending: deque[QueuedSegment] = deque()
+        self._available = threading.Condition()
         self._thread: threading.Thread | None = None
         self._worker_exited = threading.Event()
-        self._next_index = 1
+        self.on_confirmed = on_confirmed
+        self.on_skipped = on_skipped
         self._accepting = False
         self._fatal_error: str | None = None
         # Keep the caption through result callbacks so errors can redact it.
         self._active_sensitive_text: tuple[str, ...] = ()
-        self._results: deque[LiveSubtitleResult] = deque(maxlen=8_192)
+        self._results: deque[LiveSubtitleResult] = deque(maxlen=8_192 if retain_results else 0)
         self._successful = 0
         self._failed = 0
         self._enqueued = 0
@@ -175,32 +177,29 @@ class SegmentProcessor:
         if not self._accepting:
             raise SegmentProcessorError("Segment worker is not accepting speech segments.")
         emitted_at = self._clock()
-        item = QueuedSegment(
-            index=self._next_index,
-            segment=segment,
-            emitted_at=emitted_at,
-            queued_ready=threading.Event(),
-        )
-        try:
-            self._queue.put_nowait(item)
-        except queue.Full as exc:
-            if self.skip_on_backlog:
+        if self.on_confirmed is not None:
+            self.on_confirmed(vad_index, segment)
+        item = QueuedSegment(vad_index, segment, emitted_at, self._clock())
+        skipped = None
+        with self._available:
+            if not self._accepting:
+                raise SegmentProcessorError("Translation stopped before this source could be queued.")
+            if len(self._pending) == self.queue_size:
+                if not self.skip_on_backlog:
+                    self._backlog_failures += 1
+                    self._fatal_error = BACKLOG_MESSAGE
+                    self.fatal_event.set()
+                    raise SegmentBacklogError(BACKLOG_MESSAGE)
+                skipped = self._pending.popleft().index
                 self._skipped_segments += 1
-                diagnostic_logger().warning(
-                    "Subtitle queue full; skipped VAD segment=%d; capacity=%d; skipped_total=%d",
-                    vad_index, self.queue_size, self._skipped_segments,
-                )
-                return
-            self._backlog_failures += 1
-            self._fatal_error = BACKLOG_MESSAGE
-            self.fatal_event.set()
-            raise SegmentBacklogError(BACKLOG_MESSAGE) from exc
-        item.queued_at = self._clock()
-        assert item.queued_ready is not None
-        item.queued_ready.set()
-        self._next_index += 1
-        self._enqueued += 1
-        self._high_watermark = max(self._high_watermark, self._queue.qsize())
+            self._pending.append(item)
+            self._enqueued += 1
+            self._high_watermark = max(self._high_watermark, len(self._pending))
+            self._available.notify()
+        if skipped is not None:
+            diagnostic_logger().warning("Skipped queued translation; segment=%d", skipped)
+            if self.on_skipped is not None:
+                self.on_skipped(skipped)
 
     def _result_for_error(
         self,
@@ -213,7 +212,6 @@ class SegmentProcessor:
         russian_ready_at: float | None = None,
         asr_seconds: float | None = None,
     ) -> LiveSubtitleResult:
-        assert item.queued_at is not None
         finished = self._clock()
         duration = item.segment.duration_seconds
         processing = max(0.0, finished - processing_started)
@@ -249,7 +247,6 @@ class SegmentProcessor:
         )
 
     def _process(self, item: QueuedSegment) -> LiveSubtitleResult:
-        assert item.queued_at is not None
         processing_started = self._clock()
         russian_text = item.segment.russian_text
         asr_seconds = item.segment.asr_seconds
@@ -341,25 +338,14 @@ class SegmentProcessor:
             while True:
                 result = None
                 self._active_sensitive_text = ()
-                item = self._queue.get()
-                try:
-                    if item is _STOP:
+                with self._available:
+                    self._available.wait_for(lambda: bool(self._pending) or not self._accepting)
+                    if not self._pending:
                         return
-                    if not isinstance(item, QueuedSegment):
-                        raise SegmentProcessorError(
-                            "Segment queue contained an unexpected object."
-                        )
-                    if item.queued_ready is None or not item.queued_ready.wait(
-                        self.join_timeout
-                    ):
-                        raise SegmentProcessorError(
-                            "Segment enqueue timestamp was not finalized."
-                        )
-                    self._dequeued += 1
-                    result = self._process(item)
-                    self._record_result(result)
-                finally:
-                    self._queue.task_done()
+                    item = self._pending.popleft()
+                self._dequeued += 1
+                result = self._process(item)
+                self._record_result(result)
         except Exception as exc:
             diagnostic_logger().exception(
                 "Subtitle processing worker failed; processed_segments=%d", self._dequeued,
@@ -370,13 +356,9 @@ class SegmentProcessor:
                 sensitive_text=self._active_sensitive_text,
             )
             self.fatal_event.set()
-            while True:
-                try:
-                    self._queue.get_nowait()
-                except queue.Empty:
-                    break
-                else:
-                    self._queue.task_done()
+            with self._available:
+                self._accepting = False
+                self._pending.clear()
         finally:
             self._active_sensitive_text = ()
             self._worker_exited.set()
@@ -389,18 +371,12 @@ class SegmentProcessor:
     def finish(self) -> None:
         """Stop accepting, drain complete segments, and join the worker."""
 
-        self._accepting = False
+        with self._available:
+            self._accepting = False
+            self._available.notify()
         thread = self._thread
         if thread is None:
             return
-        if self._worker_exited.is_set():
-            return
-        try:
-            self._queue.put(_STOP, timeout=self.join_timeout)
-        except queue.Full as exc:
-            self._fatal_error = "Unable to stop subtitle worker because its queue remained full."
-            self.fatal_event.set()
-            raise SegmentProcessorError(self._fatal_error) from exc
         thread.join(self.join_timeout)
         if thread.is_alive():
             self._fatal_error = (
@@ -425,7 +401,7 @@ class SegmentProcessor:
             enqueued_segments=self._enqueued,
             dequeued_segments=self._dequeued,
             queue_high_watermark=self._high_watermark,
-            queue_final_depth=self._queue.qsize(),
+            queue_final_depth=len(self._pending),
             backlog_failures=self._backlog_failures,
             skipped_segments=self._skipped_segments,
             successful_segments=self._successful,

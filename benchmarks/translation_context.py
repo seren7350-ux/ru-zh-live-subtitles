@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import time
+from functools import lru_cache
 
 from sacrebleu import corpus_chrf
 from live_subtitles.translation.hy_mt import HyTranslator
@@ -27,10 +28,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assets", type=Path)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--paired", action="store_true",
+                        help="Also compare the previous completed source/translation pair from LiveTranslate.")
     args = parser.parse_args()
     translator = HyTranslator(args.assets/"llama/llama-server.exe", args.assets/"mt/Hy-MT3-1.8B-Q8_0.gguf",
                               glossary=args.assets/"terminology.json")
     rows = []
+    translate_previous = lru_cache(maxsize=32)(translator.translate)
     try:
         translator.prepare()
         for lecture, references in EXAMPLES.items():
@@ -40,7 +44,12 @@ def main():
                 source = segments[index]["text"]
                 previous = segments[index-1]["text"]
                 row = dict(lecture=lecture, index=index, source=source, previous=previous, reference=reference)
-                for key, context in (("single",""),("context",previous)):
+                contexts = [("single", ""), ("context", previous)]
+                if args.paired:
+                    # LiveTranslate translator._format_context (MIT, 190ef02).
+                    # One complete turn, obtained without using the human reference.
+                    contexts.append(("paired", f"Source: {previous}\nTranslation: {translate_previous(previous)}"))
+                for key, context in contexts:
                     started = time.perf_counter()
                     row[key] = translator.translate(source, previous=context)
                     row[key+"_seconds"] = time.perf_counter()-started
@@ -48,7 +57,7 @@ def main():
     finally:
         translator.close()
     scores = {key: corpus_chrf([r[key] for r in rows], [[r["reference"] for r in rows]]).score
-              for key in ("single","context")}
+              for key in (("single", "context", "paired") if args.paired else ("single", "context"))}
     with args.report.open("x", encoding="utf8") as target:
         json.dump(dict(scores=scores,rows=rows),target,indent=2,ensure_ascii=False)
     print(scores)

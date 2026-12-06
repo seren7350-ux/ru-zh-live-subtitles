@@ -7,15 +7,15 @@
 [Setup]
 AppId={{8773A11B-6B74-42AF-85AF-CAD43EB946CF}
 AppName=Russian–Chinese Live Subtitles
-AppVersion=0.5.1
-VersionInfoVersion=0.5.1.0
+AppVersion=0.6.0
+VersionInfoVersion=0.6.0.0
 AppPublisher=seren7350-ux
 DefaultDirName={localappdata}\Programs\RuZhLiveSubtitles
 DefaultGroupName=Russian–Chinese Live Subtitles
 PrivilegesRequired=lowest
 SetupArchitecture=x64
 MinVersion=10.0
-OutputBaseFilename=RuZhSubtitles-0.5.1-Windows-x64
+OutputBaseFilename=RuZhSubtitles-0.6.0-Windows-x64
 Compression=lzma2/fast
 SolidCompression=no
 DisableProgramGroupPage=yes

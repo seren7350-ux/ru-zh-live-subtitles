@@ -18,6 +18,7 @@ from ..audio.wav_io import write_pcm16_mono_wav
 from ..diagnostic_logging import diagnostic_logger
 from .metrics import AudioBlock, LiveVadMetrics, TimingAccumulator
 from .microphone import MicrophoneCapture, validate_live_input_device
+from .confirmed_speech import ConfirmedSpeech
 from .segmenter import AudioSegment
 from .upstream_segments import UpstreamSegmenter
 from .vad_model import PACKAGE_VERSION
@@ -81,6 +82,7 @@ class LiveVadSession:
         sleeper: Callable[[float], None] = time.sleep,
         join_timeout: float = 5.0,
         on_segment: Callable[[int, AudioSegment], None] | None = None,
+        on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
         on_probability: Callable[[int, float], None] | None = None,
         on_listening: Callable[[], None] | None = None,
         external_fatal_event: threading.Event | None = None,
@@ -125,6 +127,7 @@ class LiveVadSession:
         self._sleeper = sleeper
         self.join_timeout = join_timeout
         self.on_segment = on_segment
+        self.on_confirmed = on_confirmed
         self.on_probability = on_probability
         self.on_listening = on_listening
         self.device: AudioDevice | None = None
@@ -176,9 +179,13 @@ class LiveVadSession:
         self._prepared = True
         return device
 
-    def _emit_segment(self, segment: AudioSegment) -> None:
+    def _emit_segment(self, segment: AudioSegment | ConfirmedSpeech) -> None:
         self._detected_segments += 1
         self._forced_segments += int(segment.forced_split)
+        if isinstance(segment, ConfirmedSpeech):
+            if self.on_confirmed is not None:
+                self.on_confirmed(self._detected_segments, segment)
+            return
         if self._retain_segments:
             self._segments.append(segment)
         if self.on_segment is not None:

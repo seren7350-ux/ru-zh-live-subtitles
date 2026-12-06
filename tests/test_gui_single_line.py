@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from live_subtitles.gui.single_line import SingleLineSubtitleView, single_line_text
-from live_subtitles.gui.state import DEFAULT_OUTLINE_COLOR, SubtitleEntry
+from live_subtitles.gui.state import DEFAULT_OUTLINE_COLOR
 
 
 class Canvas:
@@ -80,8 +80,8 @@ def view():
 
 
 def render(view, ru='Привет', zh='你好', index=1, **kwargs):
-    return view.render_entries(
-        [SubtitleEntry(index, ru, zh, 0.0, None, None)],
+    return view.render_lines(
+        ru, zh, cue_ids=(index, index),
         **dict(show_russian=True, russian_font_size=20, chinese_font_size=34, **kwargs),
     )
 
@@ -92,9 +92,8 @@ def test_normalization_preserves_unicode_without_line_breaks():
 
 def test_only_latest_caption_has_one_item_per_language_without_scrolling(view):
     display = view
-    display.render_entries(
-        [SubtitleEntry(1, 'old', '旧', 0, None, None),
-         SubtitleEntry(2, 'Новая\nстрока', '新的\r\n字幕', 0, None, None)],
+    display.render_lines(
+        'Новая\nстрока', '新的\r\n字幕', cue_ids=(2, 2),
         show_russian=True, russian_font_size=20, chinese_font_size=34,
     )
     items = list(display.canvas.items.values())
@@ -112,6 +111,20 @@ def test_fitting_text_stays_centered_without_animation_timer(view):
         left, _, right, _ = display.canvas.bbox(line.item)
         assert (left + right) / 2 == 300
         assert line.overflow == 0
+
+
+def test_russian_preview_does_not_rewind_scrolling_translation(view):
+    style = dict(show_russian=True, russian_font_size=20, chinese_font_size=34)
+    chinese = "这是一条长译文" * 15
+    view.render_lines("Первое", chinese, cue_ids=(3, 1), **style)
+    view._test_now[0] = view.PAUSE + 2
+    view.canvas.tick()
+    before = view.canvas.coords(view._items[1])[0]
+    assert before < 0
+    view.render_lines("Первое слово", chinese, cue_ids=(3, 1), **style)
+    assert view.canvas.coords(view._items[1])[0] == before
+    view.render_lines("Первое слово", chinese, cue_ids=(3, 2), **style)
+    assert view.canvas.coords(view._items[1])[0] > before
 
 
 def test_exact_fit_is_static_but_one_pixel_overflow_moves_after_pause(view):
@@ -203,8 +216,8 @@ def test_hiding_russian_keeps_chinese_static(view):
     display = view
     render(display, ru='Я' * 50)
     two_row_height = display.canvas.options['height']
-    display.render_entries(
-        [SubtitleEntry(1, 'Я' * 50, '短', 0, None, None)],
+    display.render_lines(
+        'Я' * 50, '短', cue_ids=(1, 1),
         show_russian=False, russian_font_size=20, chinese_font_size=34,
     )
     assert display.canvas.items[display._items[0]]['state'] == 'hidden'
@@ -217,7 +230,7 @@ def test_hiding_russian_keeps_chinese_static(view):
 def test_clear_and_destroy_leave_no_animation(view):
     display = view
     render(display, ru='Я' * 50)
-    display.render_entries([], show_russian=True, russian_font_size=20, chinese_font_size=34)
+    display.render_lines('', '', cue_ids=(0, 0), show_russian=True, russian_font_size=20, chinese_font_size=34)
     assert display.canvas.timers == {}
     assert display._lines == []
     render(display, ru='Я' * 50)

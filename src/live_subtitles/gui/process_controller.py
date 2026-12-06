@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import multiprocessing
 import os
-import queue
 import threading
 import time
 import uuid
@@ -19,7 +18,11 @@ from ..diagnostic_logging import (
 )
 from ..pipeline.unified import UnifiedPipeline
 from ..realtime.live_subtitles import LiveTerminalSession
-from ..realtime.vad_model import SileroOnnxVad
+from ..realtime.vad_model import SAMPLE_RATE, SileroOnnxVad
+from ..realtime.confirmed_speech import ConfirmedSpeech
+from ..realtime.segment_processor import LiveSubtitleResult
+from .transport import (CompactLiveResult, CompactVadResult, LiveWorkerSummary, ParentProcessEventQueue,
+                        ProcessEventTransport, ProcessStopSignal)
 from .controller import GuiMetrics, sanitize_message
 from .events import (
     FatalErrorEvent,
@@ -27,6 +30,8 @@ from .events import (
     ListeningEvent,
     ModelsReadyEvent,
     PreparingEvent,
+    RussianConfirmed,
+    RussianPreview,
     SegmentErrorEvent,
     SessionFinishedEvent,
     SessionMetricsSnapshot,
@@ -53,247 +58,6 @@ class LiveWorkerConfig:
     glossary: Path | None = None
 
 
-@dataclass(frozen=True)
-class CompactVadResult:
-    metrics: Any
-    stop_reason: str
-
-
-@dataclass(frozen=True)
-class CompactLiveResult:
-    vad: CompactVadResult
-    subtitles: tuple[Any, ...]
-    subtitle_metrics: Any
-    prepare_metrics: Any
-    errors: tuple[str, ...]
-
-    @property
-    def succeeded(self) -> bool:
-        return not self.errors
-
-
-@dataclass(frozen=True)
-class LiveWorkerSummary:
-    result: CompactLiveResult
-    vad_session_creation_count: int
-    asr_model_load_count: int
-    translation_tokenizer_load_count: int
-    translation_model_load_count: int
-    vad_load_seconds: float
-    asr_load_seconds: float
-    translation_load_seconds: float
-    translation_device: str
-    translation_dtype: str
-
-
-class ProcessEventTransport:
-    """One worker's pipe and single-writer counters, never read by the Tk thread.
-
-    A Queue.get_nowait() can still block while reading a partially written frame.
-    The dedicated parent reader below receives frames and exposes only an ordinary
-    thread queue to Tk. Each side closes its unused pipe endpoint after spawn, so
-    killing the writer also releases a reader waiting for the remainder of a frame.
-    """
-
-    def __init__(self, context: Any, capacity: int = 256) -> None:
-        self.capacity = capacity
-        self.reader, self.writer = context.Pipe(duplex=False)
-        # Each counter has a single writer: the worker writes enqueue/overflow/HWM
-        # and the GUI writes dequeue.  Raw values avoid an abandoned process-shared
-        # lock freezing Tk after a worker exits on Windows.
-        self.enqueued = context.RawValue("L", 0)
-        self.dequeued = context.RawValue("L", 0)
-        self.high_watermark = context.RawValue("L", 0)
-        self.overflow_count = context.RawValue("L", 0)
-        self._send_lock = threading.Lock()
-
-    def __getstate__(self) -> dict[str, Any]:
-        state = self.__dict__.copy()
-        state.pop("_send_lock")
-        return state
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        self.__dict__.update(state)
-        # This lock belongs to this process only. A killed worker cannot leave
-        # a lock held in Tk, and concurrent worker callbacks cannot interleave
-        # Connection.send frames or corrupt the single-writer counters.
-        self._send_lock = threading.Lock()
-
-    def put(self, event: Any) -> bool:
-        with self._send_lock:
-            if self.enqueued.value - self.dequeued.value >= self.capacity:
-                self.overflow_count.value += 1
-                return False
-            # Publish the count before the frame: the receiver can consume a
-            # small message before send() returns in the worker.
-            self.enqueued.value += 1
-            depth = self.enqueued.value - self.dequeued.value
-            self.high_watermark.value = max(self.high_watermark.value, depth)
-            self.writer.send(event)
-            return True
-
-    def put_summary(self, summary: LiveWorkerSummary) -> None:
-        # There is one reserved parent inbox slot for the final summary.
-        with self._send_lock:
-            self.writer.send(summary)
-
-    def close(self) -> None:
-        self.reader.close()
-        self.writer.close()
-
-
-class ProcessStopSignal:
-    """Idempotent stop flag with no cross-process synchronization lock."""
-
-    def __init__(self, context: Any) -> None:
-        self._flag = context.RawValue("b", 0)
-        self._dump_requested = context.RawValue("b", 0)
-
-    def request_diagnostics(self) -> None:
-        self._dump_requested.value = 1
-
-    def set(self) -> None:
-        self._flag.value = 1
-
-    def is_set(self) -> bool:
-        return bool(self._flag.value)
-
-    def wait(self) -> None:
-        # Only the worker's daemon forwarder waits. Tk just writes the byte,
-        # including after a worker is terminated inside a native call.
-        while not self.is_set():
-            if self._dump_requested.value:
-                self._dump_requested.value = 0
-                from ..fault_diagnostics import dump_threads
-                dump_threads()
-            time.sleep(0.025)
-
-
-class ParentProcessEventQueue:
-    """GuiEventQueue-compatible parent view over a process transport."""
-
-    def __init__(
-        self,
-        transport: ProcessEventTransport,
-        on_summary: Callable[[LiveWorkerSummary], None],
-    ) -> None:
-        self.transport = transport
-        self.capacity = transport.capacity
-        self._on_summary = on_summary
-        self._inbox: queue.Queue[Any] = queue.Queue(maxsize=self.capacity + 1)
-        self._reader_thread: threading.Thread | None = None
-        self._reader_finished = threading.Event()
-        self._discarded = threading.Event()
-        self._receive_error: str | None = None
-        self.terminal_seen = False
-        self.fatal_seen = False
-        self.stop_reason: str | None = None
-
-    def start_receiver(self) -> None:
-        """Call only after spawn has copied both endpoints into the worker."""
-
-        self.transport.writer.close()
-        self._reader_thread = threading.Thread(
-            target=self._receive,
-            name="subtitle-overlay-event-reader",
-            daemon=True,
-        )
-        try:
-            self._reader_thread.start()
-        except BaseException:
-            self.transport.reader.close()
-            self._reader_finished.set()
-            raise
-
-    def _receive(self) -> None:
-        try:
-            while not self._discarded.is_set():
-                item = self.transport.reader.recv()
-                if self._discarded.is_set():
-                    break
-                try:
-                    self._inbox.put_nowait(item)
-                except queue.Full:
-                    # Stop reading on a protocol violation; never buffer or keep
-                    # discarding an unbounded stream from a defective producer.
-                    self._receive_error = "GUI event receiver capacity exceeded."
-                    break
-        except EOFError:
-            pass
-        except Exception as exc:
-            self._receive_error = f"GUI event receiver failed: {type(exc).__name__}."
-            diagnostic_logger().exception("Worker event pipe receive failed")
-        finally:
-            self.transport.reader.close()
-            self._reader_finished.set()
-
-    @property
-    def reader_finished(self) -> bool:
-        return self._reader_finished.is_set()
-
-    @property
-    def settled(self) -> bool:
-        return self.reader_finished and self._inbox.empty()
-
-    def discard(self) -> None:
-        """Release an unused inbox without joining a possibly active receiver."""
-
-        self._discarded.set()
-        if self._reader_thread is None:
-            self.transport.close()
-            self._reader_finished.set()
-
-    @property
-    def enqueued(self) -> int:
-        return int(self.transport.enqueued.value)
-
-    @property
-    def dequeued(self) -> int:
-        return int(self.transport.dequeued.value)
-
-    @property
-    def high_watermark(self) -> int:
-        return int(self.transport.high_watermark.value)
-
-    @property
-    def overflow_count(self) -> int:
-        return int(self.transport.overflow_count.value)
-
-    @property
-    def fatal_message(self) -> str | None:
-        if self._receive_error:
-            return self._receive_error
-        if self.overflow_count:
-            return f"GUI event queue overflow ({self.capacity}); the session was stopped."
-        return None
-
-    @property
-    def size(self) -> int:
-        return max(0, self.enqueued - self.dequeued)
-
-    def drain(self, limit: int = 128) -> tuple[Any, ...]:
-        events: list[Any] = []
-        while len(events) < limit:
-            try:
-                item = self._inbox.get_nowait()
-            except queue.Empty:
-                break
-            if isinstance(item, LiveWorkerSummary):
-                self._on_summary(item)
-                continue
-            events.append(item)
-            self.transport.dequeued.value += 1
-            if isinstance(item, (StoppedEvent, FatalErrorEvent)):
-                self.terminal_seen = True
-            if isinstance(item, FatalErrorEvent):
-                self.fatal_seen = True
-            elif isinstance(item, StoppedEvent):
-                self.stop_reason = item.reason
-            elif isinstance(item, SessionFinishedEvent):
-                self.stop_reason = item.stop_reason
-        return tuple(events)
-
-
 def _session_metrics(result: Any) -> SessionMetricsSnapshot:
     vad = result.vad.metrics
     subtitles = result.subtitle_metrics
@@ -317,10 +81,15 @@ def _session_metrics(result: Any) -> SessionMetricsSnapshot:
 
 def _build_session(
     config: LiveWorkerConfig,
-    on_result: Callable[[Any], None],
+    on_result: Callable[[LiveSubtitleResult], None],
     on_listening: Callable[[], None],
+    emit: Callable[[GuiEvent], None],
 ) -> LiveTerminalSession:
     pipeline = UnifiedPipeline(glossary=config.glossary)
+    def confirmed(index: int, segment: ConfirmedSpeech) -> None:
+        emit(RussianConfirmed(index, segment.russian_text, segment.start_sample / SAMPLE_RATE,
+                              segment.end_sample / SAMPLE_RATE, time.perf_counter()))
+
     return LiveTerminalSession(
         device_index=config.device_index,
         duration=config.duration,
@@ -336,6 +105,10 @@ def _build_session(
         max_segment_seconds=config.max_segment_seconds,
         on_result=on_result,
         on_listening=on_listening,
+        on_confirmed=confirmed,
+        on_preview=lambda text: emit(RussianPreview(text, time.perf_counter())),
+        on_skipped=lambda index: emit(SegmentErrorEvent(index, "backlog", "Translation queue is full.", time.perf_counter())),
+        retain_results=False,
         pipeline=pipeline,
         vad=SileroOnnxVad(pipeline.directory / "vad" / "silero_vad.onnx"),
     )
@@ -351,7 +124,7 @@ def _live_process_main(
     stop_signal: Any,
     session_builder: Callable[..., LiveTerminalSession] = _build_session,
 ) -> None:
-    """Run one unchanged live session outside the Tk process."""
+    """Own model lifetimes and publish capture events outside the Tk process."""
 
     transport.reader.close()
     logger = configure_diagnostic_logging(
@@ -365,7 +138,7 @@ def _live_process_main(
     session_complete = threading.Event()
     session = None
 
-    def emit(event: Any) -> None:
+    def emit(event: GuiEvent) -> None:
         if not transport.put(event):
             stop_signal.set()
 
@@ -373,7 +146,7 @@ def _live_process_main(
         emit(PreparingEvent("Preparing cached models...", time.perf_counter()))
         session_holder: dict[str, LiveTerminalSession] = {}
 
-        def on_result(result: Any) -> None:
+        def on_result(result: LiveSubtitleResult) -> None:
             created = time.perf_counter()
             if result.succeeded:
                 emit(
@@ -419,7 +192,7 @@ def _live_process_main(
                 )
             )
 
-        session = session_builder(config, on_result, on_listening)
+        session = session_builder(config, on_result, on_listening, emit)
         session_holder["session"] = session
         def preparation_progress(stage: str) -> None:
             if stop_signal.is_set():
@@ -453,6 +226,7 @@ def _live_process_main(
             raise PreparationCancelled()
         logger.info("Model preparation finished")
         translator = session.pipeline.translator
+        assert translator is not None
         emit(
             ModelsReadyEvent(
                 vad_prepare_seconds=float(session.vad_session.vad.load_seconds),
@@ -475,7 +249,6 @@ def _live_process_main(
         )
         compact = CompactLiveResult(
             vad=CompactVadResult(result.vad.metrics, str(result.vad.stop_reason)),
-            subtitles=tuple(result.subtitles),
             subtitle_metrics=result.subtitle_metrics,
             prepare_metrics=result.prepare_metrics,
             errors=tuple(result.errors),
@@ -553,9 +326,8 @@ class LiveProcessOverlayController:
         self.transport = ProcessEventTransport(self.context)
         self.last_summary: LiveWorkerSummary | None = None
         self.last_result: CompactLiveResult | None = None
-        self.summaries: list[LiveWorkerSummary] = []
         self.events = ParentProcessEventQueue(self.transport, self._accept_summary)
-        self.metrics = GuiMetrics(self.events)  # type: ignore[arg-type]
+        self.metrics = GuiMetrics(self.events)
         self._process: Any | None = None
         self._stop_signal: Any | None = None
         self._logger = diagnostic_logger()
@@ -570,7 +342,6 @@ class LiveProcessOverlayController:
     def _accept_summary(self, summary: LiveWorkerSummary) -> None:
         self.last_summary = summary
         self.last_result = summary.result
-        self.summaries.append(summary)
 
     @property
     def running(self) -> bool:
@@ -599,7 +370,7 @@ class LiveProcessOverlayController:
         self.dispose()
         self.transport = ProcessEventTransport(self.context)
         self.events = ParentProcessEventQueue(self.transport, self._accept_summary)
-        self.metrics.event_queue = self.events  # type: ignore[assignment]
+        self.metrics.event_queue = self.events
         self.last_summary = None
         self.last_result = None
         self.last_exitcode = None
@@ -638,7 +409,7 @@ class LiveProcessOverlayController:
         return True
 
     def request_stop(self, reason: str = "user requested stop") -> None:
-        if self._stop_signal is not None and self.running:
+        if self._stop_signal is not None and self._process is not None and self.running:
             if self._stop_reason is None:
                 self._stop_reason = reason
                 self._logger.info(
@@ -648,7 +419,7 @@ class LiveProcessOverlayController:
             self._stop_signal.set()
 
     def request_diagnostics(self) -> None:
-        if self._stop_signal is not None and self.running:
+        if self._stop_signal is not None and self._process is not None and self.running:
             self._logger.info("Requesting worker thread dump; session=%s", self.config.session_id)
             self._stop_signal.request_diagnostics()
 
@@ -691,13 +462,13 @@ class LiveProcessOverlayController:
         return tuple(pending)
 
     def terminate(self) -> None:
-        if self.running and not self._termination_requested:
+        if self._process is not None and self.running and not self._termination_requested:
             self._logger.warning("Terminating unresponsive worker; pid=%s; session=%s", self._process.pid, self.config.session_id)
             self._process.terminate()
             self._termination_requested = True
 
     def kill(self) -> None:
-        if self.running and not self._kill_requested:
+        if self._process is not None and self.running and not self._kill_requested:
             self._logger.error("Killing unresponsive worker; pid=%s; session=%s", self._process.pid, self.config.session_id)
             self._process.kill()
             self._kill_requested = True
