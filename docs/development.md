@@ -9,7 +9,7 @@ python -m mypy
 python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=76
 ```
 
-Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函数体执行检查。pytest 的覆盖率同时统计语句与分支。Windows CI 在三种 Python 版本上执行同样的源码检查。公开课堂回放和模型实测单独运行，使用分发包所需的真实资产。[CI 配置](../.github/workflows/tests.yml)
+Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函数体执行检查。字幕事件、传输、状态、排队和归档等九个模块还要求所有函数提供参数及返回值类型。pytest 的覆盖率同时统计语句与分支。Windows CI 在三种 Python 版本上执行同样的源码检查。公开课堂回放和模型实测单独运行，使用分发包所需的真实资产。[CI 配置](../.github/workflows/tests.yml)
 
 ## 课堂评测
 

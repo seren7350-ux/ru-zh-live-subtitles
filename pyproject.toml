@@ -45,6 +45,20 @@ warn_unused_configs = true
 module = ["onnxruntime.*", "sounddevice.*", "sentencepiece.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+module = [
+    "live_subtitles.gui.events",
+    "live_subtitles.gui.session_progress",
+    "live_subtitles.gui.session_view",
+    "live_subtitles.gui.state",
+    "live_subtitles.gui.transport",
+    "live_subtitles.realtime.confirmed_speech",
+    "live_subtitles.realtime.segment_processor",
+    "live_subtitles.subtitles",
+    "live_subtitles.vendor.whisperlivekit_sentences",
+]
+disallow_untyped_defs = true
+
 [tool.coverage.run]
 source = ["live_subtitles"]
 branch = true

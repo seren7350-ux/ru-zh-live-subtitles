@@ -1,0 +1,47 @@
+--- a/benchmarks/replay_gui_incident.py
++++ b/benchmarks/replay_gui_incident.py
+@@ -27,6 +27,8 @@
+     stall_after = int(os.environ.get("RU_ZH_TEST_STALL_AFTER", 0))
+     sample_count = (stall_after or seconds) * 16000
+     source = RecordedInput(pcm[:sample_count].copy())
++    from live_subtitles.pipeline import unified
++    unified.asset_directory = lambda: Path(os.environ["RU_ZH_BASELINE_ASSETS"])
+     session = process_controller._build_session(config, on_result, on_listening)
+     session.vad_session._sd = source
+     session.vad_session.vad = SileroOnnxVad(Path(os.environ["RU_ZH_TEST_VAD"]))
+@@ -87,6 +89,27 @@
+         runtime.preferences = None
+         runtime.root.geometry("760x260+-16000+120")
+ 
++        from live_subtitles.gui.events import ListeningEvent, SubtitleEvent
++        listening = None
++        timings = {}
++        consume, render = runtime._consume_event, runtime.overlay.render
++        def consume_event(event):
++            nonlocal listening
++            if isinstance(event, ListeningEvent):
++                listening = event.created_at
++            if isinstance(event, SubtitleEvent):
++                timings[event.index] = dict(start=event.start_seconds, end=event.end_seconds)
++            return consume(event)
++        def render_overlay():
++            render()
++            if listening is not None and runtime.state.visible_entries:
++                index = runtime.state.visible_entries[-1].index
++                row = timings[index]
++                row.setdefault("translation", time.perf_counter() - listening)
++                row["source"] = row["translation"]
++        runtime._consume_event = consume_event
++        runtime.overlay.render = render_overlay
++
+         def observe():
+             controller = runtime.controller
+             elapsed = time.perf_counter() - started
+@@ -114,6 +137,7 @@
+         controller = runtime.controller
+         result = controller.last_result
+         data = {
++            "display_seconds_since_listening": timings,
+             "version": live_subtitles.__version__,
+             "elapsed": time.perf_counter() - started,
+             "exitcode": controller.last_exitcode,

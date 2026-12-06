@@ -21,6 +21,8 @@ def main():
         parser.add_argument(key,type=Path)
     parser.add_argument("--valley-window-blocks", type=int,
                         help="Compare a bounded search window using the unchanged upstream valley scorer.")
+    parser.add_argument("--short-only", action="store_true",
+                        help="Repeat the aligned short-audio comparison without decoding the lectures again.")
     args = parser.parse_args()
     if args.valley_window_blocks is not None and args.valley_window_blocks < 4:
         parser.error("The upstream valley search requires at least four blocks.")
@@ -64,7 +66,7 @@ def main():
             items, row = recognize(audio, entry["ru"])
             zh = "".join(pipeline.translate_text(item.russian_text)[0] for item in items)
             rows.append(dict(id=entry["id"], translation=zh, reference=entry["zh"], **row))
-        for name in ("savvateev","zaliznyak"):
+        for name in (() if args.short_only else ("savvateev", "zaliznyak")):
             samples, reference = read_lecture(args.parquet,name)
             _, lectures[name] = recognize(samples,reference)
     finally:

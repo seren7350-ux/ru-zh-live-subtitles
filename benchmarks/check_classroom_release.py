@@ -1,6 +1,7 @@
 """Audit both SRT files, callback counts and display timing from a wall-clock GUI replay."""
 import argparse
 import json
+from datetime import datetime
 from pathlib import Path
 from statistics import median, quantiles
 
@@ -20,6 +21,42 @@ def distribution(values):
         return None
     return dict(n=len(values), median=median(values),
                 p95=quantiles(values, n=100, method="inclusive")[94] if len(values) > 1 else values[0])
+
+
+def process_resources(directory, gui_samples, seconds):
+    path = directory / "process-memory.jsonl"
+    if not path.exists():
+        return None
+    samples = [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines()]
+    if not samples:
+        return None
+    def instant(row):
+        return datetime.fromisoformat(row["utc"]).timestamp()
+    # Include only warm, active samples from the same process set.
+    start = instant(samples[0])
+    active = [r for r in samples if 60 <= instant(r) - start <= seconds - 60]
+    if len(active) < 2:
+        return None
+    duration = instant(active[-1]) - instant(active[0])
+    def bounds(values):
+        return dict(min=min(values), max=max(values), first=values[0], last=values[-1])
+    resources = {}
+    for role in ("gui", "worker", "mt"):
+        usage = {}
+        for field in ("private_mib", "rss_mib", "handles"):
+            key = f"{role}_{field}"
+            values = [row[key] for row in active if key in row]
+            if values:
+                usage[field] = bounds(values)
+        key = f"{role}_cpu_seconds"
+        if key in active[0] and key in active[-1] and duration > 0:
+            usage["average_cpu_cores"] = (active[-1][key] - active[0][key]) / duration
+        resources[role] = usage
+    for key in ("gdi", "user"):
+        values = [row[key] for row in gui_samples if 60 <= row["seconds"] <= seconds - 60]
+        if values:
+            resources["gui"][key] = bounds(values)
+    return dict(samples=len(active), window_seconds=duration, processes=resources)
 
 
 def audit(directory, baseline=None):
@@ -56,6 +93,7 @@ def audit(directory, baseline=None):
         return distribution([row[second] - row[first] for row in timing if first in row and second in row])
     return dict(passed=all(checks.values()), checks=checks, sources=count, bilingual=len(bilingual),
                 audio_seconds=capture["audio_seconds"], gui=gui, baseline=comparison,
+                resources=process_resources(directory, report["resources"], report["seconds"]),
                 same_filename=source_path.name == bilingual_path.name,
                 first_preview_after_speech_start=delays("start", "preview"),
                 source_display_after_speech_end=delays("end", "source"),
