@@ -513,6 +513,10 @@ def test_new_caption_keeps_srt_warning_visible() -> None:
     state.latest_error = "Fatal engine error."
     renderer.render(state)
     assert widgets[3].options["text"] == state.latest_error
+    state.ui_language = "ru"
+    state.latest_error = "No microphone audio blocks for 10 seconds. Check the input device and start the session again."
+    renderer.render(state)
+    assert "От микрофона 10 секунд не поступали данные" in widgets[3].options["text"]
 
 
 def test_settings_exposes_srt_destination_and_keeps_save_failure() -> None:

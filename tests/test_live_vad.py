@@ -322,6 +322,32 @@ def test_stop_requested_before_run_never_opens_microphone(tmp_path: Path) -> Non
     assert result.metrics.worker_exited
 
 
+@pytest.mark.parametrize("keep_sending", [False, True])
+def test_silent_audio_remains_live_but_missing_callbacks_end_the_session(tmp_path, keep_sending):
+    sd = FakeSoundDevice(blocks=4)
+    now = 0.0
+
+    def tick(_interval):
+        nonlocal now
+        now += 1.0
+        if keep_sending:
+            sd.stream_kwargs["callback"](np.zeros((512, 1), dtype=np.float32), 512, None, None)
+        if now >= 25.0:
+            session.request_stop("observer stop")
+
+    session = LiveVadSession(vad=FakeVad(tmp_path), sounddevice_module=sd,
+                             clock=lambda: now, sleeper=tick, queue_size=64)
+    result = session.run()
+    assert result.metrics.microphone_closed and result.metrics.worker_exited
+    if keep_sending:
+        assert result.succeeded and result.stop_reason == "observer stop"
+        assert result.metrics.processed_blocks == 29
+    else:
+        assert not result.succeeded and now == 10.0
+        assert result.stop_reason == "microphone stopped delivering audio"
+        assert "10 seconds" in result.errors[0] and result.metrics.processed_blocks == 4
+
+
 def test_runtime_inference_failure_is_returned_after_cleanup(tmp_path: Path) -> None:
     vad = FakeVad(tmp_path)
     vad.raise_inference = True

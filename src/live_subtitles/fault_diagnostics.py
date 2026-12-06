@@ -11,6 +11,7 @@ from .diagnostic_logging import diagnostic_logger
 from .runtime_paths import log_directory
 
 _sink: BinaryIO | None = None
+_watchdog_failed = False
 
 
 def enable_fault_diagnostics(role: str) -> None:
@@ -29,8 +30,17 @@ def enable_fault_diagnostics(role: str) -> None:
 
 
 def arm_gui_watchdog() -> None:
-    if _sink is not None:
+    global _watchdog_failed
+    if _sink is None:
+        return
+    try:
         faulthandler.dump_traceback_later(15, repeat=False, file=_sink, exit=False)
+    except (OSError, RuntimeError, ValueError):
+        if not _watchdog_failed:
+            diagnostic_logger().warning("GUI watchdog unavailable; continuing the session", exc_info=True)
+        _watchdog_failed = True
+    else:
+        _watchdog_failed = False
 
 
 def close_fault_diagnostics() -> None:

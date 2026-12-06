@@ -1,0 +1,165 @@
+"""Windows classroom replay through the Tk overlay, its spawned worker and the native text layer.
+
+Use PYTHONPATH=<git archive zip>/src for an archived release. The recorded device replaces
+PortAudio. The test window is mapped off-screen, so animation and native painting still run.
+"""
+import argparse
+import ctypes
+from ctypes import wintypes
+from dataclasses import asdict
+import json
+import os
+from pathlib import Path
+import time
+
+import live_subtitles
+from live_subtitles.diagnostic_logging import configure_diagnostic_logging
+from live_subtitles.fault_diagnostics import close_fault_diagnostics, enable_fault_diagnostics
+from live_subtitles.gui import app, process_controller
+from live_subtitles.realtime.vad_model import SileroOnnxVad
+from replay_lecture import RecordedInput, read_lecture
+from soak_audio import working_set_mib
+
+
+def recorded_session(config, on_result, on_listening):
+    pcm, _ = read_lecture(Path(os.environ["RU_ZH_TEST_LECTURE"]), "zaliznyak")
+    seconds = int(os.environ["RU_ZH_TEST_SECONDS"])
+    stall_after = int(os.environ.get("RU_ZH_TEST_STALL_AFTER", 0))
+    sample_count = (stall_after or seconds) * 16000
+    source = RecordedInput(pcm[:sample_count].copy())
+    session = process_controller._build_session(config, on_result, on_listening)
+    session.vad_session._sd = source
+    session.vad_session.vad = SileroOnnxVad(Path(os.environ["RU_ZH_TEST_VAD"]))
+
+    last_block_at = None
+
+    def poll(interval):
+        nonlocal last_block_at
+        if stall_after:
+            time.sleep(interval)
+            if source.finished.is_set():
+                if last_block_at is None:
+                    last_block_at = time.monotonic()
+                elif time.monotonic() - last_block_at >= seconds - stall_after:
+                    session.request_stop("observer stopped stalled input")
+        elif source.finished.wait(interval):
+            session.request_stop("end of recorded lecture")
+
+    session.vad_session._sleeper = poll
+    return session
+
+
+def recorded_worker(config, transport, stop):
+    process_controller._live_process_main(config, transport, stop, recorded_session)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("parquet", type=Path)
+    parser.add_argument("vad", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--seconds", type=int, default=1320)
+    parser.add_argument("--stall-after", type=int, help="Stop delivering audio at this second, leaving the device open.")
+    args = parser.parse_args()
+    if not 1 <= args.seconds <= 1810:
+        parser.error("Select a positive whole number of seconds within the lecture.")
+    if args.stall_after is not None and not 0 < args.stall_after < args.seconds:
+        parser.error("Select a stall time strictly inside the observation window.")
+    args.out.mkdir(parents=True, exist_ok=False)
+    os.environ["RU_ZH_TEST_LECTURE"] = str(args.parquet.resolve(strict=True))
+    os.environ["RU_ZH_TEST_VAD"] = str(args.vad.resolve(strict=True))
+    os.environ["RU_ZH_TEST_SECONDS"] = str(args.seconds)
+    os.environ["RU_ZH_TEST_STALL_AFTER"] = str(args.stall_after or 0)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    gui = ctypes.WinDLL("user32", use_last_error=True).GetGuiResources
+    gui.argtypes, gui.restype = [wintypes.HANDLE, wintypes.DWORD], wintypes.DWORD
+    started = time.perf_counter()
+    samples = []
+    original = app.GuiRuntime.run
+    expected_input_failure = False
+
+    def run(runtime, *, auto_start):
+        nonlocal expected_input_failure
+        runtime.controller.process_target = recorded_worker
+        runtime.srt_directory = args.out
+        runtime.microphone_selector = None
+        runtime.model_assets = None
+        runtime.preferences = None
+        runtime.root.geometry("760x260+-16000+120")
+
+        def observe():
+            controller = runtime.controller
+            elapsed = time.perf_counter() - started
+            process = controller._process
+            child_rss = None
+            if process is not None and process.is_alive():
+                child_rss = working_set_mib(process.sentinel)
+            handles = wintypes.DWORD()
+            kernel.GetProcessHandleCount(wintypes.HANDLE(-1), ctypes.byref(handles))
+            samples.append({
+                "seconds": round(elapsed, 2),
+                "gui_mib": working_set_mib(),
+                "worker_mib": child_rss,
+                "gdi": gui(-1, 0),
+                "user": gui(-1, 1),
+                "handles": handles.value,
+            })
+            if controller.last_exitcode is not None or elapsed > args.seconds + 240:
+                runtime.close()
+            else:
+                runtime.root.after(5000, observe)
+
+        runtime.root.after(1000, observe)
+        code = original(runtime, auto_start=auto_start)
+        controller = runtime.controller
+        result = controller.last_result
+        data = {
+            "version": live_subtitles.__version__,
+            "elapsed": time.perf_counter() - started,
+            "exitcode": controller.last_exitcode,
+            "gui_exit": code,
+            "resources": samples,
+            "gui": asdict(controller.metrics.snapshot()),
+            "seconds": args.seconds,
+            "stall_after": args.stall_after,
+        }
+        if result is not None:
+            data.update(
+                capture=asdict(result.vad.metrics),
+                subtitles=asdict(result.subtitle_metrics),
+                errors=result.errors,
+                stop_reason=result.vad.stop_reason,
+            )
+        with (args.out / "report.json").open("x", encoding="utf8") as output:
+            json.dump(data, output, ensure_ascii=False, indent=2)
+        if args.stall_after is not None:
+            if result is not None and controller.last_exitcode == 0:
+                expected_input_failure = (
+                    result.vad.stop_reason == "microphone stopped delivering audio"
+                    and code == 2 and len(result.errors) == 1
+                    and result.errors[0].startswith("No microphone audio blocks")
+                )
+                if expected_input_failure or (result.vad.stop_reason == "observer stopped stalled input"
+                                              and not result.errors and code == 0):
+                    return code
+            return 1
+        completed = (result is not None and result.vad.stop_reason == "end of recorded lecture"
+                     and not result.errors and controller.last_exitcode == 0)
+        return code or int(not completed)
+
+    app.GuiRuntime.run = run
+    commands = argparse.ArgumentParser()
+    app.add_gui_subcommands(commands.add_subparsers(dest="command", required=True))
+    opts = commands.parse_args(["live-overlay", "--no-topmost"])
+    configure_diagnostic_logging()
+    enable_fault_diagnostics("gui")
+    try:
+        exit_code = app._live_overlay(opts)
+        # The app deliberately reports an input failure even after clean GUI shutdown.
+        return 0 if expected_input_failure and exit_code == 2 else exit_code
+    finally:
+        close_fault_diagnostics()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

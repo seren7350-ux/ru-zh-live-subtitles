@@ -1,0 +1,735 @@
+{
+  "test_date": "2026-12-06",
+  "hardware": "Intel Core i7-13700H, 16 GiB RAM, Windows x64, CPU only",
+  "release_under_investigation": {
+    "tag": "v0.4.2",
+    "commit": "a9c27ddded56fd821c9635b12108e3cb37aa4e51",
+    "source_host_dependencies": {
+      "Python": "3.11.9",
+      "torch": "2.10.0+cpu",
+      "transformers": "5.14.1",
+      "sounddevice": "0.5.5",
+      "numpy": "2.4.6",
+      "onnxruntime": "1.28.0",
+      "sentencepiece": "0.2.2"
+    }
+  },
+  "recording": {
+    "dataset": "dangrebenkin/long_audio_youtube_lectures",
+    "revision": "a25340ff06f52197571e93bed55435d57f4825ca",
+    "data_parquet_sha256": "a74e4be0a6683eae8f46ee18d8c1e868955353016560eb736f64a1b839e57782",
+    "lecture": "zaliznyak",
+    "start_s": 0,
+    "duration_s": 1320,
+    "sample_rate": 16000,
+    "callback_frames": 512
+  },
+  "v042_failed_cues_by_logged_stage": {
+    "asr_empty": 16,
+    "translation_empty": 3
+  },
+  "gui_replays": {
+    "v042": {
+      "audio_seconds": 1320,
+      "wall_seconds_including_setup_shutdown": 1343.925,
+      "stop_reason": "end of recorded lecture",
+      "process_exit": 0,
+      "gui_exit": 0,
+      "errors": [],
+      "capture": {
+        "captured_blocks": 41250,
+        "processed_blocks": 41250,
+        "enqueued_blocks": 41250,
+        "dequeued_blocks": 41250,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_capacity": 320,
+        "queue_high_watermark": 2,
+        "queue_current_size": 0,
+        "queue_final_depth": 0,
+        "portaudio_status_count": 0,
+        "portaudio_status_texts": [],
+        "detected_segments": 156,
+        "forced_segments": 31,
+        "ignored_short_segments": 5,
+        "saved_segments": 0,
+        "save_failures": 0,
+        "audio_seconds": 1320.0,
+        "session_seconds": 1320.0163364000036,
+        "inference_total_seconds": 22.250820700777695,
+        "average_chunk_seconds": 0.0005394138351703684,
+        "median_chunk_seconds": 0.00046129999827826396,
+        "p95_chunk_seconds": 0.0008949499977461527,
+        "maximum_chunk_seconds": 0.0162486000044737,
+        "average_queue_wait_seconds": 0.00018310550543881784,
+        "median_queue_wait_seconds": 0.00012569999671541154,
+        "p95_queue_wait_seconds": 0.00033170000024256295,
+        "maximum_queue_wait_seconds": 0.05057669999951031,
+        "model_load_seconds": 0.478050700010499,
+        "session_creation_count": 1,
+        "worker_exited": true,
+        "microphone_closed": true
+      },
+      "subtitles": {
+        "queue_capacity": 32,
+        "enqueued_segments": 156,
+        "dequeued_segments": 156,
+        "queue_high_watermark": 2,
+        "queue_final_depth": 0,
+        "backlog_failures": 0,
+        "successful_segments": 137,
+        "failed_segments": 19,
+        "temp_files_created": 156,
+        "temp_files_deleted": 156,
+        "temp_files_remaining": 0,
+        "average_queue_wait_seconds": 0.1873818782050176,
+        "median_queue_wait_seconds": 2.9850001737941056e-05,
+        "p95_queue_wait_seconds": 0.0002390749978076201,
+        "average_processing_seconds": 1.5486888583330325,
+        "median_processing_seconds": 1.1204089000020758,
+        "p95_processing_seconds": 3.045886674997746,
+        "average_rtf": 0.26151770664775487,
+        "median_rtf": 0.2192051385518214,
+        "p95_rtf": 0.4518263388730114,
+        "average_russian_latency_seconds": 1.3195111378616795,
+        "median_russian_latency_seconds": 1.0986606500009657,
+        "p95_russian_latency_seconds": 1.5569085050003195,
+        "average_chinese_latency_seconds": 2.3196933846753964,
+        "median_chinese_latency_seconds": 1.9221936999965692,
+        "p95_chinese_latency_seconds": 3.371649520003119,
+        "retained_results": 156,
+        "worker_exited": true,
+        "skipped_segments": 0
+      },
+      "gui": {
+        "events_enqueued": 164,
+        "events_dequeued": 164,
+        "event_queue_high_watermark": 2,
+        "event_queue_capacity": 256,
+        "event_queue_final_depth": 0,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 137,
+        "failed_segments": 19,
+        "average_render_latency_seconds": 0.048484609489512706,
+        "median_render_latency_seconds": 0.04614869999932125,
+        "p95_render_latency_seconds": 0.07578769999672658,
+        "maximum_mainloop_delay_seconds": 0.29281970000301955
+      },
+      "srt_cues": 137,
+      "srt_sha256": "edbb87629efa84743050985d8326edb31850b12ac3d30b727b95d55ee0b7d8f0",
+      "flagged_cues": [
+        {
+          "srt_index": 16,
+          "time": "00:02:32,294 --> 00:02:41,988",
+          "characters": 254
+        },
+        {
+          "srt_index": 33,
+          "time": "00:05:13,062 --> 00:05:21,956",
+          "characters": 257
+        }
+      ],
+      "longest_identical_han_run": {
+        "length": 249,
+        "character": "里",
+        "srt_index": 16,
+        "time": "00:02:32,294 --> 00:02:41,988"
+      },
+      "resource_bounds_60_to_1320s": {
+        "gui_mib": {
+          "min": 42.32,
+          "max": 73.11
+        },
+        "worker_mib": {
+          "min": 4859.07,
+          "max": 5041.65
+        },
+        "gdi": {
+          "min": 35,
+          "max": 35
+        },
+        "user": {
+          "min": 32,
+          "max": 33
+        },
+        "handles": {
+          "min": 292,
+          "max": 294
+        }
+      },
+      "resource_samples_in_bounds": 252,
+      "supplemental_process_samples": {
+        "first_utc": "2026-12-05T16:21:42.1488218Z",
+        "last_utc": "2026-12-05T16:35:43.0572736Z",
+        "count": 29,
+        "sampled_ranges": {
+          "gui_private_mib": {
+            "min": 655.07,
+            "max": 656.27
+          },
+          "worker_private_mib": {
+            "min": 9858.28,
+            "max": 10081.52
+          },
+          "gui_handles": {
+            "min": 292,
+            "max": 292
+          },
+          "worker_handles": {
+            "min": 489,
+            "max": 490
+          }
+        }
+      }
+    },
+    "v051_before_cache_change": {
+      "audio_seconds": 1320,
+      "wall_seconds_including_setup_shutdown": 1333.09,
+      "stop_reason": "end of recorded lecture",
+      "process_exit": 0,
+      "gui_exit": 0,
+      "errors": [],
+      "capture": {
+        "captured_blocks": 41250,
+        "processed_blocks": 41250,
+        "enqueued_blocks": 41250,
+        "dequeued_blocks": 41250,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_capacity": 320,
+        "queue_high_watermark": 6,
+        "queue_current_size": 0,
+        "queue_final_depth": 0,
+        "portaudio_status_count": 0,
+        "portaudio_status_texts": [],
+        "detected_segments": 153,
+        "forced_segments": 34,
+        "ignored_short_segments": 1,
+        "saved_segments": 0,
+        "save_failures": 0,
+        "audio_seconds": 1320.0,
+        "session_seconds": 1320.0646093999967,
+        "inference_total_seconds": 20.470948799789767,
+        "average_chunk_seconds": 0.0004962654254494489,
+        "median_chunk_seconds": 0.0004700499994214624,
+        "p95_chunk_seconds": 0.0007831899973098188,
+        "maximum_chunk_seconds": 0.002558599997428246,
+        "average_queue_wait_seconds": 0.001427866586664988,
+        "median_queue_wait_seconds": 0.00012009999772999436,
+        "p95_queue_wait_seconds": 0.012025580002955302,
+        "maximum_queue_wait_seconds": 0.16564909998851363,
+        "model_load_seconds": 0.2118989999871701,
+        "session_creation_count": 1,
+        "worker_exited": true,
+        "microphone_closed": true,
+        "empty_transcripts": 3
+      },
+      "subtitles": {
+        "queue_capacity": 32,
+        "enqueued_segments": 153,
+        "dequeued_segments": 153,
+        "queue_high_watermark": 1,
+        "queue_final_depth": 0,
+        "backlog_failures": 0,
+        "successful_segments": 153,
+        "failed_segments": 0,
+        "average_queue_wait_seconds": 0.0372100444446855,
+        "median_queue_wait_seconds": 9.899999713525176e-05,
+        "p95_queue_wait_seconds": 0.00019307999464217575,
+        "average_processing_seconds": 1.1974000999999037,
+        "median_processing_seconds": 0.9948825000028592,
+        "p95_processing_seconds": 2.8410603400028775,
+        "average_rtf": 0.19321759723846468,
+        "median_rtf": 0.18180441916125553,
+        "p95_rtf": 0.3202378775028193,
+        "average_russian_latency_seconds": 0.6297183209202546,
+        "median_russian_latency_seconds": 0.5882631000131369,
+        "p95_russian_latency_seconds": 1.153573080012575,
+        "average_chinese_latency_seconds": 1.8643593111163344,
+        "median_chinese_latency_seconds": 1.6553225000097882,
+        "p95_chinese_latency_seconds": 3.7033671600074745,
+        "retained_results": 153,
+        "worker_exited": true,
+        "skipped_segments": 0
+      },
+      "gui": {
+        "events_enqueued": 161,
+        "events_dequeued": 161,
+        "event_queue_high_watermark": 3,
+        "event_queue_capacity": 256,
+        "event_queue_final_depth": 0,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 153,
+        "failed_segments": 0,
+        "average_render_latency_seconds": 0.04259531568675728,
+        "median_render_latency_seconds": 0.04123819999222178,
+        "p95_render_latency_seconds": 0.07298028000514023,
+        "maximum_mainloop_delay_seconds": 0.1277472000103444
+      },
+      "srt_cues": 153,
+      "srt_sha256": "de0080ca3b8efc3c12663eecb3b2b87ca72d33030d715dafbb12efa2db855eb1",
+      "flagged_cues": [],
+      "longest_identical_han_run": {
+        "length": 2,
+        "character": "一",
+        "srt_index": 1,
+        "time": "00:00:00,294 --> 00:00:13,856"
+      },
+      "resource_bounds_60_to_1320s": {
+        "gui_mib": {
+          "min": 66.8,
+          "max": 70.23
+        },
+        "worker_mib": {
+          "min": 1928.67,
+          "max": 1950.39
+        },
+        "gdi": {
+          "min": 35,
+          "max": 35
+        },
+        "user": {
+          "min": 34,
+          "max": 34
+        },
+        "handles": {
+          "min": 318,
+          "max": 320
+        }
+      },
+      "resource_samples_in_bounds": 252,
+      "supplemental_process_samples": {
+        "first_utc": "2026-12-05T16:36:39.2110158Z",
+        "last_utc": "2026-12-05T16:58:32.5487618Z",
+        "count": 44,
+        "sampled_ranges": {
+          "gui_private_mib": {
+            "min": 647.87,
+            "max": 652.65
+          },
+          "worker_private_mib": {
+            "min": 1598.16,
+            "max": 2638.39
+          },
+          "mt_private_mib": {
+            "min": 314.11,
+            "max": 796.53
+          },
+          "gui_handles": {
+            "min": 307,
+            "max": 320
+          },
+          "worker_handles": {
+            "min": 270,
+            "max": 297
+          },
+          "mt_handles": {
+            "min": 115,
+            "max": 144
+          },
+          "mt_rss_mib": {
+            "min": 1929.09,
+            "max": 2392.53
+          }
+        }
+      }
+    },
+    "v051_release": {
+      "audio_seconds": 1320,
+      "wall_seconds_including_setup_shutdown": 1333.29,
+      "stop_reason": "end of recorded lecture",
+      "process_exit": 0,
+      "gui_exit": 0,
+      "errors": [],
+      "capture": {
+        "captured_blocks": 41250,
+        "processed_blocks": 41250,
+        "enqueued_blocks": 41250,
+        "dequeued_blocks": 41250,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_capacity": 320,
+        "queue_high_watermark": 5,
+        "queue_current_size": 0,
+        "queue_final_depth": 0,
+        "portaudio_status_count": 0,
+        "portaudio_status_texts": [],
+        "detected_segments": 153,
+        "forced_segments": 34,
+        "ignored_short_segments": 1,
+        "saved_segments": 0,
+        "save_failures": 0,
+        "audio_seconds": 1320.0,
+        "session_seconds": 1320.0626736999984,
+        "inference_total_seconds": 19.754364698557765,
+        "average_chunk_seconds": 0.0004788936896620064,
+        "median_chunk_seconds": 0.00044600000546779484,
+        "p95_chunk_seconds": 0.0007599900018249173,
+        "maximum_chunk_seconds": 0.007851400005165488,
+        "average_queue_wait_seconds": 0.001274449520010614,
+        "median_queue_wait_seconds": 0.00011484999413369223,
+        "p95_queue_wait_seconds": 0.00034684499260038135,
+        "maximum_queue_wait_seconds": 0.1374696999992011,
+        "model_load_seconds": 0.15975570000591688,
+        "session_creation_count": 1,
+        "worker_exited": true,
+        "microphone_closed": true,
+        "empty_transcripts": 3
+      },
+      "subtitles": {
+        "queue_capacity": 32,
+        "enqueued_segments": 153,
+        "dequeued_segments": 153,
+        "queue_high_watermark": 1,
+        "queue_final_depth": 0,
+        "backlog_failures": 0,
+        "successful_segments": 153,
+        "failed_segments": 0,
+        "average_queue_wait_seconds": 0.03798718235291483,
+        "median_queue_wait_seconds": 9.789998875930905e-05,
+        "p95_queue_wait_seconds": 0.0001551799970911816,
+        "average_processing_seconds": 1.2054027130723066,
+        "median_processing_seconds": 0.9785809000022709,
+        "p95_processing_seconds": 3.034674120001728,
+        "average_rtf": 0.19230789251331484,
+        "median_rtf": 0.18700632633107112,
+        "p95_rtf": 0.3074255448245734,
+        "average_russian_latency_seconds": 0.6357169758167621,
+        "median_russian_latency_seconds": 0.594503700005589,
+        "p95_russian_latency_seconds": 1.161542180000106,
+        "average_chinese_latency_seconds": 1.879136593464733,
+        "median_chinese_latency_seconds": 1.6706728000135627,
+        "p95_chinese_latency_seconds": 3.7704108800069664,
+        "retained_results": 153,
+        "worker_exited": true,
+        "skipped_segments": 0
+      },
+      "gui": {
+        "events_enqueued": 161,
+        "events_dequeued": 161,
+        "event_queue_high_watermark": 3,
+        "event_queue_capacity": 256,
+        "event_queue_final_depth": 0,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 153,
+        "failed_segments": 0,
+        "average_render_latency_seconds": 0.0401904006533133,
+        "median_render_latency_seconds": 0.041751000011572614,
+        "p95_render_latency_seconds": 0.06759350000065752,
+        "maximum_mainloop_delay_seconds": 0.12286880000028759
+      },
+      "srt_cues": 153,
+      "srt_sha256": "67cf60c5872495e186617b887d7f8020e10b2f8f3e0a1091cfd2816a9854f24b",
+      "flagged_cues": [],
+      "longest_identical_han_run": {
+        "length": 2,
+        "character": "一",
+        "srt_index": 1,
+        "time": "00:00:00,294 --> 00:00:13,856"
+      },
+      "resource_bounds_60_to_1320s": {
+        "gui_mib": {
+          "min": 68.1,
+          "max": 70.8
+        },
+        "worker_mib": {
+          "min": 1933.23,
+          "max": 1959.77
+        },
+        "gdi": {
+          "min": 35,
+          "max": 35
+        },
+        "user": {
+          "min": 34,
+          "max": 34
+        },
+        "handles": {
+          "min": 318,
+          "max": 320
+        }
+      },
+      "resource_samples_in_bounds": 252,
+      "supplemental_process_samples": {
+        "first_utc": "2026-12-05T17:00:36.1211923Z",
+        "last_utc": "2026-12-05T17:22:21.1337211Z",
+        "count": 44,
+        "sampled_ranges": {
+          "gui_private_mib": {
+            "min": 647.86,
+            "max": 652.23
+          },
+          "worker_private_mib": {
+            "min": 1597.1,
+            "max": 2637.76
+          },
+          "mt_private_mib": {
+            "min": 307.85,
+            "max": 309.23
+          },
+          "gui_handles": {
+            "min": 307,
+            "max": 322
+          },
+          "worker_handles": {
+            "min": 270,
+            "max": 298
+          },
+          "mt_handles": {
+            "min": 117,
+            "max": 144
+          },
+          "mt_rss_mib": {
+            "min": 1903.72,
+            "max": 2023.21
+          }
+        }
+      }
+    }
+  },
+  "v042_vad_only_pcm_retention": {
+    "seconds": 1320.0,
+    "blocks": 41250,
+    "segments": 156,
+    "retained_pcm_bytes": 67169024,
+    "errors": []
+  },
+  "v050_prior_1810s_retained_pcm_bytes": 0,
+  "prior_v050_complete_cue_parity": {
+    "complete_v050_cues_ending_before_cutoff": 152,
+    "exact_number_time_ru_zh_matches": 151,
+    "v051_additional_stream_end_cues": 1,
+    "reference_srt_sha256": "862514ea7ba1a7c3dad3d476ea7398ec7cfcd9d11da0fe4db544cfad3e17f7a8"
+  },
+  "fixed_source_mt_loop_comparison": [
+    {
+      "cue": 1,
+      "v042_loop": false,
+      "v050_loop": false
+    },
+    {
+      "cue": 10,
+      "v042_loop": true,
+      "v050_loop": false
+    },
+    {
+      "cue": 18,
+      "v042_loop": false,
+      "v050_loop": false
+    },
+    {
+      "cue": 25,
+      "v042_loop": true,
+      "v050_loop": false
+    }
+  ],
+  "historical_v050_gate": {
+    "bounded-fp32-q8-philology": {
+      "cues": 193,
+      "flags": 0
+    },
+    "fp32-q8-philology": {
+      "cues": 209,
+      "flags": 0
+    },
+    "classroom_translation_holdout.json": {
+      "cues": 12,
+      "flags": 0
+    },
+    "translation_samples.json": {
+      "cues": 32,
+      "flags": 0
+    },
+    "fleurs": {
+      "cues": 24,
+      "flags": 0
+    }
+  },
+  "injected_historical_first_response_real_q8_retry": [
+    {
+      "cue": 16,
+      "timestamp": "00:02:32,294 --> 00:02:41,988",
+      "source": "господину своему михаилу юрьевичу михаил юрьевич пасадничий сын того времени очень важный боярин начало пятнадцатого века",
+      "ordinary_translation": "他的主人米哈伊尔·尤里耶维奇：米哈伊尔·尤里耶维奇帕萨德尼奇，是那个时代的极为重要的贵族，十五世纪初",
+      "real_retry_translation": "他的主人米哈伊尔·尤里耶维奇：当时非常重要的贵族、帕萨德尼奇之子——十五世纪初",
+      "penalties": [
+        1.05,
+        1.25
+      ],
+      "recovery_seconds": 1.385
+    },
+    {
+      "cue": 33,
+      "timestamp": "00:05:13,062 --> 00:05:21,956",
+      "source": "сылать и другое письмо тоже того же времени на этот раз и старые русы старые русы номер десять тоже его прочту которые",
+      "ordinary_translation": "发送，以及同一时间发出的另一封信，这次也是，还有旧的俄语、旧的俄语第十号，我也会读那些。",
+      "real_retry_translation": "发送以及同一时间再发另一封信；这次也是同样的信件，还有旧的俄罗斯语、旧俄罗斯的第十号也读一下那些。",
+      "penalties": [
+        1.05,
+        1.25
+      ],
+      "recovery_seconds": 1.373
+    }
+  ],
+  "real_local_translator_exit_between_cues": {
+    "first_failure_stage": "translation",
+    "following_russian": "Запишите второе уравнение.",
+    "following_chinese": "写下第二个方程。",
+    "model_loads": 2,
+    "worker_fatal": null,
+    "failed": 1,
+    "succeeded": 1
+  },
+  "final_installer": {
+    "version": "0.5.1",
+    "cues": 12,
+    "probe_exit": 0,
+    "matches_050": true,
+    "installer_bytes": 2394091813,
+    "setup_exit": 0,
+    "entrypoint_sha256": "9a52a5f404811e3f1ecf1ad1deef4f8c7dd5f90bd6d7741c693d1aa3bd849a9a",
+    "sha256": "5a86bf2a8a7953a933dd2288cdc3c6f3a65eb1594256aad9071e6bd3d4e4202e",
+    "matched_files": 1125,
+    "bytes": 3019443018,
+    "sorted_path_sha256_digest": "d75b0683d37555060131a6b45174e1f6f63a69e3ab7686decc1631cb0867327b",
+    "packaged_gui": {
+      "exit_code": 0,
+      "window_detected": true,
+      "bilingual_cues": 1
+    }
+  },
+  "pytest_passed": 441,
+  "cache_ab_comparison": {
+    "llama_cpp": "b13007 (8f50b1db9)",
+    "context_size": 2048,
+    "slots": 1,
+    "default_cache_8192_mib": {
+      "samples": 41,
+      "first_s": 85.3,
+      "last_s": 1307.3,
+      "first_mt_private_mib": 339.45,
+      "last_mt_private_mib": 796.53,
+      "bounds": {
+        "mt_private_mib": {
+          "min": 339.45,
+          "max": 796.53
+        },
+        "mt_rss_mib": {
+          "min": 1929.09,
+          "max": 2392.53
+        },
+        "worker_private_mib": {
+          "min": 2628.03,
+          "max": 2638.39
+        },
+        "worker_rss_mib": {
+          "min": 1931.56,
+          "max": 1941.75
+        },
+        "gui_handles": {
+          "min": 318,
+          "max": 320
+        },
+        "mt_handles": {
+          "min": 127,
+          "max": 144
+        },
+        "worker_handles": {
+          "min": 292,
+          "max": 297
+        }
+      }
+    },
+    "cache_0_mib": {
+      "samples": 41,
+      "first_s": 84.9,
+      "last_s": 1298.9,
+      "first_mt_private_mib": 307.87,
+      "last_mt_private_mib": 309.23,
+      "bounds": {
+        "mt_private_mib": {
+          "min": 307.87,
+          "max": 309.23
+        },
+        "mt_rss_mib": {
+          "min": 1903.72,
+          "max": 2023.21
+        },
+        "worker_private_mib": {
+          "min": 2628.01,
+          "max": 2637.76
+        },
+        "worker_rss_mib": {
+          "min": 1936.98,
+          "max": 1959.76
+        },
+        "gui_handles": {
+          "min": 318,
+          "max": 320
+        },
+        "mt_handles": {
+          "min": 130,
+          "max": 144
+        },
+        "worker_handles": {
+          "min": 292,
+          "max": 298
+        }
+      }
+    },
+    "cues": 153,
+    "identical_time_and_ru": 153,
+    "identical_chinese": 152,
+    "changed_chinese_indices": [
+      152
+    ]
+  },
+  "input_stall_trials": {
+    "stall-042": {
+      "version": "0.4.2",
+      "stop_reason": "observer stopped stalled input",
+      "capture_seconds": 60.0375778000016,
+      "capture_blocks": 1094,
+      "mic_closed": true,
+      "srt_cues": 3,
+      "gui_exit": 0,
+      "worker_exit": 0,
+      "errors": [],
+      "stall_after_seconds": 35,
+      "observation_seconds": 60
+    },
+    "stall-051": {
+      "version": "0.5.1",
+      "stop_reason": "microphone stopped delivering audio",
+      "capture_seconds": 45.04687209999247,
+      "capture_blocks": 1094,
+      "mic_closed": true,
+      "srt_cues": 4,
+      "gui_exit": 2,
+      "worker_exit": 0,
+      "errors": [
+        "No microphone audio blocks for 10 seconds. Check the input device and start the session again."
+      ],
+      "stall_after_seconds": 35,
+      "observation_seconds": 60
+    }
+  },
+  "v042_simulated_clock_input_stall": {
+    "reason": "observer stop after 25s without callbacks",
+    "errors": [],
+    "blocks": 4,
+    "elapsed_clock": 25.0
+  },
+  "real_local_translation_timeout": {
+    "test_request_timeout_seconds": 0.05,
+    "production_request_timeout_seconds": 60,
+    "first_error": "timed out",
+    "following_text": "接下来我们来看第二个例子。",
+    "model_loads": 2,
+    "previous_server_exited": true,
+    "worker_fatal": null
+  },
+  "release_capture_heartbeats": 21,
+  "release_natural_repetition_retries": 0,
+  "reported_symptom": "Teacher clarified that subtitles froze after about 20 minutes. No on-site logs were available in this investigation."
+}

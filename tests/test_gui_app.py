@@ -636,6 +636,38 @@ def test_normal_stop_keeps_controls_stopping_until_worker_really_exits(
     assert gui.can_change_microphone()
 
 
+def test_periodic_gui_failure_preserves_poll_timer(runtime, monkeypatch):
+    gui, root, _ = runtime
+    gui._preference_check_at = float("-inf")
+
+    def fail(*args):
+        raise RuntimeError("periodic refresh failed")
+
+    monkeypatch.setattr(type(gui.progress), "refresh", fail)
+    with pytest.raises(RuntimeError, match="periodic refresh"):
+        gui.poll()
+    assert root.after_calls == [(gui.ui_poll_ms, gui.poll)]
+
+
+def test_unavailable_diagnostic_watchdog_does_not_stop_poll_or_shutdown(runtime, monkeypatch):
+    from live_subtitles import fault_diagnostics
+    gui, root, controller = runtime
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("diagnostic thread unavailable")
+
+    monkeypatch.setattr(fault_diagnostics, "_sink", object())
+    monkeypatch.setattr(fault_diagnostics, "_watchdog_failed", False)
+    monkeypatch.setattr(fault_diagnostics.faulthandler, "dump_traceback_later", unavailable)
+    gui._preference_check_at = float("-inf")
+    gui.poll()
+    assert root.after_calls == [(gui.ui_poll_ms, gui.poll)] and not controller.stop_reasons
+    gui.close()
+    gui._preference_check_at = float("-inf")
+    gui._poll_close()
+    assert root.destroyed
+
+
 def test_poll_render_failure_preserves_one_timer_and_consumes_later_stop(
     runtime: tuple[app.GuiRuntime, FakeRoot, FakeController],
     monkeypatch: pytest.MonkeyPatch,

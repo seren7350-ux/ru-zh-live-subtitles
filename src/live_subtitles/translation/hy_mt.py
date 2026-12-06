@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from http.client import HTTPException
 import os
 import secrets
 import re
@@ -11,7 +12,38 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from ..diagnostic_logging import diagnostic_logger
 from .base import TranslationMetrics
+
+
+_REPEATED_UNIT = re.compile(r"(.{1,12}?)\1{5,}")
+_HAN_OR_PUNCTUATION = re.compile(r"[\u3400-\u9fff，。！？、；：…,.!?]")
+
+
+def _has_translation_loop(text: str, source: str) -> bool:
+    for match in _REPEATED_UNIT.finditer(text):
+        span = match.group()
+        if (len(span) >= 12 and (len(span) * 2 >= len(text) or len(span) >= 40)
+                and _HAN_OR_PUNCTUATION.search(match[1])
+                and not any(character.isdigit() for character in match[1])
+                and span not in source):
+            return True
+    return False
+
+
+def _completion(response) -> tuple[str, str]:
+    choices = response.get("choices") if isinstance(response, dict) else None
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError("Local translator returned no completion.")
+    choice = choices[0]
+    message = choice.get("message")
+    text = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise RuntimeError("Local translator returned an empty completion.")
+    reason = choice.get("finish_reason")
+    if reason not in ("stop", "length"):
+        raise RuntimeError("Local translator did not finish the completion.")
+    return text.strip(), reason
 
 
 class HyTranslator:
@@ -50,8 +82,18 @@ class HyTranslator:
         request = urllib.request.Request(self._url + path, data=body, headers={
             "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
         })
-        with self._http.open(request, timeout=timeout) as response:
-            return json.load(response)
+        try:
+            with self._http.open(request, timeout=timeout) as response:
+                return json.load(response)
+        except HTTPException as exc:
+            if payload is not None:
+                self.close()
+            raise ConnectionError("Incomplete HTTP response from the local translator.") from exc
+        except OSError:
+            # A timed-out request can leave an otherwise live server stuck on its only slot.
+            if payload is not None:
+                self.close()
+            raise
 
     def prepare(self):
         if self._child is not None and self._child.poll() is None:
@@ -65,6 +107,8 @@ class HyTranslator:
         self._child = subprocess.Popen([
             str(self.executable), "--model", str(self.model), "--host", "127.0.0.1", "--port", str(port),
             "--offline", "-ngl", "0", "--threads", str(self.threads), "--threads-batch", str(self.threads),
+            # Each cue has its own source. Retaining old KV states in host RAM grows with the lecture.
+            "--cache-ram", "0",
             "--parallel", "1", "--ctx-size", "2048", "--jinja", "--no-webui", "--api-key", self._key,
         ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -106,15 +150,20 @@ class HyTranslator:
         if terms:
             prefix += "参考下面的翻译：\n" + "\n".join(f"{k} 翻译成 {v}" for k,v in terms.items()) + "\n\n"
         prompt = prefix + "将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n" + source
-        result = self._request("/v1/chat/completions", {
+        payload = {
             "model": self.model.name, "messages": [{"role": "user", "content": prompt}],
             "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,
             "chat_template_kwargs": {"enable_thinking": False},
-        })
-        choice = result["choices"][0]
-        text = choice["message"]["content"].strip()
-        if not text or choice["finish_reason"] == "length":
-            raise RuntimeError("Local translation was empty or exceeded its output limit.")
+        }
+        text, reason = _completion(self._request("/v1/chat/completions", payload))
+        if _has_translation_loop(text, source):
+            diagnostic_logger().warning("Retrying repetitive translation; output_characters=%d", len(text))
+            retry = dict(payload, repeat_penalty=1.25, repeat_last_n=128)
+            text, reason = _completion(self._request("/v1/chat/completions", retry))
+            if _has_translation_loop(text, source):
+                raise RuntimeError("Local translator repeated the output after one retry.")
+        if reason == "length":
+            raise RuntimeError("Local translation exceeded its output limit.")
         self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
             time.perf_counter()-start, len(source), len(text), "cpu", self.dtype, 0, self.last_metrics is None)
         return text

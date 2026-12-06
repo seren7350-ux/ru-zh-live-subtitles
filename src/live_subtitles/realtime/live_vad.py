@@ -138,6 +138,7 @@ class LiveVadSession:
         self._timings = TimingAccumulator()
         self._queue_waits = TimingAccumulator()
         self._processed_blocks = 0
+        self._speech_blocks = 0
         self._sequence_gaps = 0
         self._ignored_short_segments = 0
         self._empty_transcripts = 0
@@ -218,6 +219,7 @@ class LiveVadSession:
                     elapsed = self._clock() - started
                     self._timings.add(elapsed)
                     self._processed_blocks += 1
+                    self._speech_blocks += int(probability >= self.threshold)
                     if self.show_probabilities and self.on_probability is not None:
                         self.on_probability(item.sequence, probability)
                     for segment in segmenter.process(
@@ -311,6 +313,9 @@ class LiveVadSession:
             else:
                 capture.start()
                 session_started = self._clock()
+                last_input_at = session_started
+                last_health_at = session_started
+                callbacks = capture.metrics.callbacks
                 if self.on_listening is not None:
                     self.on_listening()
                 while True:
@@ -320,8 +325,25 @@ class LiveVadSession:
                     if self._stop_event.is_set():
                         stop_reason = self._stop_reason
                         break
-                    if self.duration and self._clock() - session_started >= self.duration:
+                    now = self._clock()
+                    if self.duration and now - session_started >= self.duration:
                         break
+                    if capture.metrics.callbacks != callbacks:
+                        callbacks = capture.metrics.callbacks
+                        last_input_at = now
+                    elif now - last_input_at >= 10.0:
+                        # A quiet room still delivers a 512-frame callback every 32 ms.
+                        stop_reason = "microphone stopped delivering audio"
+                        errors.append("No microphone audio blocks for 10 seconds. "
+                                      "Check the input device and start the session again.")
+                        diagnostic_logger().error("%s callbacks=%d", errors[-1], callbacks)
+                        break
+                    if now - last_health_at >= 60.0:
+                        diagnostic_logger().info(
+                            "Capture heartbeat; callbacks=%d processed=%d speech_blocks=%d segments=%d",
+                            callbacks, self._processed_blocks, self._speech_blocks, self._detected_segments,
+                        )
+                        last_health_at = now
                     self._sleeper(0.02)
         except KeyboardInterrupt:
             stop_reason = "Ctrl+C"

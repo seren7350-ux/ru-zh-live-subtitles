@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .i18n import translate
 from .settings_panel import MicrophonePanelCallbacks, ModelPanelCallbacks, SettingsPanel
 from .workarea import window_placement
 from .commands import bind_start_stop
@@ -187,7 +188,7 @@ class OverlayRenderer:
                 text=chinese,
                 font=("Microsoft YaHei UI", state.chinese_font_size, "bold"),
             )
-        self.error_widget.config(text=state.latest_error or state.srt_error)
+        self.error_widget.config(text=translate(state.latest_error or state.srt_error, state.ui_language))
 
     def begin_drag(self, event: Any) -> None:
         self._drag_offset = (
@@ -341,7 +342,6 @@ class SubtitleOverlay:
             self.root.after_idle(self.windows.show_initial_borderless)
 
     def _show_more(self) -> None:
-        from .i18n import translate
         # Tk rebuilds/redraws the native Windows menu on entryconfigure, even
         # when the label is unchanged. Configure it once before posting;
         # the live render timer must never mutate a posted menu.
@@ -648,7 +648,6 @@ class SubtitleOverlay:
                 self.error.pack(fill="x", side="bottom", before=self.subtitle_view.container)
         elif self.error.winfo_manager():
             self.error.pack_forget()
-        from .i18n import translate
         tr = lambda text: translate(text, self.state.ui_language)
         pinned_color = "#343a46"
         self.control_bar.config(highlightbackground=pinned_color)

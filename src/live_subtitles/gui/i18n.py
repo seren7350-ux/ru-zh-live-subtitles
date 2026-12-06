@@ -23,6 +23,9 @@ MESSAGES = {
     "Automatically choose outline color": ("自动选择描边颜色", "Автоматический выбор цвета обводки"),
     "Default color": ("默认颜色", "Цвет по умолчанию"),
     "Microphone input": ("麦克风输入", "Микрофон"),
+    "No microphone audio blocks for 10 seconds. Check the input device and start the session again.": (
+        "已连续 10 秒没有收到麦克风数据。请检查输入设备，然后重新开始会话。",
+        "От микрофона 10 секунд не поступали данные. Проверьте устройство ввода и запустите сеанс снова."),
     "Refresh": ("刷新", "Обновить"),
     "Session": ("当前会话", "Сеанс"),
     "Ready": ("就绪", "Готово"),

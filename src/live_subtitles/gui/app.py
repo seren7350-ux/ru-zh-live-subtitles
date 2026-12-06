@@ -571,11 +571,11 @@ class GuiRuntime:
     def _poll_close(self) -> None:
         if self._destroyed:
             return
-        if self.clock() - self._preference_check_at >= 1.0:
-            self._preference_check_at = self.clock()
-            from ..fault_diagnostics import arm_gui_watchdog
-            arm_gui_watchdog()
         try:
+            if self.clock() - self._preference_check_at >= 1.0:
+                self._preference_check_at = self.clock()
+                from ..fault_diagnostics import arm_gui_watchdog
+                arm_gui_watchdog()
             try:
                 self._consume_events()
             except Exception as exc:
@@ -688,19 +688,19 @@ class GuiRuntime:
     def poll(self) -> None:
         if self.closing or self._destroyed:
             return
-        now = self.clock()
-        if now - self._preference_check_at >= 1.0:
-            self._preference_check_at = now
-            self.save_preferences()
-            from ..fault_diagnostics import arm_gui_watchdog
-            arm_gui_watchdog()
-            self.progress.refresh(self.state, now)
-        expected = self.ui_poll_ms / 1_000.0
-        self.controller.metrics.mainloop_delays.add(
-            max(0.0, now - self._last_heartbeat - expected)
-        )
-        self._last_heartbeat = now
         try:
+            now = self.clock()
+            if now - self._preference_check_at >= 1.0:
+                self._preference_check_at = now
+                self.save_preferences()
+                from ..fault_diagnostics import arm_gui_watchdog
+                arm_gui_watchdog()
+                self.progress.refresh(self.state, now)
+            expected = self.ui_poll_ms / 1_000.0
+            self.controller.metrics.mainloop_delays.add(
+                max(0.0, now - self._last_heartbeat - expected)
+            )
+            self._last_heartbeat = now
             if self.instance_lease is not None:
                 try:
                     if self.instance_lease.take_activation():

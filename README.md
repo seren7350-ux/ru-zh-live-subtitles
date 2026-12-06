@@ -2,7 +2,7 @@
 
 ## 中文
 
-0.5.0 在 Windows 10/11 x64 上离线识别俄语并显示中文。运行 `RuZhSubtitles-0.5.0-Windows-x64.exe`，然后从开始菜单打开 Russian–Chinese Live Subtitles。安装包内含全部模型和 CPU 运行库。已在配备 16 GiB 内存的 i7-13700H 上验证。设置、诊断日志和双语 SRT 与程序分开保存。
+0.5.1 在 Windows 10/11 x64 上离线识别俄语并显示中文。运行 `RuZhSubtitles-0.5.1-Windows-x64.exe`，然后从开始菜单打开 Russian–Chinese Live Subtitles。安装包内含全部模型和 CPU 运行库。已在配备 16 GiB 内存的 i7-13700H 上验证。设置、诊断日志和双语 SRT 与程序分开保存。
 
 ### 功能
 
@@ -21,7 +21,7 @@ F8 开始或停止会话，Ctrl+Q 退出。这些快捷键在应用窗口内生�
 
 ## Русский
 
-Установите `RuZhSubtitles-0.5.0-Windows-x64.exe` и откройте приложение из меню «Пуск». В установщик входят потоковая модель GigaAM-v4 RNNT FP32, переводчик Hy-MT3-1.8B Q8_0, Silero VAD и среда выполнения для процессора. Программа работает без сети. Русская речь распознаётся во время записи, перевод появляется после подтверждения фрагмента.
+Установите `RuZhSubtitles-0.5.1-Windows-x64.exe` и откройте приложение из меню «Пуск». В установщик входят потоковая модель GigaAM-v4 RNNT FP32, переводчик Hy-MT3-1.8B Q8_0, Silero VAD и среда выполнения для процессора. Программа работает без сети. Русская речь распознаётся во время записи, перевод появляется после подтверждения фрагмента.
 
 ### Возможности
 
@@ -50,6 +50,7 @@ F8 — начать или остановить сеанс; Ctrl+Q — выйт�
 源码入口为 `python -m live_subtitles`，Windows 项目目录也可运行 `start.cmd`。源码模式读取 `output/unified-assets`。安装程序和源码使用相同的资源布局。离线校验命令为 `ru-zh-subtitles.exe verify-install --audio sample.wav --report result.json`，输入格式为单声道 16 kHz PCM16。
 
 - [统一版本的构建与实测](docs/unified-release.md)
+- [0.4.2 课堂故障复现与 0.5.1 修复验证](docs/classroom-incident-051.md)
 - [第三方来源与许可](THIRD_PARTY_NOTICES.md)
 - [界面与设置](docs/application-settings.md)
 - [上一个版本的课堂实验](docs/classroom-core-upgrade.md)
