@@ -7,6 +7,12 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+LLAMA_BINARIES = {"llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll",
+                  "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE-LLVM-OpenMP"}
+
+
+def is_llama_runtime_file(name: str) -> bool:
+    return name in LLAMA_BINARIES or (name.startswith("ggml-cpu-") and name.endswith(".dll"))
 
 
 def digest(path):
@@ -43,19 +49,17 @@ def main():
         dest = args.target / key
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source, dest)
-    binaries = {"llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll",
-                "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE-LLVM-OpenMP"}
     with zipfile.ZipFile(args.llama_zip) as archive:
         present = set()
         for member in archive.infolist():
             name = Path(member.filename).name
-            if name in binaries or (name.startswith("ggml-cpu-") and name.endswith(".dll")):
+            if is_llama_runtime_file(name):
                 dest = args.target / "llama" / name
                 dest.parent.mkdir(exist_ok=True)
                 with archive.open(member) as source, dest.open("xb") as target:
                     shutil.copyfileobj(source, target)
                 present.add(name)
-        if not binaries <= present or "ggml-cpu-x64.dll" not in present:
+        if not LLAMA_BINARIES <= present or "ggml-cpu-x64.dll" not in present:
             raise ValueError("Incomplete llama.cpp CPU runtime.")
     entries = [dict(path=p.relative_to(args.target).as_posix(), bytes=p.stat().st_size, sha256=digest(p))
                for p in sorted(args.target.rglob("*")) if p.is_file()]

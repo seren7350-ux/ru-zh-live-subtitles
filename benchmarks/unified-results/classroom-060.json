@@ -279,7 +279,8 @@
       "paired": 1.747131399999489
     }
   },
-  "installed": {
+  "split_installer_results": "split-package-060.json",
+  "original_installer_validation": {
     "installer": "RuZhSubtitles-0.6.0-Windows-x64.exe",
     "bytes": 2394098473,
     "sha256": "b7291904f479d1aecfcc71940ee7eed3076483a671972b4a6838f1503aee5ead",
@@ -466,11 +467,5 @@
       "matching": 867,
       "identical": true
     }
-  },
-  "interrupted_run": {
-    "exit_report_present": false,
-    "russian": 204,
-    "bilingual": 204,
-    "matching_archives": true
   }
 }

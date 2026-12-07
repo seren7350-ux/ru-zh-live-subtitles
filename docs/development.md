@@ -4,7 +4,7 @@
 
 ```powershell
 python -m pip install -e ".[dev,packaging]"
-python -m ruff check src tests
+python -m ruff check src tests packaging/build_offline.py packaging/stage_assets.py
 python -m mypy
 python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=76
 ```
@@ -33,4 +33,28 @@ python benchmarks/check_classroom_release.py "$run/soak" "$run/audit.json"
 
 ## 本地离线包
 
-按统一模型对应的固定资产清单准备 `output/unified-assets`。用 `python -m PyInstaller --distpath <dist> --workpath <build> packaging/offline.spec` 冻结运行时。向 ISCC 传入 `/DRuntimeDir=<dist>/ru-zh-subtitles`、`/DAssetsDir=<assets>`、`/O<本地输出目录>` 及 `packaging/offline.iss`。独立目录验收可用安装参数 `/VERYSILENT /VALIDATION=1 /NOICONS /NORESTART /DIR=<目录>`。在安装后的程序上运行 `verify-install --audio <PCM16 WAV> --report <新 JSON>`，逐条比较俄文、中文和音频时间戳。[模型与资产来源](unified-release.md) · [打包工程](../packaging/offline.iss)
+使用锁定模型准备 `output/unified-assets`。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。每次选择新的输出目录。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
+
+```powershell
+python -m PyInstaller --distpath dist/current --workpath build/current packaging/offline.spec
+python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/unified-assets --iscc $iscc --output output/unified-release-060/split
+```
+
+| 交付物 | 文件归属 |
+| --- | --- |
+| 版本化 Setup | 应用 EXE、PyInstaller 生成的 base_library.zip、术语表、资产清单、特征参数、流式配置、应用文档及所移植源码的许可 |
+| python-cpu | 固定 Python、Tcl/Tk、音频和 ONNX 等第三方原生运行库及对应许可 |
+| gigaam-v4-fp32 | 俄语识别 ONNX 权重、分词器及上游许可 |
+| hy-mt3-q8_0 | 中文翻译 GGUF 权重及上游许可 |
+| silero-vad | 语音活动检测权重及上游许可 |
+| llama-cpu | llama.cpp CPU 服务、CPU 指令集 DLL 及对应许可 |
+
+普通更新复用上一版构建索引。打包器比较每个组件的相对路径和全部文件的 SHA-256，一致时只生成新版 Setup。某个依赖有变化时重新运行完整构建，按内容命名的 ZIP 可用于识别需要分发的组件。各 ZIP 包的成员顺序、时间戳和权限元数据固定。应用自有的新文件默认进入 Setup。
+
+```powershell
+python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/unified-assets --iscc $iscc --reuse-index output/unified-release-060/split/dependencies.json --output output/app-update
+```
+
+用户首次安装只需 EXE 和五个 ZIP。在原目录升级只需 EXE，安装器直接对已装文件计算 SHA-256，兼容此前使用相同依赖的单文件安装版。若本机组件不匹配，Setup 列出缺失或损坏的压缩包，并在写入应用之前校验所需 ZIP 的完整哈希。安装目录以外的个人设置、日志和字幕独立保存。
+
+独立目录验收使用 `/VERYSILENT /SUPPRESSMSGBOXES /VALIDATION=1 /NOICONS /NORESTART /DIR=<目录>`。在安装后的程序上运行 `verify-install --audio <PCM16 WAV> --report <新 JSON>` 可核对字幕和时间戳。[模型与资产来源](unified-release.md) · [分包构建](../packaging/build_offline.py) · [安装程序](../packaging/offline.iss)
