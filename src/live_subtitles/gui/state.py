@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
+from .reading import ReadingQueue
+
 
 DEFAULT_HISTORY_LINES = 20
 DEFAULT_DISPLAY_LINES = 1
@@ -100,6 +102,7 @@ class SubtitleViewState:
         self._last_source = 0
         self._source = ""
         self.preview = ""
+        self.reading = ReadingQueue()
 
     @property
     def background_opacity(self) -> float:
@@ -131,7 +134,7 @@ class SubtitleViewState:
 
     @property
     def visible_entries(self) -> tuple[SubtitleEntry, ...]:
-        return tuple(self._entries)[-self.display_lines :]
+        return (self.reading.current,) if self.reading.current else ()
 
     @property
     def russian_line(self) -> str:
@@ -139,7 +142,8 @@ class SubtitleViewState:
 
     @property
     def visible_ids(self) -> tuple[int, int]:
-        return (self._last_source + int(bool(self.preview)), self._last_translation)
+        shown = self.reading.current
+        return (self._last_source + int(bool(self.preview)), shown.index if shown else 0)
 
     def confirm_source(self, index: int, text: str) -> bool:
         if index <= self._last_source:
@@ -159,6 +163,7 @@ class SubtitleViewState:
         self.srt_error = ""
         self._entries.clear()
         self._last_translation = self._last_source = 0
+        self.reading = ReadingQueue()
         self.preview = self._source = ""
 
     def add_subtitle(self, entry: SubtitleEntry) -> bool:
@@ -168,6 +173,7 @@ class SubtitleViewState:
         if entry.index > self._last_source:
             self.confirm_source(entry.index, entry.russian_text)
         self._entries.append(entry)
+        self.reading.pending.append(entry)
         self.latest_error = ""
         return True
 
@@ -182,6 +188,7 @@ class SubtitleViewState:
 
     def clear(self) -> None:
         self._entries.clear()
+        self.reading = ReadingQueue()
         self._source = self.preview = ""
         self.latest_error = ""
 

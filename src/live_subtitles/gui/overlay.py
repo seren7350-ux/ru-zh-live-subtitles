@@ -158,9 +158,8 @@ class OverlayRenderer:
         self._drag_offset = (0, 0)
 
     def render(self, state: SubtitleViewState) -> None:
-        entries = state.entries[-1:]
         russian = single_line_text(state.russian_line)
-        chinese = single_line_text(entries[0].chinese_text) if entries else ""
+        chinese = single_line_text(state.reading.current.chinese_text) if state.reading.current else ""
         status_prefix = state.status.split("...", 1)[0]
         self.status_widget.config(
             text="Listening" if state.status.startswith("Listening...") else state.status,

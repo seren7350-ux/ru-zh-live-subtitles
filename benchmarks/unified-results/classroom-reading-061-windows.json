@@ -1,0 +1,18 @@
+{
+  "rendered": 1101,
+  "archived_both": 1101,
+  "waiting_after_paint_peak": 5,
+  "width_range": [
+    1788,
+    1788
+  ],
+  "font_size": 34,
+  "wide_cues": 224,
+  "delay_p95": 5.786,
+  "clock": "virtual 50 ms; native Windows paints",
+  "wall_pair": {
+    "original_gap": 0.782,
+    "paint_interval": 4.786,
+    "second_archived_during_first": true
+  }
+}

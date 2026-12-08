@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
+from .reading import CATCHUP_RATE, reading_seconds, reading_units
 
 
 def single_line_text(text: str) -> str:
@@ -82,6 +83,7 @@ class SingleLineSubtitleView:
         self._destroyed = False
         self._timer: str | None = None
         self._started_at = [0.0, 0.0]
+        self._chinese_hold = 1.5
         self.canvas.bind("<Configure>", self._on_configure)
         self.canvas.bind("<Destroy>", self._on_destroy)
         if self._layer is not None:
@@ -163,6 +165,9 @@ class SingleLineSubtitleView:
         if signature == self._signature:
             return False
         self._signature = signature
+        if texts[1] != self._texts[1]:
+            # Leave time to read the tail even when the next cue is already waiting.
+            self._chinese_hold = reading_seconds(reading_units(texts[1]), CATCHUP_RATE)
         for index, (old, new) in enumerate(zip(self._texts, texts)):
             grows = index == 0 and old and new.startswith(old + " ")
             if cue_ids[index] != self._cue_ids[index] or (old != new and not grows):
@@ -290,18 +295,26 @@ class SingleLineSubtitleView:
             return
         now = self._clock()
         offsets = []
+        animate = False
         for line in self._lines:
             offset = 0.0
             if line.overflow:
                 elapsed = max(0.0, now - self._started_at[self._items.index(line.item)])
                 travel = line.overflow / self.SPEED
-                phase = elapsed % (travel + self.PAUSE * 2)
-                offset = min(line.overflow, max(0.0, phase - self.PAUSE) * self.SPEED)
+                pause = self.PAUSE
+                if line.item == self._items[1]:
+                    pause = min(pause, self._chinese_hold / 4)
+                    travel = min(travel, self._chinese_hold - pause - 0.45)
+                    phase = elapsed
+                else:
+                    phase = elapsed % (travel + pause * 2)
+                offset = min(line.overflow, max(0.0, phase - pause) * line.overflow / travel)
+                animate |= line.item != self._items[1] or phase < pause + travel
                 self.canvas.coords(line.item, line.origin_x - offset, line.origin_y)
                 for item, dx, dy in self._outline_groups.get(line.item, ()):
                     self.canvas.coords(item, line.origin_x - offset + dx, line.origin_y + dy)
             offsets.append(offset)
         if self._layer is not None:
             self._layer.move_offsets(offsets)
-        if any(line.overflow for line in self._lines):
+        if animate:
             self._timer = self.canvas.after(self.FRAME_MS, self._tick)

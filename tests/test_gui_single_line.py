@@ -127,6 +127,18 @@ def test_russian_preview_does_not_rewind_scrolling_translation(view):
     assert view.canvas.coords(view._items[1])[0] > before
 
 
+def test_chinese_overflow_reaches_final_glyph_before_replacement_and_stays_there(view):
+    from live_subtitles.gui.reading import CATCHUP_RATE, reading_seconds, reading_units
+    text = "教室中的数学课" * 14
+    render(view, ru="", zh=text)
+    line, = view._lines
+    assert line.overflow > 0
+    view._test_now[0] = reading_seconds(reading_units(text), CATCHUP_RATE) - .4
+    view.canvas.tick()
+    assert view.canvas.coords(line.item)[0] == pytest.approx(line.origin_x - line.overflow)
+    assert not view.canvas.timers
+
+
 def test_exact_fit_is_static_but_one_pixel_overflow_moves_after_pause(view):
     display = view
     render(display, ru='Я' * 20, zh='')

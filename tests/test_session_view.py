@@ -28,4 +28,5 @@ def test_fatal_tail_caption_is_saved_once_without_erasing_failure():
                                    closing=True, fatal_message="worker died") is expected
         assert state.status == "Fatal error"
         assert state.latest_error == "worker died"
+    state.reading.advance(1)
     assert state.visible_entries[0].chinese_text == "你好"

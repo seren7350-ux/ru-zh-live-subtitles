@@ -460,6 +460,7 @@ def test_renderer_updates_bilingual_text_without_window_manager_calls() -> None:
     )
     state = SubtitleViewState(show_russian=True)
     state.add_subtitle(SubtitleEntry(1, "Привет", "你好", 0.0, 0.1, 0.2))
+    state.reading.advance(0)
     renderer.render(state)
     assert widgets[1].options["text"] == "Привет"
     assert widgets[2].options["text"] == "你好"
@@ -479,12 +480,13 @@ def test_show_russian_false_hides_only_russian_text() -> None:
     )
     state = SubtitleViewState(show_russian=False)
     state.add_subtitle(SubtitleEntry(1, "Привет", "你好", 0.0, 0.1, 0.2))
+    state.reading.advance(0)
     renderer.render(state)
     assert widgets[1].options["text"] == ""
     assert widgets[2].options["text"] == "你好"
 
 
-def test_renderer_displays_only_latest_caption_and_normalizes_line_breaks() -> None:
+def test_renderer_displays_scheduled_caption_and_normalizes_line_breaks() -> None:
     root = FakeRoot()
     widgets = [FakeWidget() for _ in range(4)]
     renderer = OverlayRenderer(
@@ -494,8 +496,12 @@ def test_renderer_displays_only_latest_caption_and_normalizes_line_breaks() -> N
     state = SubtitleViewState(history_lines=5)
     state.add_subtitle(SubtitleEntry(1, "Previous Russian", "上一条中文", 0.0, 0.1, 0.2))
     state.add_subtitle(SubtitleEntry(2, "Русский\r\nтекст", "中文\n字幕", 0.0, 0.1, 0.2))
+    state.reading.advance(0)
     renderer.render(state)
     assert widgets[1].options["text"] == "Русский текст"
+    assert widgets[2].options["text"] == "上一条中文"
+    state.reading.advance(2)
+    renderer.render(state)
     assert widgets[2].options["text"] == "中文 字幕"
 
 
@@ -508,6 +514,7 @@ def test_new_caption_keeps_srt_warning_visible() -> None:
     state = SubtitleViewState()
     state.srt_error = "Unable to save subtitles."
     state.add_subtitle(SubtitleEntry(1, "Привет", "你好", 0.0, 0.1, 0.2))
+    state.reading.advance(0)
     renderer.render(state)
     assert widgets[3].options["text"] == state.srt_error
     state.latest_error = "Fatal engine error."

@@ -34,12 +34,14 @@ def test_state_defaults_and_status_flags() -> None:
     assert state.listening and not state.preparing
 
 
-def test_history_is_bounded_and_only_latest_subtitle_is_visible() -> None:
+def test_history_is_bounded_but_waiting_cues_survive_history_eviction() -> None:
     state = SubtitleViewState(history_lines=3)
     for index in range(1, 6):
         assert state.add_subtitle(entry(index))
     assert [item.index for item in state.entries] == [3, 4, 5]
-    assert [item.index for item in state.visible_entries] == [5]
+    for index in range(1, 6):
+        state.reading.advance(index * 3.0)
+        assert [item.index for item in state.visible_entries] == [index]
 
 
 def test_duplicate_index_is_ignored() -> None:

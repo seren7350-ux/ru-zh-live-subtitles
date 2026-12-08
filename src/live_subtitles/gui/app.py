@@ -645,19 +645,15 @@ class GuiRuntime:
         elif subtitle_added and isinstance(event, SubtitleEvent):
             if self.archive is not None:
                 self.archive.save(event.index, event.start_seconds, event.end_seconds, event.russian_text, event.chinese_text)
-            self.controller.metrics.displayed_subtitles += 1
         return subtitle_added
 
     def _consume_events(self, *, limit: int = 128) -> None:
-        rendered_subtitle_events: list[SubtitleEvent] = []
         for event in self.controller.events.drain(limit=limit):
-            if self._consume_event(event) and isinstance(event, SubtitleEvent):
-                rendered_subtitle_events.append(event)
+            self._consume_event(event)
         poll_process = getattr(self.controller, "poll_process", None)
         if callable(poll_process):
             for event in poll_process():
-                if self._consume_event(event) and isinstance(event, SubtitleEvent):
-                    rendered_subtitle_events.append(event)
+                self._consume_event(event)
         fatal_message = self.controller.events.fatal_message
         if not callable(poll_process) and fatal_message and not self._queue_fatal_seen:
             self._logger.error("GUI event transport failure; error=%s", fatal_message)
@@ -672,11 +668,14 @@ class GuiRuntime:
             self.state.latest_error = self._fatal_message
         elif self.state.stopping and not self.controller.running:
             self.state.set_status("Stopped")
+        shown = self.state.reading.advance(self.clock())
         self.overlay.set_running(self.controller.running, closing=self.closing)
-        rendered_at = self.clock()
-        for event in rendered_subtitle_events:
+        if shown is not None:
+            rendered_at = self.clock()
+            self.state.reading.started = rendered_at
+            self.controller.metrics.displayed_subtitles += 1
             self.controller.metrics.render_latencies.add(
-                max(0.0, rendered_at - event.created_at)
+                max(0.0, rendered_at - shown.received_at)
             )
 
     def poll(self) -> None:

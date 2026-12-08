@@ -519,6 +519,49 @@ def test_event_consumption_updates_subtitle_and_render_latency(runtime: tuple[ap
     assert controller.metrics.snapshot().average_render_latency_seconds == 0.5
 
 
+def test_burst_archives_immediately_and_drains_after_stop_without_delaying_russian(runtime):
+    gui, _, controller = runtime
+    now = [0.0]
+    gui.clock = lambda: now[0]
+    gui.start()
+    for i, zh in enumerate(("这是一句需要读完的较长译文。", "好。", "结束。"), 1):
+        controller.events.put(SubtitleEvent(i, f"RU {i}", zh, 1.0, None, None, 0.0, i, i + 1))
+    gui.poll()
+    assert gui.state.russian_line == "RU 3"
+    assert gui.state.visible_ids == (3, 1)
+    assert "结束。" in Path(gui.state.srt_path).read_text("utf8")
+    assert controller.metrics.displayed_subtitles == 1
+    controller.running = False
+    now[0] = 10
+    gui.poll()
+    assert gui.state.visible_ids == (3, 2)
+    gui.poll()
+    assert gui.state.visible_ids == (3, 2)
+    now[0] += 1.49
+    gui.poll()
+    assert gui.state.visible_ids == (3, 2)
+    now[0] += .02
+    gui.poll()
+    assert gui.state.visible_ids == (3, 3)
+    assert controller.metrics.displayed_subtitles == 3
+    now[0] += 5
+    gui.poll()
+    assert gui.state.visible_ids == (3, 0)
+
+
+def test_clear_discards_only_pending_display_and_does_not_replay_old_text(runtime):
+    gui, _, controller = runtime
+    gui.start()
+    for i in (1, 2):
+        controller.events.put(timed_subtitle(i, i, i+1))
+    gui.poll()
+    gui.clear()
+    gui.clock = lambda: 20_000.0
+    gui.poll()
+    assert not gui.state.visible_entries and not gui.state.reading.pending
+    assert len(Path(gui.state.srt_path).read_text("utf8").strip().split("\n\n")) == 2
+
+
 def test_segment_error_keeps_previous_subtitle(runtime: tuple[app.GuiRuntime, FakeRoot, FakeController]) -> None:
     gui, _root, controller = runtime
     controller.events.put(SubtitleEvent(1, "Привет", "你好", 1.0, 0.2, 0.4, 1.0))

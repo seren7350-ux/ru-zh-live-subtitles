@@ -157,7 +157,9 @@ def main():
                 "user": gui(-1, 1),
                 "handles": handles.value,
             })
-            if controller.last_exitcode is not None or elapsed > args.seconds + 240:
+            # The worker can finish while archived translations are still waiting to be shown.
+            drained = controller.last_exitcode is not None and not runtime.state.reading.pending
+            if drained or elapsed > args.seconds + 240:
                 runtime.close()
             else:
                 runtime.root.after(5000, observe)

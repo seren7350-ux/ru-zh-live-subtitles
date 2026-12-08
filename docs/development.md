@@ -1,4 +1,4 @@
-# 0.6.0 开发与验证
+# 0.6.1 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -31,13 +31,22 @@ python benchmarks/check_classroom_release.py "$run/soak" "$run/audit.json"
 
 同一回放器支持两种可复现故障。分别使用新的输出目录和用户日志目录，运行 `--seconds 55 --stall-after 25` 或 `--seconds 64 --kill-after 1`。前者在保留设备句柄时停止回调，后者关闭本次模型实例的翻译子进程。单元测试还覆盖译文排队、持久化失败、管道半帧和字幕重复生成。
 
+## 字幕阅读回放
+
+在 Windows 上，将 `$ClassZip` 指向含原始 worker 日志、俄文和双语 SRT、preferences.json 的课堂导出。第一条命令按翻译完成时刻重放所有策略。第二条命令以相同时间序列驱动原生 Tk/GDI 窗口并回读两份归档，再按原速播放一对连续字幕。`$PrivateOut` 必须是新的本地目录，其中包含课堂内容。[测量口径和结果](classroom-reading-061.md)
+
+```powershell
+python benchmarks/replay_reading.py $ClassZip
+python benchmarks/replay_reading_windows.py $ClassZip $PrivateOut
+```
+
 ## 本地离线包
 
 使用锁定模型准备 `output/unified-assets`。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。每次选择新的输出目录。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
 
 ```powershell
 python -m PyInstaller --distpath dist/current --workpath build/current packaging/offline.spec
-python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/unified-assets --iscc $iscc --output output/unified-release-060/split
+python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/unified-assets --iscc $iscc --output output/full-package
 ```
 
 | 交付物 | 文件归属 |

@@ -1,4 +1,4 @@
-# 0.6.0 运行架构
+# 0.6.1 运行架构
 
 Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
 
@@ -10,7 +10,8 @@ Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时
 | 检测和识别 | 同一工作线程计算 Silero 概率并推进 RNNT。达到 10,240 个样本时提交一次增量解码。可读文本来自解码器发布的完整词 | [native_segments.py](../src/live_subtitles/realtime/native_segments.py) |
 | 显示俄文 | 连续预览只替换俄文行。遇到句末标点时，完整显示刚结束的句子，直到下一句出现。停顿、时长上限或正常停止确认整段原文 | [断句实现](../src/live_subtitles/vendor/whisperlivekit_sentences.py) |
 | 确认原文 | 同一录音段的序号和样本起止位置贯穿管线。工作进程先发送确认事件，再把文本交给翻译。GUI 收到后即将原文写入单独的俄文 SRT | [segment_processor.py](../src/live_subtitles/realtime/segment_processor.py) · [字幕归档](../src/live_subtitles/subtitles.py) |
-| 翻译和保存 | 一个翻译线程按序处理仍在队列里的文本。成功后显示中文并追加双语 SRT。迟到的中文保留其对应俄文和时间戳，屏幕上的俄文可以已经进入下一句 | [翻译器](../src/live_subtitles/translation/hy_mt.py) · [界面状态](../src/live_subtitles/gui/state.py) |
+| 翻译和保存 | 一个翻译线程按序处理仍在队列里的文本。Tk 收到译文即按音频时间追加双语 SRT，并把它排入中文显示队列。屏幕上的俄文可以已经进入下一句 | [翻译器](../src/live_subtitles/translation/hy_mt.py) · [事件消费](../src/live_subtitles/gui/app.py) |
+| 中文上屏 | 每次界面轮询最多显示一条已完成译文。用单调时钟从绘制完成开始计时，结合当前句长度和最早等待译文的年龄决定切换时间。超宽中文在一次滚动内露出句尾 | [阅读队列](../src/live_subtitles/gui/reading.py) · [单行绘制](../src/live_subtitles/gui/single_line.py) |
 
 预览、确认、翻译完成都是不可变事件。只有后两者带稳定的段序号。每种 SRT 单独维护已保存的最大序号，并使用连续的本文件条号。清空屏幕保留文件和去重位置。每次开始创建一对同名文件，俄文文件位于双语文件旁的 `russian/` 子目录。任一文件写入失败，另一份继续工作，并在界面显示错误。[事件协议](../src/live_subtitles/gui/events.py) · [状态转换](../src/live_subtitles/gui/session_view.py)
 
@@ -26,4 +27,4 @@ Silero 的启停迟滞和尾部刷新沿用 Whisper-Streaming 的 VADIterator。
 
 连续 10 秒没有采集回调会结束本次监听。持续收到静音块属于正常采集。翻译 HTTP 超时或响应截断时释放子进程，下一段重新启动服务。字符或短片段异常循环时至多重试一次。原文已先独立发送。GUI 的退出有分阶段超时，保留异常退出码、诊断栈和最近一次会话统计。[采集生命周期](../src/live_subtitles/realtime/live_vad.py) · [退出状态](../src/live_subtitles/gui/shutdown.py)
 
-正式 GUI 在每段完成后释放结果对象。进程退出摘要只传计数、时延和模型加载指标。GUI 保留有限条显示历史，两行跑马灯各自维护起始时刻。课堂全文由 SRT 持有。模型推理、窗口绘制或操作系统仍可能占用缓存，长期行为用真实回放的进程内存、句柄、音频缺口和显示时延共同核对。[验收方法](development.md)
+进程退出摘要只传计数、时延和模型加载指标。GUI 的近期历史有长度上限，尚未显示的译文按序单独保留，显示后从等待队列移除。两种语言独立计时。停止监听后窗口继续排空显示队列；主动清屏、新开会话或关闭窗口会结束此前的显示，已经归档的字幕仍可读取。若译文长期以高于可读速度的速率到达，等待时间和队列长度会增长。诊断中的 displayed_subtitles 和 render_latencies 在实际提交绘制后计入。[验收方法](development.md) · [阅读时间评测](classroom-reading-061.md)

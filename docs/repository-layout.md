@@ -11,4 +11,4 @@
 | `packaging/` | 锁定资产的准备工具、PyInstaller 规格和 Inno Setup 工程 |
 | `docs/` | 现行说明、上游研究和历史实验索引 |
 
-本地 `output/unified-assets/` 保存离线权重与推理运行库。`output/unified-release-060/` 下的 `split/` 保存当前 Setup、五个依赖 ZIP 和构建索引。`output/validation-060/` 保存验证日志。源码推送排除上述目录及 `.codex-tmp/`。本地安装和个人字幕目录独立于源码树。[现行架构](architecture.md)
+本地 `output/unified-assets/` 保存离线权重与推理运行库。`output/unified-release-061/split/` 保存 0.6.1 Setup、五个依赖 ZIP 和构建索引，安装和测试日志在 `output/validation-061/`。上一版分包基线和验证记录分别保存在 `output/unified-release-060/` 和 `output/validation-060/`。源码推送排除上述目录及 `.codex-tmp/`。本地安装和个人字幕目录独立于源码树。[现行架构](architecture.md)

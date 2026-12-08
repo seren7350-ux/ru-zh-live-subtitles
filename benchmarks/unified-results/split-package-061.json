@@ -1,0 +1,29 @@
+{
+  "version": "0.6.1",
+  "platform": "Windows x64",
+  "setup": {
+    "name": "RuZhSubtitles-0.6.1-Setup-x64.exe",
+    "bytes": 9195128,
+    "sha256": "7974a6c943a63dd07be96b64011c931908aa5b46abcd84d936f87faf5fea1619",
+    "authenticode_signed": false
+  },
+  "dependencies_identical_to": "split-package-060.json",
+  "dependency_zip_bytes": 2460799245,
+  "clean_install": {
+    "exit_code": 0,
+    "installed_archives": 5,
+    "verified_files": 1126,
+    "offline_asset_probe_ready": true,
+    "gui_demo_exit_code": 0,
+    "demo_bilingual_cues": 4,
+    "demo_russian_cues": 4
+  },
+  "upgrade_from_060": {
+    "exit_code": 0,
+    "zip_files_beside_setup": 0,
+    "reused_components": 5,
+    "dependency_files_with_original_mtime": 1111,
+    "verified_files": 1126,
+    "offline_asset_probe_ready": true
+  }
+}
