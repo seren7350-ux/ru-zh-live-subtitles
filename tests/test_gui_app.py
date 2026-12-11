@@ -98,7 +98,7 @@ class FakeController:
     def close(self) -> None:
         self.stop_reasons.append("window closed")
 
-    def set_device_index(self, device_index: int | None) -> bool:
+    def set_device_index(self, device_index: int | None, selected_device: AudioDevice | None = None) -> bool:
         if self.running:
             return False
         self.device_indexes.append(device_index)
@@ -240,13 +240,7 @@ def test_live_runtime_uses_cli_selection_for_first_start(
     monkeypatch.setattr(app, "SubtitleOverlay", FakeOverlay)
     root = FakeRoot()
     controller = FakeController()
-    resolved: list[int | None] = []
-
-    def resolve(index: int | None) -> AudioDevice:
-        resolved.append(index)
-        return AudioDevice(6, "Input", 1, 48_000.0, True)
-
-    selector = MicrophoneSelectorModel(6, resolve_device=resolve)
+    selector = MicrophoneSelectorModel(6, enumerate_devices=lambda: [AudioDevice(6, "Input", 1, 48_000.0, True)])
     gui = app.GuiRuntime(
         root,
         SubtitleViewState(),
@@ -255,7 +249,6 @@ def test_live_runtime_uses_cli_selection_for_first_start(
         microphone_selector=selector,
     )
     gui.start()
-    assert resolved == [6]
     assert controller.device_indexes == [6]
     assert controller.started == 1
 
@@ -418,7 +411,7 @@ def test_invalid_microphone_blocks_start_before_preparing_or_process_creation(
     root = FakeRoot()
     controller = FakeController()
 
-    def reject(_index: int | None) -> AudioDevice:
+    def reject() -> list[AudioDevice]:
         raise AudioDeviceError("Input device 99 is unavailable.")
 
     gui = app.GuiRuntime(
@@ -426,7 +419,7 @@ def test_invalid_microphone_blocks_start_before_preparing_or_process_creation(
         SubtitleViewState(),
         controller,
         ui_poll_ms=50,
-        microphone_selector=MicrophoneSelectorModel(99, resolve_device=reject),
+        microphone_selector=MicrophoneSelectorModel(99, enumerate_devices=reject),
     )
     gui.start()
     assert controller.started == 0
@@ -810,10 +803,10 @@ def test_retry_preflight_error_is_not_overwritten_by_previous_fatal(
     gui, _root, _controller = runtime
     gui._consume_event(FatalErrorEvent("old engine failure", 1.0))
 
-    def unavailable(_index: int | None) -> AudioDevice:
+    def unavailable() -> list[AudioDevice]:
         raise AudioDeviceError("device disconnected")
 
-    gui.microphone_selector = MicrophoneSelectorModel(99, resolve_device=unavailable)
+    gui.microphone_selector = MicrophoneSelectorModel(99, enumerate_devices=unavailable)
     gui.start()
     gui.poll()
     assert gui.state.status == "Ready"

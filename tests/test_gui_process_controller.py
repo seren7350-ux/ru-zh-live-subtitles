@@ -5,13 +5,16 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from live_subtitles.diagnostic_logging import diagnostic_logger
+from live_subtitles.audio.recording import AudioDevice, AudioDeviceError
+from live_subtitles.gui import process_controller
 from live_subtitles.gui.events import FatalErrorEvent, ListeningEvent, SegmentErrorEvent, StoppedEvent, SubtitleEvent
 from live_subtitles.gui.process_controller import (
     LiveProcessOverlayController,
@@ -282,6 +285,23 @@ def test_set_device_index_replaces_only_device_field_while_stopped() -> None:
     assert updated.pop("device_index") == 9
     assert original.pop("device_index") == 1
     assert updated == original
+
+
+def test_worker_resolves_gui_selection_in_its_own_inventory(monkeypatch) -> None:
+    selected = AudioDevice(1, "HyperX", 1, 48_000.0, True, host_api="MME")
+    current = replace(selected, name="Realtek")
+    monkeypatch.setattr(process_controller, "select_input_device", lambda index: current)
+    controller = LiveProcessOverlayController(config(), context=FakeContext())
+    assert controller.set_device_index(1, selected)
+    with pytest.raises(AudioDeviceError, match="no longer available"):
+        process_controller._build_session(controller.config, Mock(), Mock(), Mock())
+    current = selected
+    session = Mock()
+    monkeypatch.setattr(process_controller, "UnifiedPipeline", Mock(return_value=SimpleNamespace(directory=Path("."))))
+    monkeypatch.setattr(process_controller, "SileroOnnxVad", Mock())
+    monkeypatch.setattr(process_controller, "LiveTerminalSession", session)
+    process_controller._build_session(controller.config, Mock(), Mock(), Mock())
+    assert session.call_args.kwargs["device_index"] == 1
 
 
 def test_restart_passes_latest_device_index_to_new_child_process() -> None:

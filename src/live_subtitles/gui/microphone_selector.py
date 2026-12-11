@@ -8,8 +8,8 @@ from typing import Callable
 from ..audio.recording import (
     AudioDevice,
     AudioDeviceError,
-    list_input_devices,
-    select_input_device,
+    refresh_idle_input_devices,
+    resolve_input_device,
 )
 from .controller import sanitize_message
 
@@ -40,9 +40,10 @@ def format_device_label(device: AudioDevice) -> str:
     channels = "channel" if device.max_input_channels == 1 else "channels"
     rate = round(device.default_sample_rate)
     default = " [default]" if device.is_default else ""
+    host = f", {device.host_api}" if device.host_api else ""
     return (
         f"{device.index} — {device.name} "
-        f"({device.max_input_channels} {channels}, {rate} Hz){default}"
+        f"({device.max_input_channels} {channels}, {rate} Hz{host}){default}"
     )
 
 
@@ -53,12 +54,12 @@ class MicrophoneSelectorModel:
         self,
         selected_index: int | None = None,
         *,
-        enumerate_devices: Callable[[], list[AudioDevice]] = list_input_devices,
-        resolve_device: Callable[[int | None], AudioDevice] = select_input_device,
+        enumerate_devices: Callable[[], list[AudioDevice]] = refresh_idle_input_devices,
     ) -> None:
         self.selected_index = selected_index
         self._enumerate_devices = enumerate_devices
-        self._resolve_device = resolve_device
+        self._selected_device: AudioDevice | None = None
+        self._unique_name = False
         self._devices: tuple[AudioDevice, ...] = ()
         self._query_error: str | None = None
         self._query_error_type: str | None = None
@@ -69,23 +70,30 @@ class MicrophoneSelectorModel:
         return self._has_refreshed
 
     def preference_name(self) -> str:
-        return next((d.name for d in self._devices if d.index == self.selected_index), "")
+        return self._selected_device.name if self._selected_device else ""
 
     def restore_name(self, name: str) -> bool:
         """Never reuse a stale numeric index or guess between duplicate names."""
         self.refresh()
         matches = [d for d in self._devices if d.name == name]
-        self.selected_index = matches[0].index if len(matches) == 1 else None
+        self.select(matches[0].index if len(matches) == 1 else None)
         return len(matches) == 1
 
     def select(self, device_index: int | None) -> MicrophoneSelectorSnapshot:
         """Select by index only; callers decide when mutation is permitted."""
 
         self.selected_index = device_index
+        self._remember(next((d for d in self._devices if d.index == device_index), None))
         return self.snapshot()
 
+    def _remember(self, device: AudioDevice | None) -> None:
+        self._selected_device = device
+        if device is not None:
+            self.selected_index = device.index
+            self._unique_name = sum(device.same_endpoint_name(d) for d in self._devices) == 1
+
     def refresh(self) -> MicrophoneSelectorSnapshot:
-        """Enumerate once on demand while preserving a selection by index."""
+        """Re-enumerate and follow an explicit microphone across index changes."""
 
         self._has_refreshed = True
         try:
@@ -96,12 +104,23 @@ class MicrophoneSelectorModel:
         else:
             self._query_error = None
             self._query_error_type = None
+            if self._selected_device is None:
+                self._remember(next((d for d in self._devices if d.index == self.selected_index), None))
+            else:
+                matches = [d for d in self._devices if self._selected_device.same_endpoint_name(d)]
+                found = (matches[0] if self._unique_name and len(matches) == 1 else
+                         next((d for d in matches if d.index == self.selected_index), None))
+                if found is not None:
+                    self._remember(found)
         return self.snapshot()
 
     def validate_selection(self) -> AudioDevice:
         """Resolve the current choice immediately before starting a session."""
 
-        return self._resolve_device(self.selected_index)
+        snapshot = self.refresh()
+        if self._query_error or not snapshot.choices[snapshot.selected_position].available:
+            raise AudioDeviceError(snapshot.status)
+        return resolve_input_device(self._devices, self.selected_index)
 
     def snapshot(self) -> MicrophoneSelectorSnapshot:
         choices = [MicrophoneChoice(None, "System default")]
@@ -114,7 +133,9 @@ class MicrophoneSelectorModel:
             (
                 position
                 for position, choice in enumerate(choices)
-                if choice.device_index == self.selected_index
+                if choice.device_index == self.selected_index and (
+                    self._selected_device is None or self._selected_device in self._devices
+                )
             ),
             -1,
         )

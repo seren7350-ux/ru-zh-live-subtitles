@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -127,23 +127,38 @@ def test_snapshot_does_not_poll_devices() -> None:
 
 
 def test_start_validation_uses_current_default_or_explicit_index() -> None:
-    resolved: list[int | None] = []
-
-    def resolve(index: int | None) -> AudioDevice:
-        resolved.append(index)
-        return device(1, default=True)
-
-    model = MicrophoneSelectorModel(resolve_device=resolve)
-    model.validate_selection()
+    current = [device(1, default=True), device(8)]
+    model = MicrophoneSelectorModel(enumerate_devices=lambda: current)
+    assert model.validate_selection().index == 1
+    current[:] = [device(8, default=True)]
+    assert model.validate_selection().index == 8
     model.select(8)
-    model.validate_selection()
-    assert resolved == [None, 8]
+    assert model.validate_selection().index == 8
 
 
 def test_invalid_selection_validation_propagates_controlled_audio_error() -> None:
-    def reject(_index: int | None) -> AudioDevice:
+    def reject() -> list[AudioDevice]:
         raise AudioDeviceError("device unavailable")
 
-    model = MicrophoneSelectorModel(99, resolve_device=reject)
+    model = MicrophoneSelectorModel(99, enumerate_devices=reject)
     with pytest.raises(AudioDeviceError, match="unavailable"):
         model.validate_selection()
+
+
+def test_hotplug_tracks_named_input_across_reused_indexes_and_host_apis() -> None:
+    realtek = replace(device(1, "Realtek", default=True), host_api="MME")
+    usb = replace(device(1, "HyperX", default=True), host_api="MME")
+    current = [realtek]
+    model = MicrophoneSelectorModel(1, enumerate_devices=lambda: current)
+    model.refresh()
+    current[:] = [usb, replace(realtek, index=2, is_default=False), replace(usb, index=20, host_api="Windows WASAPI")]
+    assert model.refresh().selected_index == 2
+    model.select(20)
+    current[:] = [usb, replace(realtek, index=20)]
+    snapshot = model.refresh()
+    assert not snapshot.choices[snapshot.selected_position].available
+    assert model.preference_name() == "HyperX"
+    with pytest.raises(AudioDeviceError, match="no longer available"):
+        model.validate_selection()
+    current.append(replace(usb, index=24, host_api="Windows WASAPI"))
+    assert model.validate_selection().index == 24

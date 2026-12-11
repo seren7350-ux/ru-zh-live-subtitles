@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import wave
 from dataclasses import dataclass
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,10 @@ class AudioDevice:
     default_sample_rate: float
     is_default: bool
     wasapi_auto_convert: bool = False
+    host_api: str = ""
+
+    def same_endpoint_name(self, other: AudioDevice) -> bool:
+        return self.name == other.name and self.host_api == other.host_api
 
 
 @dataclass(frozen=True)
@@ -65,10 +70,12 @@ def list_input_devices(sd: Any | None = None) -> list[AudioDevice]:
     sd = sd or _sounddevice()
     try:
         raw_devices = list(sd.query_devices())
+        host_names = {i: sd.query_hostapis(i)["name"] for i in
+                      {d["hostapi"] for d in raw_devices if "hostapi" in d}}
+        default_index = _default_input_index(sd)
     except Exception as exc:
         raise AudioDeviceError(f"Unable to query audio input devices: {exc}") from exc
 
-    default_index = _default_input_index(sd)
     devices: list[AudioDevice] = []
     for index, raw in enumerate(raw_devices):
         channels = int(raw.get("max_input_channels", 0))
@@ -81,14 +88,30 @@ def list_input_devices(sd: Any | None = None) -> list[AudioDevice]:
                 max_input_channels=channels,
                 default_sample_rate=float(raw.get("default_samplerate", 0.0)),
                 is_default=index == default_index,
+                host_api=host_names.get(raw.get("hostapi"), ""),
             )
         )
     return devices
 
 
-def select_input_device(device_index: int | None, sd: Any | None = None) -> AudioDevice:
-    sd = sd or _sounddevice()
-    devices = list_input_devices(sd)
+def refresh_idle_input_devices() -> list[AudioDevice]:
+    """Rescan in the GUI process, which never owns a PortAudio stream.
+
+    sounddevice 0.5.5 initializes PortAudio on import. PortAudio v19 keeps
+    its device table until the last terminate. The capture worker has its
+    own instance and must never use this function.
+    """
+    sd = _sounddevice()
+    try:
+        if sd._initialized:
+            sd._terminate()
+        sd._initialize()
+    except Exception as exc:
+        raise AudioDeviceError(f"Unable to refresh audio input devices: {exc}") from exc
+    return list_input_devices(sd)
+
+
+def resolve_input_device(devices: Sequence[AudioDevice], device_index: int | None) -> AudioDevice:
     if not devices:
         raise AudioDeviceError("No audio input devices are available.")
     if device_index is None:
@@ -100,6 +123,10 @@ def select_input_device(device_index: int | None, sd: Any | None = None) -> Audi
     if selected is None:
         raise AudioDeviceError(f"Input device {device_index} does not exist or has no input channels.")
     return selected
+
+
+def select_input_device(device_index: int | None, sd: Any | None = None) -> AudioDevice:
+    return resolve_input_device(list_input_devices(sd), device_index)
 
 
 def record_wav(

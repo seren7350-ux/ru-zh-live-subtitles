@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from live_subtitles.audio import recording
 from live_subtitles.audio.recording import RecordingError, list_input_devices, record_wav
 
 
@@ -48,6 +49,41 @@ def test_device_list_filters_output_devices_and_marks_default() -> None:
     assert devices[0].index == 1
     assert devices[0].is_default
     assert devices[0].name == "麦克风 / Микрофон"
+
+
+def test_idle_refresh_rebuilds_cached_table_and_retries_failed_initialization(monkeypatch) -> None:
+    class CachedPortAudio:
+        _initialized = 1
+        default = SimpleNamespace(device=(0, -1))
+        cached = ["Realtek"]
+        connected = ["HyperX", "Realtek"]
+        fail = True
+
+        def _terminate(self):
+            assert self._initialized == 1
+            self._initialized = 0
+
+        def _initialize(self):
+            assert self._initialized == 0
+            if self.fail:
+                raise RuntimeError("USB enumeration in progress")
+            self._initialized = 1
+            self.cached = self.connected.copy()
+
+        def query_devices(self):
+            assert self._initialized == 1
+            return [dict(name=name, max_input_channels=1, default_samplerate=48000)
+                    for name in self.cached]
+
+    backend = CachedPortAudio()
+    monkeypatch.setattr(recording, "_sounddevice", lambda: backend)
+    assert [d.name for d in list_input_devices()] == ["Realtek"]
+    with pytest.raises(recording.AudioDeviceError, match="enumeration in progress"):
+        recording.refresh_idle_input_devices()
+    backend.fail = False
+    current = recording.refresh_idle_input_devices()
+    assert [d.name for d in current] == ["HyperX", "Realtek"]
+    assert current[0].is_default
 
 
 def test_record_writes_pcm16_mono_wav(tmp_path: Path) -> None:

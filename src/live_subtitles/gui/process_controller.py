@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
+from ..audio.recording import AudioDevice, AudioDeviceError, select_input_device
 from ..diagnostic_logging import (
     configure_diagnostic_logging,
     diagnostic_logger,
@@ -56,6 +57,7 @@ class LiveWorkerConfig:
     session_id: str | None = None
     log_filename: str | None = None
     glossary: Path | None = None
+    selected_device: AudioDevice | None = None
 
 
 def _session_metrics(result: Any) -> SessionMetricsSnapshot:
@@ -85,13 +87,19 @@ def _build_session(
     on_listening: Callable[[], None],
     emit: Callable[[GuiEvent], None],
 ) -> LiveTerminalSession:
+    # The spawned worker has a different PortAudio table from the GUI.
+    device_index = config.device_index
+    if config.selected_device is not None:
+        current = select_input_device(device_index)
+        if not current.same_endpoint_name(config.selected_device):
+            raise AudioDeviceError("Selected microphone is no longer available. Refresh and choose another device.")
     pipeline = UnifiedPipeline(glossary=config.glossary)
     def confirmed(index: int, segment: ConfirmedSpeech) -> None:
         emit(RussianConfirmed(index, segment.russian_text, segment.start_sample / SAMPLE_RATE,
                               segment.end_sample / SAMPLE_RATE, time.perf_counter()))
 
     return LiveTerminalSession(
-        device_index=config.device_index,
+        device_index=device_index,
         duration=config.duration,
         audio_queue_size=config.audio_queue_size,
         segment_queue_size=config.segment_queue_size,
@@ -353,12 +361,12 @@ class LiveProcessOverlayController:
 
         return not self.running and (self._process is None or self._exit_reported)
 
-    def set_device_index(self, device_index: int | None) -> bool:
-        """Replace only the next worker's device index while fully stopped."""
+    def set_device_index(self, device_index: int | None, selected_device: AudioDevice | None = None) -> bool:
+        """Set the next worker's microphone while fully stopped."""
 
         if self.running:
             return False
-        self.config = replace(self.config, device_index=device_index)
+        self.config = replace(self.config, device_index=device_index, selected_device=selected_device)
         return True
 
     def start(self) -> bool:

@@ -5,7 +5,7 @@ from live_subtitles import cli
 
 
 def test_python_module_help_and_version():
-    for option, text in (("--help", "verify-install"), ("--version", "0.6.2")):
+    for option, text in (("--help", "verify-install"), ("--version", "0.6.3")):
         result = subprocess.run([sys.executable, "-m", "live_subtitles", option], capture_output=True, text=True)
         assert result.returncode == 0 and text in result.stdout
 

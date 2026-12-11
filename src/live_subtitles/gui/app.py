@@ -350,6 +350,8 @@ class GuiRuntime:
     def refresh_microphones(self) -> MicrophoneSelectorSnapshot:
         if self.microphone_selector is None:
             raise RuntimeError("Microphone selection is not available in this mode.")
+        if not self.can_change_microphone():
+            return self.microphone_selector.snapshot()
         snapshot = self.microphone_selector.refresh()
         if snapshot.query_error_type is not None:
             self._logger.warning(
@@ -471,7 +473,7 @@ class GuiRuntime:
                 return
         if self.microphone_selector is not None:
             try:
-                self.microphone_selector.validate_selection()
+                selected = self.microphone_selector.validate_selection()
             except AudioDeviceError as exc:
                 self._logger.warning(
                     "Input device validation failed; type=%s", type(exc).__name__
@@ -484,7 +486,8 @@ class GuiRuntime:
                 self.overlay.render()
                 return
             if not self.controller.set_device_index(
-                self.microphone_selector.selected_index
+                self.microphone_selector.selected_index,
+                selected if self.microphone_selector.selected_index is not None else None,
             ):
                 self.state.set_status("Ready")
                 self.state.latest_error = (

@@ -317,9 +317,9 @@ class SettingsPanel:
         snapshot = self._microphone_snapshot or self.microphone.snapshot()
         if not 0 <= position < len(snapshot.choices):
             return
-        self._microphone_snapshot = self.microphone.select(
-            snapshot.choices[position].device_index
-        )
+        choice = snapshot.choices[position]
+        if choice.available:
+            self._microphone_snapshot = self.microphone.select(choice.device_index)
         self._sync_microphone_controls()
 
     def _can_change_microphone(self) -> bool:
