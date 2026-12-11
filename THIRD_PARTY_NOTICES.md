@@ -14,3 +14,5 @@
 模型和本地推理服务的完整许可随安装保存在 assets/licenses 及 assets/llama。移植代码及 Python 依赖的许可随运行时交付。评测使用的讲课录音及 FLEURS 录音独立于安装包。历史版本的许可记录可在对应的 Git 提交中核对。
 
 0.6.1 的中文显示队列沿用 LiveTranslate 的单调时钟插入间隔和 1.5 秒下限，适配为 Tk 主循环中的顺序调度。上游作者为 Shiro，许可证为 MIT。[固定版本的显示逻辑](https://github.com/TheDeathDragon/LiveTranslate/blob/190ef027f38e577b0d2ecd06058ff6cbd236496b/subtitle_window.py#L820-L911) · [随包许可](src/live_subtitles/vendor/LiveTranslate-LICENSE.txt)
+
+0.6.2 的 Windows 合成器参考 libass 0.17.3 的图像源矩形、行跨度与目标位置分离的实现，适配为预乘 BGRA 字形条带。随包附 ISC 许可。[render_glyph 源码](https://github.com/libass/libass/blob/e46aedea0a0d17da4c4ef49d84b94a7994664ab5/libass/ass_render.c#L398-L470) · [许可](src/live_subtitles/vendor/libass-LICENSE.txt)

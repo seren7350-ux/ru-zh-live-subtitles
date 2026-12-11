@@ -116,6 +116,7 @@ class CaptionLayer:
         self._opacity = 1 / 255 if hit_only else 1.0
         self._offsets: tuple[int, ...] = ()
         self._painted_size: tuple[int, int] | None = None
+        self._frame_size: tuple[int, int] | None = None
         self._geometry = ""
         self._topmost: bool | None = None
         self._closed = False
@@ -156,20 +157,29 @@ class CaptionLayer:
             self._hit_enabled = enabled
             self.sync_window()
 
-    def render(self, specs: Sequence[dict[str, Any]], *, opacity: float) -> None:
-        specs = tuple(dict(spec) for spec in specs)
-        if specs != self._specs:
-            self._specs = specs
-            self._offsets = (0,) * len(specs)
-            self._painted_size = None
+    def render(self, specs: Sequence[dict[str, Any]], *, opacity: float,
+               offsets: Sequence[int], size: tuple[int, int]) -> None:
+        specs, pixels = tuple(specs), tuple(offsets)
+        if len(specs) != len(pixels):
+            raise ValueError("Each visible line needs its scroll offset.")
         opacity = min(1.0, max(0.0, float(opacity)))
-        if opacity != self._opacity:
-            self._opacity = opacity
-            self._painted_size = None
-        self.sync_window()
+        if (specs, pixels, opacity, size) == (self._specs, self._offsets, self._opacity, self._frame_size):
+            return
+        was_visible = bool(self._specs) and self._opacity > 0
+        self._specs, self._offsets, self._opacity = specs, pixels, opacity
+        resized = size != self._frame_size
+        self._frame_size = size
+        self._painted_size = None
+        visible = bool(specs) and opacity > 0
+        if self._closed or self._suspended:
+            return
+        if resized or visible != was_visible or not self._exists():
+            self.sync_window()
+        elif visible and self.window is not None and self.window.state() == "normal":
+            self._paint(size)
 
     def _paint(self, size: tuple[int, int]) -> None:
-        if self._hit_only or size == self._painted_size:
+        if self._hit_only or size != self._frame_size or size == self._painted_size:
             return
         if self._bitmap is None:
             self._bitmap = CaptionBitmap()
@@ -202,7 +212,7 @@ class CaptionLayer:
         if not self.root.winfo_ismapped() or self.root.state() in {"withdrawn", "iconic"}:
             self.hide_window()
             return
-        has_content = self._hit_enabled if self._hit_only else bool(self._specs)
+        has_content = self._hit_enabled if self._hit_only else bool(self._specs) and self._opacity > 0
         if not self.anchor.winfo_ismapped() or not has_content:
             self.hide_window()
             return
@@ -212,6 +222,9 @@ class CaptionLayer:
         width, height = self.anchor.winfo_width(), self.anchor.winfo_height()
         if width <= 1 or height <= 1:
             self.hide_window()
+            return
+        if not self._hit_only and (width, height) != self._frame_size:
+            # Wait for the canvas Configure event to supply layout for the new size.
             return
         # Tk's bare negative offset measures from the opposite screen edge.
         # '+-N' retains an absolute negative virtual-desktop coordinate.

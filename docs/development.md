@@ -1,4 +1,4 @@
-# 0.6.1 开发与验证
+# 0.6.2 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -38,6 +38,16 @@ python benchmarks/check_classroom_release.py "$run/soak" "$run/audit.json"
 ```powershell
 python benchmarks/replay_reading.py $ClassZip
 python benchmarks/replay_reading_windows.py $ClassZip $PrivateOut
+```
+
+## Windows 字幕渲染验收
+
+在可见的 Windows 桌面运行以下命令，PATH 中需要 FFmpeg。每次指定一个新目录。脚本创建合成测试窗口，只录制窗口内 480 × 144 像素的区域。它检查真实提交的 BGRA 位图以及解码后的桌面帧。用旧源码复现时省略 `--verify`，保留回跳计数。[检测方法与对照](rendering-062.md)
+
+```powershell
+python benchmarks/audit_render_windows.py "$run/render" --verify
+python benchmarks/audit_render_windows.py "$run/render-fast" --verify --hz 90 --scenes outline hidden reverse
+python benchmarks/audit_render_windows.py "$run/render-alpha" --verify --contrast --scenes outline hidden invisible
 ```
 
 ## 本地离线包

@@ -158,13 +158,17 @@ class OverlayRenderer:
         self._drag_offset = (0, 0)
 
     def render(self, state: SubtitleViewState) -> None:
-        russian = single_line_text(state.russian_line)
-        chinese = single_line_text(state.reading.current.chinese_text) if state.reading.current else ""
         status_prefix = state.status.split("...", 1)[0]
         self.status_widget.config(
-            text="Listening" if state.status.startswith("Listening...") else state.status,
+            text=translate("Listening" if state.status.startswith("Listening...") else state.status, state.ui_language),
             foreground=STATUS_COLORS.get(status_prefix, "#b0b0b0"),
         )
+        self.error_widget.config(text=translate(state.latest_error or state.srt_error, state.ui_language))
+        self.render_captions(state)
+
+    def render_captions(self, state: SubtitleViewState) -> None:
+        russian = state.russian_line if state.show_russian else ""
+        chinese = state.reading.current.chinese_text if state.reading.current else ""
         if self.subtitle_view is not None:
             self.subtitle_view.render_lines(
                 russian, chinese, cue_ids=state.visible_ids,
@@ -180,14 +184,13 @@ class OverlayRenderer:
             assert self.russian_widget is not None
             assert self.chinese_widget is not None
             self.russian_widget.config(
-                text=russian if state.show_russian else "",
+                text=single_line_text(russian),
                 font=("Segoe UI", state.russian_font_size),
             )
             self.chinese_widget.config(
-                text=chinese,
+                text=single_line_text(chinese),
                 font=("Microsoft YaHei UI", state.chinese_font_size, "bold"),
             )
-        self.error_widget.config(text=translate(state.latest_error or state.srt_error, state.ui_language))
 
     def begin_drag(self, event: Any) -> None:
         self._drag_offset = (
@@ -232,6 +235,7 @@ class SubtitleOverlay:
         self.on_restore_defaults: Callable[[str], None] | None = None
         self.on_open_logs: Callable[[], None] | None = None
         self.on_dump_threads: Callable[[], None] | None = None
+        self._session_controls: tuple[object, ...] | None = None
         self.running = False
         self.closing = False
         self.settings_panel: SettingsPanel | None = None
@@ -649,15 +653,9 @@ class SubtitleOverlay:
         elif self.error.winfo_manager():
             self.error.pack_forget()
         tr = lambda text: translate(text, self.state.ui_language)
-        pinned_color = "#343a46"
-        self.control_bar.config(highlightbackground=pinned_color)
-        self.content.config(
-            highlightbackground="#292e38"
-        )
         self.pin_button.config(text=tr("Pinned" if self.state.topmost else "Unpinned"))
         self.settings_button.config(text=tr("Settings"))
         self.more_button.config(text=tr("More"))
-        self.status.configure(text=tr(self.status.cget("text")))
         if self.state.stopping or self.closing:
             primary_text = "Stopping"
         elif self.state.preparing:
@@ -675,9 +673,15 @@ class SubtitleOverlay:
             panel.sync()
 
     def set_running(self, running: bool, *, closing: bool = False) -> None:
+        snapshot = (running, closing, self.state.status, self.state.preparing, self.state.stopping,
+                    self.state.latest_error, self.state.srt_error, self.state.srt_path, self.state.ui_language)
         self.running = running
         self.closing = closing
-        self.render()
+        if snapshot == self._session_controls:
+            self.renderer.render_captions(self.state)
+        else:
+            self._session_controls = snapshot
+            self.render()
 
     def _create_settings_panel(self) -> SettingsPanel:
         panel = SettingsPanel(

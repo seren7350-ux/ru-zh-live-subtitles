@@ -1,4 +1,4 @@
-# 0.6.1 运行架构
+# 0.6.2 运行架构
 
 Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
 
@@ -14,6 +14,12 @@ Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时
 | 中文上屏 | 每次界面轮询最多显示一条已完成译文。用单调时钟从绘制完成开始计时，结合当前句长度和最早等待译文的年龄决定切换时间。超宽中文在一次滚动内露出句尾 | [阅读队列](../src/live_subtitles/gui/reading.py) · [单行绘制](../src/live_subtitles/gui/single_line.py) |
 
 预览、确认、翻译完成都是不可变事件。只有后两者带稳定的段序号。每种 SRT 单独维护已保存的最大序号，并使用连续的本文件条号。清空屏幕保留文件和去重位置。每次开始创建一对同名文件，俄文文件位于双语文件旁的 `russian/` 子目录。任一文件写入失败，另一份继续工作，并在界面显示错误。[事件协议](../src/live_subtitles/gui/events.py) · [状态转换](../src/live_subtitles/gui/session_view.py)
+
+## Windows 显示
+
+启用的语言各保留一行空间。窗口尺寸、字体、描边或俄文可见性变化时，Tk 重新确定两行位置。普通文字更新只测量本行，保留另一行的滚动位置和已经预约的动画回调。关闭俄文时，俄文预览不进入显示内容的变更判断。识别状态和错误的变化单独刷新控件。
+
+Windows 文字窗口持有一张预乘 BGRA 后台位图。每行缓存当前可见宽度及最多一个额外视口的字形像素。动画移动源矩形，只有文字、样式或所需像素范围变化才重新栅格化。每次提交的数据同时包含两行文字和对应的偏移。窗口映射、置顶和命中表面的同步由现有窗口生命周期处理。[单行布局和动画](../src/live_subtitles/gui/single_line.py) · [位图合成](../src/live_subtitles/gui/caption_bitmap.py) · [逐帧验证](rendering-062.md)
 
 ## 断句、上下文与过载
 

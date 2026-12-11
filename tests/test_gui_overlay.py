@@ -892,6 +892,7 @@ def overlay_stub() -> tuple[SubtitleOverlay, FakeRoot]:
     overlay.on_exit = lambda: None
     overlay.on_open_subtitles = None
     overlay.running = False
+    overlay._session_controls = None
     overlay.closing = False
     overlay.settings_panel = None
     from live_subtitles.gui.window_coordinator import WindowCoordinator
@@ -938,6 +939,21 @@ def test_taskbar_sync_only_follows_main_window_map_while_open() -> None:
     overlay._on_root_map(SimpleNamespace(widget=root))
     assert root.after_idle_callbacks == []
     taskbar.ensure_button.assert_called_once_with(root)
+
+
+def test_streaming_preview_updates_captions_without_refreshing_controls():
+    overlay, _ = overlay_stub()
+    overlay.render = Mock()
+    overlay.renderer.render_captions = Mock()
+    overlay.set_running(True)
+    for word in ("первое", "первое слово"):
+        overlay.state.preview = word
+        overlay.set_running(True)
+    overlay.render.assert_called_once_with()
+    assert overlay.renderer.render_captions.call_count == 2
+    overlay.state.latest_error = "Audio stopped"
+    overlay.set_running(False)
+    assert overlay.render.call_count == 2
 
 
 def test_render_and_session_status_changes_do_not_touch_taskbar() -> None:

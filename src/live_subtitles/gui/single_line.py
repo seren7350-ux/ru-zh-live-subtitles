@@ -23,6 +23,7 @@ class _Line:
     origin_x: float
     origin_y: float
     overflow: float
+    offset: float = 0.0
 
 
 class SingleLineSubtitleView:
@@ -74,12 +75,12 @@ class SingleLineSubtitleView:
         self._text_outline = False
         self._text_colors = (DEFAULT_RUSSIAN_COLOR, DEFAULT_CHINESE_COLOR)
         self._outline_color = DEFAULT_OUTLINE_COLOR
-        self._outline_items: list[int] = []
         self._outline_groups: dict[int, list[tuple[int, int, int]]] = {}
         self._signature: tuple[object, ...] | None = None
         self._size = (0, 0)
         self._requested_height = 0
-        self._lines: list[_Line] = []
+        self._rows: list[_Line | None] = [None, None]
+        self._tops = [0.0, 0.0]
         self._destroyed = False
         self._timer: str | None = None
         self._started_at = [0.0, 0.0]
@@ -137,6 +138,8 @@ class SingleLineSubtitleView:
         if size == self._size:
             return False
         self._size = size
+        if self._hit_layer is not None:
+            self._hit_layer.sync_window()
         if self._on_width_changed is not None:
             self._on_width_changed(max(1, size[0] - self.PADDING * 2))
         self._layout()
@@ -156,7 +159,8 @@ class SingleLineSubtitleView:
         text_color: str | None = None,
         outline_color: str = DEFAULT_OUTLINE_COLOR,
     ) -> bool:
-        texts = (single_line_text(russian), single_line_text(chinese))
+        texts = (single_line_text(russian) if show_russian else "", single_line_text(chinese))
+        cue_ids = (cue_ids[0] if show_russian else 0, cue_ids[1])
         signature = (
             cue_ids, texts, show_russian,
             int(russian_font_size), int(chinese_font_size),
@@ -164,7 +168,12 @@ class SingleLineSubtitleView:
         )
         if signature == self._signature:
             return False
+        sizes = (int(russian_font_size), int(chinese_font_size))
+        fit = (self._signature is None or show_russian != self._show_russian
+               or sizes != self._requested_sizes or text_outline != self._text_outline)
+        restyle = self._signature is None or signature[2:] != self._signature[2:]
         self._signature = signature
+        changed = [i for i in range(2) if (texts[i], cue_ids[i]) != (self._texts[i], self._cue_ids[i])]
         if texts[1] != self._texts[1]:
             # Leave time to read the tail even when the next cue is already waiting.
             self._chinese_hold = reading_seconds(reading_units(texts[1]), CATCHUP_RATE)
@@ -179,142 +188,153 @@ class SingleLineSubtitleView:
         self._text_outline = bool(text_outline)
         self._text_colors = (text_color or DEFAULT_RUSSIAN_COLOR, text_color or DEFAULT_CHINESE_COLOR)
         self._outline_color = outline_color
-        self._requested_sizes = (int(russian_font_size), int(chinese_font_size))
-        self._layout()
+        self._requested_sizes = sizes
+        if fit:
+            self._layout()
+        elif restyle and (self._layer is None or changed):
+            self._update_rows((0, 1))
+        elif changed:
+            self._update_rows(changed)
+        else:
+            self._frame((0, 1), content=True)
         return True
 
-    def _measure(
-        self, sizes: tuple[int, int], *, reserve: bool = False
-    ) -> list[tuple[int, tuple[int, int, int, int]]]:
-        measured = []
-        fonts = (("Segoe UI", sizes[0]), ("Microsoft YaHei UI", sizes[1], "bold"))
-        for index, item in enumerate(self._items):
-            text = ("Я", "中")[index] if reserve else self._texts[index]
-            visible = bool(text) and (index == 1 or self._show_russian)
-            self.canvas.itemconfigure(
-                item, text=text, font=fonts[index],
-                state="normal" if visible else "hidden", width=0,
-                fill="#111318" if self._layer is not None else self._text_colors[index],
-            )
-            self.canvas.coords(item, 0, 0)
-            if visible:
-                bounds = self.canvas.bbox(item)
-                if bounds is not None:
-                    if self._text_outline:
-                        bounds = (bounds[0] - 1, bounds[1] - 1, bounds[2] + 1, bounds[3] + 1)
-                    measured.append((item, bounds))
-        return measured
+    @property
+    def _lines(self) -> list[_Line]:
+        return [row for row in self._rows if row is not None]
 
-    def _height(self, measurements: list[tuple[int, tuple[int, int, int, int]]]) -> int:
-        return (sum(bounds[3] - bounds[1] for _, bounds in measurements)
-                + self.GAP * max(0, len(measurements) - 1) + self.PADDING * 2)
+    def _font(self, index: int, size: int) -> tuple[Any, ...]:
+        return ("Microsoft YaHei UI", size, "bold") if index else ("Segoe UI", size)
+
+    def _bounds(self, index: int, text: str, size: int) -> tuple[int, int, int, int]:
+        item = self._items[index]
+        self.canvas.itemconfigure(item, text=text, font=self._font(index, size),
+                                  fill=self._text_colors[index], state="normal")
+        self.canvas.coords(item, 0, 0)
+        left, top, right, bottom = self.canvas.bbox(item)
+        edge = int(self._text_outline)
+        return left - edge, top - edge, right + edge, bottom + edge
+
+    def _heights(self, sizes: tuple[int, int]) -> list[int]:
+        heights = []
+        for i, letter in enumerate(("Я", "中")):
+            if i == 0 and not self._show_russian:
+                heights.append(0)
+            else:
+                _, top, _, bottom = self._bounds(i, letter, sizes[i])
+                heights.append(bottom - top)
+        return heights
 
     def _layout(self) -> None:
+        """Fit the enabled language slots only when the viewport or style changes."""
         if self._destroyed:
             return
-        self._cancel_animation()
-        self._lines.clear()
-        width, height = self._size
-        # Real text bounds include font fallback glyphs and the current DPI.
-        minimum_sizes = (min(8, self._requested_sizes[0]), min(12, self._requested_sizes[1]))
         sizes = self._requested_sizes
-        measured = self._measure(sizes)
-        if measured:
-            requested_height = self._height(measured)
-        else:
-            requested_height = self._height(self._measure(sizes, reserve=True))
-            self._measure(sizes)  # The placeholders only reserve space.
-        if requested_height != self._requested_height:
-            self._requested_height = requested_height
-            self.canvas.configure(height=requested_height)
-        while self._height(measured) > height and sizes != minimum_sizes:
-            sizes = (max(minimum_sizes[0], sizes[0] - 1), max(minimum_sizes[1], sizes[1] - 1))
-            measured = self._measure(sizes)
+        heights = self._heights(sizes)
+        padding = 2 * self.PADDING + self.GAP * self._show_russian
+        required = sum(heights) + padding
+        if required != self._requested_height:
+            self._requested_height = required
+            self.canvas.configure(height=required)
+        minimum = (min(8, sizes[0]), min(12, sizes[1]))
+        height = self._size[1]
+        while sum(heights) + padding > height and sizes != minimum:
+            sizes = max(minimum[0], sizes[0] - 1), max(minimum[1], sizes[1] - 1)
+            heights = self._heights(sizes)
         self.effective_russian_font_size, self.effective_chinese_font_size = sizes
-        if not measured or width <= self.PADDING * 2:
-            self._present()
-            return
-        available_width = width - self.PADDING * 2
-        y = (height - self._height(measured)) / 2 + self.PADDING
-        for item, bounds in measured:
-            text_width = bounds[2] - bounds[0]
-            text_height = bounds[3] - bounds[1]
-            overflow = max(0, text_width - available_width)
-            x = self.PADDING if overflow else (width - text_width) / 2
-            line = _Line(item, x - bounds[0], y - bounds[1], overflow)
-            self._lines.append(line)
-            self.canvas.coords(item, line.origin_x, line.origin_y)
-            y += text_height + self.GAP
-        self._present()
-        if any(line.overflow for line in self._lines):
-            self._tick()
+        top = (height - sum(heights) - padding) / 2 + self.PADDING
+        self._tops = [top, top + heights[0] + self.GAP * self._show_russian]
+        self._update_rows((0, 1))
 
-    def _present(self) -> None:
-        fonts = (("Segoe UI", self.effective_russian_font_size),
-                 ("Microsoft YaHei UI", self.effective_chinese_font_size, "bold"))
-        specs: list[dict[str, Any]] = []
-        for line in self._lines:
-            index = self._items.index(line.item)
-            specs.append(dict(
-                x=line.origin_x, y=line.origin_y, anchor="nw", width=0,
-                text=self._texts[index], font=fonts[index],
-                fill=self._text_colors[index],
-                outline=self._outline_color if self._text_outline else None,
-            ))
-        if self._layer is not None:
-            assert self._hit_layer is not None
-            self._hit_layer.sync_window()
-            self._layer.render(specs, opacity=self._text_opacity)
-            return
-        # Other Tk platforms keep a functional opaque view; zero still hides
-        # text. Independent partial alpha is supplied by the Windows surface.
-        for item in self._outline_items:
-            self.canvas.delete(item)
-        self._outline_items.clear()
-        self._outline_groups.clear()
-        if self._text_opacity == 0:
-            for item in self._items:
+    def _update_rows(self, changed: tuple[int, ...] | list[int]) -> None:
+        width = self._size[0]
+        sizes = (self.effective_russian_font_size, self.effective_chinese_font_size)
+        for i in changed:
+            item = self._items[i]
+            for outline, _, _ in self._outline_groups.pop(item, []):
+                self.canvas.delete(outline)
+            self._rows[i] = None
+            if not self._texts[i] or width <= self.PADDING * 2:
+                self.canvas.itemconfigure(item, text="", state="hidden")
+                continue
+            left, top, right, _ = self._bounds(i, self._texts[i], sizes[i])
+            text_width = right - left
+            overflow = max(0, text_width - (width - 2 * self.PADDING))
+            x = self.PADDING if overflow else (width - text_width) / 2
+            row = _Line(item, x - left, self._tops[i] - top, overflow)
+            self._rows[i] = row
+            if self._layer is not None or self._text_opacity == 0:
+                # Tk supplies glyph metrics. Only the native alpha surface paints the text.
                 self.canvas.itemconfigure(item, state="hidden")
-        elif self._text_outline:
-            for line, spec in zip(self._lines, specs):
-                options = dict(spec)
-                x, y = options.pop("x"), options.pop("y")
-                options.pop("outline")
-                options["fill"] = self._outline_color
+            elif self._text_outline:
+                group = self._outline_groups[item] = []
                 for dx in (-1, 0, 1):
                     for dy in (-1, 0, 1):
                         if dx or dy:
-                            item = self.canvas.create_text(x + dx, y + dy, **options)
-                            self.canvas.tag_lower(item)
-                            self._outline_items.append(item)
-                            self._outline_groups.setdefault(line.item, []).append((item, dx, dy))
+                            outline = self.canvas.create_text(0, 0, anchor="nw", width=0,
+                                text=self._texts[i], font=self._font(i, sizes[i]), fill=self._outline_color)
+                            self.canvas.tag_lower(outline)
+                            group.append((outline, dx, dy))
+        self._frame(changed, content=True)
+
+    def _motion(self, i: int, row: _Line, now: float) -> tuple[float, bool]:
+        if not row.overflow or not self._text_opacity:
+            return 0.0, False
+        elapsed = max(0.0, now - self._started_at[i])
+        travel = row.overflow / self.SPEED
+        pause = self.PAUSE
+        if i == 1:
+            pause = min(pause, self._chinese_hold / 4)
+            travel = min(travel, self._chinese_hold - pause - 0.45)
+            phase = elapsed
+        else:
+            phase = elapsed % (travel + pause * 2)
+        offset = min(row.overflow, max(0.0, phase - pause) * row.overflow / travel)
+        return offset, i == 0 or elapsed < pause + travel
+
+    def _frame(self, changed: tuple[int, ...] | list[int], *, content: bool) -> None:
+        now = self._clock()
+        animate = False
+        for i, row in enumerate(self._rows):
+            if row is None:
+                continue
+            offset, moving = self._motion(i, row, now)
+            animate |= moving or (i not in changed and row.offset != offset)
+            if i not in changed:
+                continue
+            if self._layer is None and (content or row.offset != offset):
+                self.canvas.coords(row.item, row.origin_x - offset, row.origin_y)
+                for item, dx, dy in self._outline_groups.get(row.item, ()):
+                    self.canvas.coords(item, row.origin_x - offset + dx, row.origin_y + dy)
+            row.offset = offset
+        if self._layer is not None:
+            offsets = tuple(round(row.offset) for row in self._lines)
+            if content:
+                self._present(offsets)
+            else:
+                self._layer.move_offsets(offsets)
+        if animate and self._timer is None:
+            self._timer = self.canvas.after(self.FRAME_MS, self._tick)
+        elif not animate:
+            self._cancel_animation()
+
+    def _present(self, offsets: tuple[int, ...]) -> None:
+        assert self._layer is not None
+        sizes = (self.effective_russian_font_size, self.effective_chinese_font_size)
+        divider = round(self._tops[1] - self.GAP / 2) if self._show_russian else 0
+        bands = ((0, divider), (divider, self._size[1]))
+        specs = []
+        for i, row in enumerate(self._rows):
+            if row is not None:
+                specs.append(dict(x=row.origin_x, y=row.origin_y, anchor="nw", width=0,
+                                  text=self._texts[i], font=self._font(i, sizes[i]),
+                                  fill=self._text_colors[i],
+                                  outline=self._outline_color if self._text_outline else None,
+                                  row=i, overflow=row.overflow,
+                                  band=bands[i]))
+        self._layer.render(specs, offsets=offsets, opacity=self._text_opacity, size=self._size)
 
     def _tick(self) -> None:
         self._timer = None
-        if self._destroyed:
-            return
-        now = self._clock()
-        offsets = []
-        animate = False
-        for line in self._lines:
-            offset = 0.0
-            if line.overflow:
-                elapsed = max(0.0, now - self._started_at[self._items.index(line.item)])
-                travel = line.overflow / self.SPEED
-                pause = self.PAUSE
-                if line.item == self._items[1]:
-                    pause = min(pause, self._chinese_hold / 4)
-                    travel = min(travel, self._chinese_hold - pause - 0.45)
-                    phase = elapsed
-                else:
-                    phase = elapsed % (travel + pause * 2)
-                offset = min(line.overflow, max(0.0, phase - pause) * line.overflow / travel)
-                animate |= line.item != self._items[1] or phase < pause + travel
-                self.canvas.coords(line.item, line.origin_x - offset, line.origin_y)
-                for item, dx, dy in self._outline_groups.get(line.item, ()):
-                    self.canvas.coords(item, line.origin_x - offset + dx, line.origin_y + dy)
-            offsets.append(offset)
-        if self._layer is not None:
-            self._layer.move_offsets(offsets)
-        if animate:
-            self._timer = self.canvas.after(self.FRAME_MS, self._tick)
+        if not self._destroyed:
+            self._frame((0, 1), content=False)

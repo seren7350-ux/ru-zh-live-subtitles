@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 import ctypes as c
 from ctypes import wintypes as w
+from typing import NamedTuple
 
 
 class _StartupInput(c.Structure):
@@ -37,6 +38,13 @@ def _load(dll, signatures):
 def _check(status):
     if status:
         raise OSError(f"GDI+ caption drawing failed (status {status}).")
+
+
+class _GlyphStrip(NamedTuple):
+    key: tuple
+    first_offset: int
+    width: int
+    pixels: c.Array
 
 
 class CaptionBitmap:
@@ -75,10 +83,18 @@ class CaptionBitmap:
             ("GdipDeleteBrush", status, (ptr,)),
             ("GdipDrawString", status, (ptr, w.LPCWSTR, c.c_int, ptr, c.POINTER(_Rect), ptr, ptr)),
         ))
+        self._tiles = {}
+        self._bands = None
+        self._offsets = ()
+        self._bits = None
+        self._surface = ExitStack()
+        self._size = None
         self.token = c.c_size_t()
         _check(self.plus.GdiplusStartup(c.byref(self.token), c.byref(_StartupInput(1)), None))
 
     def close(self):
+        self._surface.close()
+        self._tiles.clear()
         self.plus.GdiplusShutdown(self.token)
 
     @staticmethod
@@ -88,7 +104,7 @@ class CaptionBitmap:
         stack.callback(release, value)
         return value
 
-    def paint(self, hwnd, size, specs, offsets, opacity, anchor):
+    def _resize(self, size):
         width, height = size
         with ExitStack() as stack:
             dc = self.gdi.CreateCompatibleDC(None)
@@ -105,15 +121,67 @@ class CaptionBitmap:
             if not old:
                 raise c.WinError(c.get_last_error())
             stack.callback(self.gdi.SelectObject, dc, old)
-            self._draw(size, bits, specs, offsets, anchor)
-            blend = _Blend(0, 0, round(255 * opacity), 1)  # AC_SRC_OVER, AC_SRC_ALPHA
-            if not self.user.UpdateLayeredWindow(
-                hwnd, None, None, c.byref(w.SIZE(width, height)), dc, c.byref(w.POINT()),
-                0, c.byref(blend), 2,  # ULW_ALPHA
-            ):
-                raise c.WinError(c.get_last_error())
+            self._surface.close()
+            self._surface = stack.pop_all()
+            self._size, self._dc, self._bits = size, dc, bits
+            self._bands = None
+
+    def paint(self, hwnd, size, specs, offsets, opacity, anchor):
+        if self._size != size:
+            self._resize(size)
+        self._draw(size, self._bits, specs, offsets, anchor)
+        blend = _Blend(0, 0, round(255 * opacity), 1)  # AC_SRC_OVER, AC_SRC_ALPHA
+        if not self.user.UpdateLayeredWindow(
+            hwnd, None, None, c.byref(w.SIZE(*size)), self._dc, c.byref(w.POINT()),
+            0, c.byref(blend), 2,  # ULW_ALPHA
+        ):
+            raise c.WinError(c.get_last_error())
 
     def _draw(self, size, bits, specs, offsets, anchor):
+        """Composite the two retained glyph strips into a complete premultiplied frame."""
+        width, height = size
+        dest = bits.value
+        bands = tuple(spec.get("band", (0, height)) for spec in specs)
+        incremental = bits is self._bits and bands == self._bands
+        self._bands = None  # A failed draw must rebuild before it can be presented.
+        if not incremental:
+            c.memset(dest, 0, width * height * 4)
+        scaling = float(anchor.tk.call("tk", "scaling"))
+        retained = {}
+        for index, (spec, offset) in enumerate(zip(specs, offsets, strict=True)):
+            row = spec.get("row", index)
+            top, bottom = bands[index]
+            top, bottom = max(0, top), min(height, bottom)
+            if top >= bottom:
+                continue
+            key = (spec, width, top, bottom, scaling)
+            tile = self._tiles.get(row)
+            if tile is None or tile.key != key or not tile.first_offset <= offset <= tile.first_offset + tile.width - width:
+                # At most one spare viewport per line, including for unbounded input text.
+                extra = min(width, max(0, round(spec.get("overflow", 0)) - offset))
+                stride = width + extra
+                pixels = (c.c_ubyte * (4 * stride * (bottom - top)))()
+                positioned = dict(spec, y=round(spec["y"]) - top)
+                self._rasterize((stride, bottom - top), pixels, positioned, offset, anchor)
+                tile = _GlyphStrip(key, offset, stride, pixels)
+            retained[row] = tile
+            if incremental and tile is self._tiles.get(row) and self._offsets[index] == offset:
+                continue
+            _, start, stride, pixels = tile
+            # libass render_glyph uses a clipped source pointer and the original
+            # row stride. Our pixels are four-byte premultiplied BGRA.
+            source = c.addressof(pixels) + 4 * (offset - start)
+            target = dest + 4 * top * width
+            if stride == width:
+                c.memmove(target, source, width * (bottom - top) * 4)
+            else:
+                for y in range(bottom - top):
+                    c.memmove(target + 4 * y * width, source + 4 * y * stride, 4 * width)
+        self._tiles = retained
+        if bits is self._bits:
+            self._bands, self._offsets = bands, offsets
+
+    def _rasterize(self, size, bits, spec, offset, anchor):
         plus, resource = self.plus, self._resource
         width, height = size
         with ExitStack() as stack:
@@ -123,8 +191,7 @@ class CaptionBitmap:
             format_ = resource(stack, plus.GdipStringFormatGetGenericTypographic, plus.GdipDeleteStringFormat)
             _check(plus.GdipGraphicsClear(graphics, 0))
             _check(plus.GdipSetTextRenderingHint(graphics, 3))  # AntiAliasGridFit, no RGB subpixels
-            for spec, offset in zip(specs, offsets):
-                self._draw_line(graphics, format_, spec, offset, anchor)
+            self._draw_line(graphics, format_, spec, offset, anchor)
 
     def _draw_line(self, graphics, format_, spec, offset, anchor):
         plus, resource = self.plus, self._resource

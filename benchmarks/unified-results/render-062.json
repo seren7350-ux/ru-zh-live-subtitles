@@ -1,0 +1,479 @@
+{
+  "before": {
+    "version": "0.6.1",
+    "scenes": {
+      "opaque": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          247,
+          247
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 247,
+        "submits_in_updates": 168,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 77,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 328,
+          "pixel_matches": 328,
+          "max_channel_error": 0,
+          "matched": 328,
+          "blank": 0,
+          "reversals": 15,
+          "distinct_positions": 96
+        }
+      },
+      "outline": {
+        "updates": 91,
+        "rasterized_ru_zh": [
+          200,
+          200
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 200,
+        "submits_in_updates": 169,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 76,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 328,
+          "pixel_matches": 328,
+          "max_channel_error": 1,
+          "matched": 328,
+          "blank": 0,
+          "reversals": 31,
+          "distinct_positions": 86
+        }
+      },
+      "hidden": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          0,
+          128
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 128,
+        "submits_in_updates": 51,
+        "hidden_updates_with_paint": 51,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 328,
+          "pixel_matches": 328,
+          "max_channel_error": 1,
+          "matched": 328,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 112
+        }
+      },
+      "resize": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          201,
+          201
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 201,
+        "submits_in_updates": 166,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 76,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 327,
+          "pixel_matches": 327,
+          "max_channel_error": 0,
+          "matched": 327,
+          "blank": 0,
+          "reversals": 26,
+          "distinct_positions": 94
+        }
+      },
+      "reverse": {
+        "updates": 91,
+        "rasterized_ru_zh": [
+          238,
+          238
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 238,
+        "submits_in_updates": 168,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 76,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 328,
+          "pixel_matches": 328,
+          "max_channel_error": 0,
+          "matched": 328,
+          "blank": 0,
+          "reversals": 18,
+          "distinct_positions": 87
+        }
+      },
+      "invisible": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          190,
+          190
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 190,
+        "submits_in_updates": 167,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 76,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 329,
+          "pixel_matches": 329,
+          "max_channel_error": 0,
+          "matched": 0,
+          "blank": 329,
+          "reversals": 0,
+          "distinct_positions": 0
+        }
+      }
+    }
+  },
+  "after": {
+    "version": "0.6.2",
+    "scenes": {
+      "opaque": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          90,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 196,
+        "submits_in_updates": 90,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 328,
+          "pixel_matches": 328,
+          "max_channel_error": 0,
+          "matched": 328,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 106
+        }
+      },
+      "outline": {
+        "updates": 91,
+        "rasterized_ru_zh": [
+          91,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 195,
+        "submits_in_updates": 91,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 329,
+          "pixel_matches": 329,
+          "max_channel_error": 1,
+          "matched": 329,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 104
+        }
+      },
+      "hidden": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          0,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 105,
+        "submits_in_updates": 0,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 327,
+          "pixel_matches": 327,
+          "max_channel_error": 1,
+          "matched": 327,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 105
+        }
+      },
+      "resize": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          92,
+          3
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 197,
+        "submits_in_updates": 90,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 329,
+          "pixel_matches": 329,
+          "max_channel_error": 0,
+          "matched": 329,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 105
+        }
+      },
+      "reverse": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          0,
+          90
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 195,
+        "submits_in_updates": 90,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 329,
+          "pixel_matches": 329,
+          "max_channel_error": 0,
+          "matched": 329,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 105
+        }
+      },
+      "invisible": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          0,
+          0
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 1,
+        "submits_in_updates": 0,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 328,
+          "pixel_matches": 328,
+          "max_channel_error": 0,
+          "matched": 0,
+          "blank": 328,
+          "reversals": 0,
+          "distinct_positions": 0
+        }
+      }
+    }
+  },
+  "high-rate": {
+    "version": "0.6.2",
+    "update_hz": 90,
+    "scenes": {
+      "outline": {
+        "updates": 405,
+        "rasterized_ru_zh": [
+          405,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 509,
+        "submits_in_updates": 405,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 298,
+          "longest_mid_scroll_hold_frames": 5,
+          "pixel_matches": 298,
+          "max_channel_error": 1,
+          "matched": 298,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 104
+        }
+      },
+      "hidden": {
+        "updates": 405,
+        "rasterized_ru_zh": [
+          0,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 103,
+        "submits_in_updates": 0,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 299,
+          "longest_mid_scroll_hold_frames": 4,
+          "pixel_matches": 299,
+          "max_channel_error": 1,
+          "matched": 299,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 103
+        }
+      },
+      "reverse": {
+        "updates": 405,
+        "rasterized_ru_zh": [
+          0,
+          405
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 508,
+        "submits_in_updates": 405,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 327,
+          "longest_mid_scroll_hold_frames": 5,
+          "pixel_matches": 327,
+          "max_channel_error": 0,
+          "matched": 327,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 103
+        }
+      }
+    }
+  },
+  "contrast": {
+    "version": "0.6.2",
+    "update_hz": 20,
+    "contrasting_background": true,
+    "scenes": {
+      "outline": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          90,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 196,
+        "submits_in_updates": 90,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 327,
+          "longest_mid_scroll_hold_frames": 5,
+          "pixel_matches": 327,
+          "max_channel_error": 1,
+          "matched": 327,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 106
+        }
+      },
+      "hidden": {
+        "updates": 91,
+        "rasterized_ru_zh": [
+          0,
+          2
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 105,
+        "submits_in_updates": 0,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 327,
+          "longest_mid_scroll_hold_frames": 4,
+          "pixel_matches": 327,
+          "max_channel_error": 1,
+          "matched": 327,
+          "blank": 0,
+          "reversals": 0,
+          "distinct_positions": 105
+        }
+      },
+      "invisible": {
+        "updates": 90,
+        "rasterized_ru_zh": [
+          0,
+          0
+        ],
+        "wrong_dib_pixels_frames": 0,
+        "submits": 1,
+        "submits_in_updates": 0,
+        "hidden_updates_with_paint": 0,
+        "submitted_reversals": 0,
+        "submitted_blank": 0,
+        "screen": {
+          "frames": 329,
+          "longest_mid_scroll_hold_frames": 0,
+          "pixel_matches": 329,
+          "max_channel_error": 1,
+          "matched": 0,
+          "blank": 329,
+          "reversals": 0,
+          "distinct_positions": 0
+        }
+      }
+    }
+  },
+  "classroom": {
+    "before": {
+      "rendered": 1101,
+      "archived_both": 1101,
+      "waiting_after_paint_peak": 5,
+      "width_range": [
+        1788,
+        1788
+      ],
+      "font_size": 34,
+      "wide_cues": 92,
+      "delay_p95": 5.786,
+      "clock": "virtual 50 ms; native Windows paints",
+      "wall_pair": {
+        "original_gap": 0.782,
+        "paint_interval": 4.755,
+        "second_archived_during_first": true
+      }
+    },
+    "after": {
+      "rendered": 1101,
+      "archived_both": 1101,
+      "waiting_after_paint_peak": 5,
+      "width_range": [
+        1788,
+        1788
+      ],
+      "font_size": 34,
+      "wide_cues": 92,
+      "delay_p95": 5.786,
+      "clock": "virtual 50 ms; native Windows paints",
+      "wall_pair": {
+        "original_gap": 0.782,
+        "paint_interval": 4.755,
+        "second_archived_during_first": true
+      }
+    }
+  },
+  "upgrade": {
+    "baseline": "0.6.1",
+    "installed_version": "0.6.2",
+    "setup_bytes": 9200427,
+    "setup_sha256": "97e9c308969aa1e193b5895c5df39cc40812f983b5749bb1db6776cd6ce799fa",
+    "available_dependency_zips": 0,
+    "reused_components": 5,
+    "dependency_mtimes_preserved": 1111,
+    "installed_files_sha256_verified": 1127,
+    "offline_assets_ready": true,
+    "installed_gui_exit_code": 0,
+    "demo_cues_per_archive": 4,
+    "authenticode_signed": false
+  }
+}

@@ -10,6 +10,7 @@ class Canvas:
     def __init__(self, *args, **kwargs):
         self.options = kwargs
         self.items = {}
+        self._next_id = 0
         self.bindings = {}
         self.timers = {}
         self._timer_number = 0
@@ -24,7 +25,8 @@ class Canvas:
         self.bindings[event] = callback
 
     def create_text(self, x, y, **options):
-        item = len(self.items) + 1
+        self._next_id += 1
+        item = self._next_id
         self.items[item] = dict(options, coords=(x, y))
         return item
 
@@ -253,21 +255,52 @@ def test_clear_and_destroy_leave_no_animation(view):
 def test_outline_preserves_text_and_fits_complete_stroke_bounds(view):
     display = view
     render(display, text_outline=True)
-    assert len(display._outline_items) == 16
-    assert all(display.canvas.items[item]['fill'] == DEFAULT_OUTLINE_COLOR for item in display._outline_items)
+    assert sum(map(len, display._outline_groups.values())) == 16
+    assert all(display.canvas.items[item]['fill'] == DEFAULT_OUTLINE_COLOR for group in display._outline_groups.values() for item, _, _ in group)
     display._on_configure(SimpleNamespace(width=600, height=display.canvas.options['height']))
     for line in display._lines:
         left, top, right, bottom = display.canvas.bbox(line.item)
         assert top >= 1 and bottom + 1 <= display.canvas.options['height']
     render(display, text_outline=False)
-    assert display._outline_items == []
+    assert not display._outline_groups
 
 
 def test_zero_text_opacity_hides_both_text_and_outline_in_fallback(view):
     display = view
     render(display, text_outline=True, text_opacity=0)
-    assert display._outline_items == []
+    assert not display._outline_groups
     assert all(display.canvas.items[item]['state'] == 'hidden' for item in display._items)
     render(display, text_outline=True, text_opacity=1)
-    assert len(display._outline_items) == 16
+    assert sum(map(len, display._outline_groups.values())) == 16
     assert all(display.canvas.items[item]['state'] == 'normal' for item in display._items)
+
+def test_other_row_can_appear_and_disappear_without_relayout_or_scroll_restart(view, monkeypatch):
+    from unittest.mock import Mock
+    style = dict(show_russian=True, russian_font_size=20, chinese_font_size=34)
+    chinese = "较长的字幕在俄语预览更新期间继续滚动。" * 5
+    view.render_lines("", chinese, cue_ids=(0, 1), **style)
+    view._test_now[0] = 3
+    view.canvas.tick()
+    before = view.canvas.coords(view._items[1])
+    timer = view._timer
+    layout = Mock(wraps=view._layout)
+    monkeypatch.setattr(view, "_layout", layout)
+    for index, text in enumerate(("Первое", "Первое слово", "", "Снова"), 1):
+        view.render_lines(text, chinese, cue_ids=(index, 1), **style)
+        assert view.canvas.coords(view._items[1]) == before
+        assert view._timer == timer
+    layout.assert_not_called()
+
+
+def test_hidden_previews_do_not_measure_paint_or_reschedule(view, monkeypatch):
+    from unittest.mock import Mock
+    style = dict(show_russian=False, russian_font_size=20, chinese_font_size=34)
+    chinese = "课堂中正在显示的长句" * 10
+    view.render_lines("", chinese, cue_ids=(0, 1), **style)
+    update = Mock(wraps=view._update_rows)
+    monkeypatch.setattr(view, "_update_rows", update)
+    timer = view._timer
+    for index in range(1, 11):
+        assert not view.render_lines(str(index), chinese, cue_ids=(index, 1), **style)
+    update.assert_not_called()
+    assert view._timer == timer

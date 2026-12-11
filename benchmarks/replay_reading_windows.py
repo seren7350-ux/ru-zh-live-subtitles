@@ -192,14 +192,7 @@ def run(archive: Path, output: Path):
                 view._tick()
                 line = view._lines[-1]
                 if now - q.started >= reading_seconds(q.units, CATCHUP_RATE) - 0.02:
-                    assert (
-                        abs(
-                            view.canvas.coords(line.item)[0]
-                            - line.origin_x
-                            + line.overflow
-                        )
-                        < 0.1
-                    )
+                    assert view._layer._offsets[-1] == round(line.overflow)
                     if q.current.index == rolling_sample:
                         snapshot("overflow-tail")
             old = q.current

@@ -114,7 +114,7 @@ def main():
         listening = None
         timing = {}
         consume = runtime._consume_event
-        render = runtime.overlay.render
+        render = runtime.overlay.renderer.render_captions
 
         def consume_event(event):
             nonlocal listening
@@ -125,8 +125,8 @@ def main():
                 row.update(start=event.start_seconds, end=event.end_seconds)
             return consume(event)
 
-        def render_overlay():
-            render()
+        def render_overlay(state):
+            render(state)
             if listening is None:
                 return
             now = time.perf_counter() - listening
@@ -138,7 +138,7 @@ def main():
                 timing.setdefault(translation, {}).setdefault("translation", now)
 
         runtime._consume_event = consume_event
-        runtime.overlay.render = render_overlay
+        runtime.overlay.renderer.render_captions = render_overlay
 
         def observe():
             controller = runtime.controller

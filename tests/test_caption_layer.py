@@ -121,14 +121,10 @@ def line(text="Привет", *, x=10, y=20, outline=False):
 
 def test_text_alpha_and_outline_are_independent_of_parent_alpha(surface):
     layer, root, _geometry, native = surface
-    layer.render([line(outline=True)], opacity=0.0)
-    layer._bitmap.paint.assert_called_once_with(
-        layer.window, (600, 160), (line(outline=True),), (0,), 0.0, layer.anchor
-    )
-    assert "-transparentcolor" not in layer.window.values
+    layer.render([line(outline=True)], offsets=(0,), size=(600,160), opacity=0.0)
+    assert layer.window is None and layer._bitmap is None
     assert root.values["-alpha"] == 0.25 and root.calls == []
-    assert ("attach", layer.window, root) in native
-    layer.render([line(outline=True)], opacity=0.5)
+    layer.render([line(outline=True)], offsets=(0,), size=(600, 160), opacity=0.5)
     assert layer._bitmap.paint.call_args.args[4] == 0.5
     assert root.values["-alpha"] == 0.25
 
@@ -158,7 +154,7 @@ def test_outline_bitmap_has_neutral_antialiasing_and_a_clear_background():
 
 def test_marquee_moves_stroke_with_face_but_leaves_fitting_line_stationary(surface):
     layer, _root, _geometry, _native = surface
-    layer.render([line(outline=True), line("短句", x=200, y=80)], opacity=1)
+    layer.render([line(outline=True), line("短句", x=200, y=80)], offsets=(0, 0), size=(600, 160), opacity=1)
     layer.move_offsets([33, 0])
     assert layer._bitmap.paint.call_args.args[2:4] == (
         (line(outline=True), line("短句", x=200, y=80)), (33, 0)
@@ -168,18 +164,18 @@ def test_marquee_moves_stroke_with_face_but_leaves_fitting_line_stationary(surfa
 def test_same_render_keeps_current_marquee_position_without_remap(surface):
     layer, _root, _geometry, _native = surface
     specs = [line(outline=True)]
-    layer.render(specs, opacity=1)
+    layer.render(specs, offsets=(0,), size=(600, 160), opacity=1)
     layer.move_offsets([25])
     calls = list(layer.window.calls)
     paint_calls = list(layer._bitmap.paint.call_args_list)
-    layer.render(specs, opacity=1)
+    layer.render(specs, offsets=(25,), size=(600, 160), opacity=1)
     assert layer._bitmap.paint.call_args_list == paint_calls
     assert layer.window.calls == calls
 
 
 def test_caption_is_above_background_after_mapping_and_owner_reordering(surface):
     layer, root, _geometry, native = surface
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     assert window.above_parent
     assert native.count(("position_above", window, root)) == 1
@@ -196,7 +192,7 @@ def test_caption_is_above_background_after_mapping_and_owner_reordering(surface)
 
 def test_caption_is_native_owned_popup_and_never_tk_transient(surface):
     layer, root, _geometry, native = surface
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     assert ("override", True) in window.calls
     assert not any(isinstance(call, tuple) and call[0] == "transient" for call in window.calls)
@@ -207,7 +203,7 @@ def test_caption_is_native_owned_popup_and_never_tk_transient(surface):
 
 def test_topmost_tracking_never_uses_tk_getter_or_reorders_unchanged_surface(surface):
     layer, root, _geometry, native = surface
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     root.values["-topmost"] = False
     layer.sync_window()
@@ -224,7 +220,7 @@ def test_topmost_tracking_never_uses_tk_getter_or_reorders_unchanged_surface(sur
 
 def test_empty_captions_and_minimized_parent_hide_surface_until_restore(surface):
     layer, root, _geometry, _native = surface
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     root.window_state = "iconic"
     layer.sync_window()
@@ -232,7 +228,7 @@ def test_empty_captions_and_minimized_parent_hide_surface_until_restore(surface)
     root.window_state = "normal"
     layer.sync_window()
     assert window.state() == "normal" and layer.window is window
-    layer.render([], opacity=1)
+    layer.render([], offsets=(), size=(600, 160), opacity=1)
     assert window.state() == "withdrawn" and layer._specs == ()
     layer.sync_window()
     assert window.state() == "withdrawn"
@@ -240,13 +236,13 @@ def test_empty_captions_and_minimized_parent_hide_surface_until_restore(surface)
 
 def test_borderless_transition_recreates_popup_only_after_explicit_resume(surface):
     layer, root, geometry, native = surface
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     layer.prepare_window_change()
     assert not window.exists and layer.window is None
     native.clear()
     geometry[2] = -620
-    layer.render([line("Changed while switching")], opacity=0.5)
+    layer.render([line("Changed while switching")], offsets=(0,), size=(600, 160), opacity=0.5)
     layer.sync_window()
     assert layer.window is None and native == []
     layer.sync_window(resume=True)
@@ -259,7 +255,7 @@ def test_borderless_transition_recreates_popup_only_after_explicit_resume(surfac
 
 def test_native_hidden_popup_restores_even_when_tk_state_is_normal(surface):
     layer, root, _geometry, _native = surface
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     window.visible = False  # Windows hides owned popups when the owner minimizes.
     assert window.state() == "normal"
@@ -275,7 +271,7 @@ def test_caption_pointer_bindings_survive_native_surface_recreation(surface):
     received = []
     handler = received.append
     layer.set_pointer_handlers({"<ButtonPress-1>": handler})
-    layer.render([line()], opacity=1)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
     previous = layer.window
     previous.destroy()
     layer.sync_window()
@@ -288,7 +284,7 @@ def test_caption_pointer_bindings_survive_native_surface_recreation(surface):
 
 def test_close_destroys_owned_surface_and_never_recreates_it(surface):
     layer, _root, _geometry, native = surface
-    layer.render([line(outline=True)], opacity=1)
+    layer.render([line(outline=True)], offsets=(0,), size=(600, 160), opacity=1)
     window = layer.window
     bitmap = layer._bitmap
     layer.close()
@@ -296,7 +292,7 @@ def test_close_destroys_owned_surface_and_never_recreates_it(surface):
     bitmap.close.assert_called_once()
     assert window.calls.count("destroy") == 1
     native.clear()
-    layer.render([line("Later")], opacity=1)
+    layer.render([line("Later")], offsets=(0,), size=(600, 160), opacity=1)
     layer.sync_window(resume=True)
     layer.move_offsets([50])
     assert layer.window is None and layer._bitmap is None
@@ -498,3 +494,50 @@ def test_native_order_keeps_caption_over_hit_surface_and_under_covering_window(n
     assert native.calls[0][:3] == ("position", native.window.hwnd, covering)
     assert native.previous[native.root.hwnd] == hit_surface.hwnd
     assert native.previous[hit_surface.hwnd] == native.window.hwnd
+
+def test_russian_content_change_submits_one_frame_with_last_chinese_offset(surface):
+    layer, _, _, _ = surface
+    ru, zh = line("Первое"), line("长句", y=80)
+    layer.render([ru, zh], offsets=(0, 0), size=(600, 160), opacity=.5)
+    layer.move_offsets([0, 112])
+    layer._bitmap.paint.reset_mock()
+    new_ru = line("Первое слово")
+    layer.render([new_ru, zh], offsets=(0, 112), size=(600, 160), opacity=.5)
+    layer._bitmap.paint.assert_called_once_with(layer.window, (600, 160), (new_ru, zh),
+                                                (0, 112), .5, layer.anchor)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Uses Windows GDI+")
+def test_scroll_cache_matches_uncached_crop_at_tile_boundaries():
+    bitmap = caption_layer.CaptionBitmap()
+    size = (192, 72)
+    buffer = ctypes.c_ubyte * (4 * size[0] * size[1])
+    spec = dict(line("Проверяем длинную строку, которая прокручивается.", x=3, y=8, outline="black"),
+                row=0, overflow=800, band=(0, size[1]))
+    anchor = SimpleNamespace(tk=SimpleNamespace(call=lambda *a: "Segoe UI" if a[0]=="font" else 1.5),
+                             winfo_rgb=lambda color: (0,0,0) if color=="black" else (65535,)*3)
+    rasterize = bitmap._rasterize
+    paint = Mock(wraps=rasterize)
+    try:
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(bitmap, "_rasterize", paint)
+            for offset in (0, 3, 191, 192, 193, 204, 590, 30):
+                cached, reference = buffer(), buffer()
+                bitmap._draw(size, ctypes.cast(cached, ctypes.c_void_p), [spec], [offset], anchor)
+                rasterize(size, reference, spec, offset, anchor)
+                assert bytes(cached) == bytes(reference)
+            assert paint.call_count == 4
+    finally:
+        bitmap.close()
+
+def test_resize_waits_for_layout_before_submitting_new_surface_size(surface):
+    layer, _, geometry, _ = surface
+    layer.render([line()], offsets=(35,), size=(600, 160), opacity=1)
+    geometry[:2] = [730, 170]
+    layer._bitmap.paint.reset_mock()
+    layer.sync_window()
+    layer.move_offsets([36])
+    layer._bitmap.paint.assert_not_called()
+    layer.render([line(x=4)], offsets=(38,), size=(730, 170), opacity=1)
+    layer._bitmap.paint.assert_called_once_with(layer.window, (730, 170), (line(x=4),),
+                                                (38,), 1, layer.anchor)
