@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 
 from live_subtitles.installed_assets import InstalledAssets
 
@@ -17,7 +18,11 @@ def test_validation_checks_content_and_confines_files(tmp_path, monkeypatch):
     manifest.write_text(json.dumps({"format": 1, "files": [entry]}))
     assets = InstalledAssets(tmp_path)
     assert assets.refresh(verify=True).ready
+    stamp = model.stat().st_mtime_ns
     model.write_bytes(b"new")
+    # Same-size writes can share a timestamp on Windows CI.
+    os.utime(model, ns=(stamp, stamp))
+    assert model.stat().st_mtime_ns == stamp
     assert not assets.refresh(verify=True).ready
     entry["path"] = "../outside"
     manifest.write_text(json.dumps({"format": 1, "files": [entry]}))

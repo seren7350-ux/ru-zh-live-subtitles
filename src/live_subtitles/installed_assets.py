@@ -1,6 +1,5 @@
 """Inspect the one local asset set shared by the overlay, worker and installer."""
 from dataclasses import dataclass
-from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -42,15 +41,6 @@ class InstalledAssetsReport:
         return not self.missing_models
 
 
-@lru_cache(maxsize=128)
-def _digest(path, size, modified):
-    with path.open("rb") as stream:
-        digest = hashlib.sha256()
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 class InstalledAssets:
     def __init__(self, directory=None):
         self.directory = (directory or asset_directory()).resolve()
@@ -69,10 +59,10 @@ class InstalledAssets:
                 if not path.is_relative_to(self.directory):
                     raise ValueError("Asset entry outside installation")
                 try:
-                    stat = path.stat()
-                    valid = stat.st_size == entry["bytes"] and path.is_file()
+                    valid = path.stat().st_size == entry["bytes"] and path.is_file()
                     if valid and verify:
-                        valid = _digest(path, stat.st_size, stat.st_mtime_ns) == entry["sha256"]
+                        with path.open("rb") as stream:
+                            valid = hashlib.file_digest(stream, "sha256").hexdigest() == entry["sha256"]
                 except OSError:
                     valid = False
                 if not valid:
