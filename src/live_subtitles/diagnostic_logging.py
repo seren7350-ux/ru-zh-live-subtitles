@@ -125,6 +125,21 @@ class _PrivacyFormatter(logging.Formatter):
         )
 
 
+class _PrivateFileHandler(RotatingFileHandler):
+    _ru_zh_handler = True
+    failures = 0
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        # The default error handler prints the unformatted message and args
+        # to stderr, bypassing caption redaction when a write or rotation fails.
+        self.failures += 1
+
+
+def diagnostic_write_failures() -> int | None:
+    """Return a counter for the active file, or None when logging is unavailable."""
+    return next((h.failures for h in diagnostic_logger().handlers if isinstance(h, _PrivateFileHandler)), None)
+
+
 def configure_diagnostic_logging(
     *, filename: str = LOG_FILENAME, session_id: str | None = None
 ) -> logging.Logger:
@@ -147,29 +162,36 @@ def configure_diagnostic_logging(
     logger = logging.getLogger(LOGGER_NAME)
     logger.setLevel(logging.INFO)
     logger.propagate = False
+    try:
+        _configure_file(logger, filename, session_id)
+    except (OSError, RuntimeError):
+        # A blocked log directory must not prevent either process from starting.
+        return diagnostic_logger()
+    return logger
+
+
+def _configure_file(logger: logging.Logger, filename: str, session_id: str | None) -> None:
     destination = log_directory()
     destination.mkdir(parents=True, exist_ok=True)
     log_path = (destination / filename).resolve()
     for existing in tuple(logger.handlers):
-        if not isinstance(existing, RotatingFileHandler) or not getattr(existing, "_ru_zh_handler", False):
+        if not isinstance(existing, _PrivateFileHandler):
             continue
         if Path(existing.baseFilename) == log_path:
             if session_id is not None:
                 existing.setFormatter(_PrivacyFormatter(session_id))
-            return logger
+            return
         logger.removeHandler(existing)
         existing.close()
-    handler = RotatingFileHandler(
+    handler = _PrivateFileHandler(
         log_path,
         maxBytes=MAX_LOG_BYTES,
         backupCount=LOG_BACKUP_COUNT,
         encoding="utf-8",
     )
-    handler._ru_zh_handler = True  # type: ignore[attr-defined]
     handler.setLevel(logging.INFO)
     handler.setFormatter(_PrivacyFormatter(session_id))
     logger.addHandler(handler)
-    return logger
 
 
 def diagnostic_logger() -> logging.Logger:

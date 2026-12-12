@@ -18,7 +18,7 @@ import urllib.request
 from .devices import Adapter, HIDDEN, Reason, TranslationRuntime, backend_environment
 
 if TYPE_CHECKING:
-    from .windows_job import ChildProcessJob
+    from ..windows_job import ChildProcessJob
 
 
 class OffloadUnconfirmed(RuntimeError):
@@ -126,8 +126,8 @@ class LlamaServer:
             env=child_env, creationflags=HIDDEN)
         try:
             if os.name == "nt":
-                from .windows_job import ChildProcessJob
-                self._job = ChildProcessJob(self.child)
+                from ..windows_job import ChildProcessJob
+                self._job = ChildProcessJob(int(getattr(self.child, "_handle")))
             if placement:
                 assert self.child.stderr is not None
                 reader = threading.Thread(target=placement.read, args=(self.child.stderr,),

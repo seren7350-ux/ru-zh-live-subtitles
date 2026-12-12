@@ -65,6 +65,8 @@ def test_ordinary_or_quoted_repetitions_are_preserved(translator, monkeypatch, s
     [{"choices": [{"message": {"content": None}, "finish_reason": "stop"}]}],
     [completion("哈" * 40), completion("哈" * 40)],
     [completion("不完整", "length")],
+    [completion("半\0句")],
+    [completion("半\ud802句")],
 ])
 def test_bad_completion_only_fails_that_cue(translator, monkeypatch, bad_responses):
     pipeline = UnifiedPipeline()
@@ -168,6 +170,21 @@ def test_gpu_probe_requires_verified_plugin_and_available_discrete_memory(tmp_pa
     assert devices.probe(executable, env, "auto") == Adapter("Vulkan2", "NVIDIA GPU", 6000, False)
     assert probe.call_args.kwargs["env"]["GGML_BACKEND_PATH"] == str(plugin)
     assert "GGML_BACKEND_PATH" not in env
+
+
+def test_cpu_disconnect_restarts_once_for_the_same_confirmed_source(translator, monkeypatch):
+    from urllib.error import URLError
+
+    translator.runtime = TranslationRuntime("cpu", reason=Reason.FORCED_CPU)
+    request = Mock(side_effect=[ConnectionResetError(), completion("恢复。"),
+                                URLError(ConnectionRefusedError()), ConnectionResetError()])
+    monkeypatch.setattr(translator.server, "request", request)
+    assert translator.translate("Восстановление.") == "恢复。"
+    assert request.call_args_list[0] == request.call_args_list[1]
+    with pytest.raises(ConnectionError):
+        translator.translate("Дальше.")
+    assert request.call_count == 4
+    assert translator._cpu_reason is None
 
 
 def test_translation_retries_confirmed_cue_on_cpu_after_gpu_disconnect(translator, monkeypatch):

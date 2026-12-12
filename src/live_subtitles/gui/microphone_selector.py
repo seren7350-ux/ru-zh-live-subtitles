@@ -29,7 +29,8 @@ class MicrophoneChoice:
 
     def name(self, language: str) -> str:
         if not self.available:
-            return f"#{self.device_index} · {translate('Unavailable', language)}"
+            name = f"#{self.device_index}" if self.device_index is not None else self.label
+            return f"{name} · {translate('Unavailable', language)}"
         if self.device_index is None:
             return translate(self.label, language)
         return self.device.name if self.device else self.label
@@ -102,6 +103,7 @@ class MicrophoneSelectorModel:
         self.selected_index = selected_index
         self._enumerate_devices = enumerate_devices
         self._selected_device: AudioDevice | None = None
+        self._pending_preference: tuple[str, str] | None = None
         self._unique_name = False
         self._devices: tuple[AudioDevice, ...] = ()
         self._query_error: str | None = None
@@ -113,18 +115,27 @@ class MicrophoneSelectorModel:
         return self._has_refreshed
 
     def preference_name(self) -> str:
+        if self._pending_preference:
+            return self._pending_preference[0]
         return self._selected_device.name if self._selected_device else ""
 
-    def restore_name(self, name: str) -> bool:
-        """Never reuse a stale numeric index or guess between duplicate names."""
+    def preference_host_api(self) -> str:
+        if self._pending_preference:
+            return self._pending_preference[1]
+        return self._selected_device.host_api if self._selected_device else ""
+
+    def restore_name(self, name: str, host_api: str = "") -> bool:
+        """Keep a missing preference until refresh succeeds or the user picks another input."""
+        self.selected_index = None
+        self._selected_device = None
+        self._pending_preference = (name, host_api)
         self.refresh()
-        matches = [d for d in self._devices if d.name == name]
-        self.select(matches[0].index if len(matches) == 1 else None)
-        return len(matches) == 1
+        return self._selected_device is not None
 
     def select(self, device_index: int | None) -> MicrophoneSelectorSnapshot:
         """Select by index only; callers decide when mutation is permitted."""
 
+        self._pending_preference = None
         self.selected_index = device_index
         self._remember(next((d for d in self._devices if d.index == device_index), None))
         return self.snapshot()
@@ -147,7 +158,13 @@ class MicrophoneSelectorModel:
         else:
             self._query_error = None
             self._query_error_type = None
-            if self._selected_device is None:
+            if self._pending_preference:
+                name, api = self._pending_preference
+                matches = [d for d in self._devices if d.name == name and (not api or d.host_api == api)]
+                if len(matches) == 1:
+                    self._remember(matches[0])
+                    self._pending_preference = None
+            elif self._selected_device is None:
                 self._remember(next((d for d in self._devices if d.index == self.selected_index), None))
             else:
                 matches = [d for d in self._devices if self._selected_device.same_endpoint_name(d)]
@@ -182,12 +199,12 @@ class MicrophoneSelectorModel:
             ),
             -1,
         )
-        selected_available = selected_position >= 0
-        if self.selected_index is not None and not selected_available:
+        selected_available = selected_position >= 0 and self._pending_preference is None
+        if not selected_available:
             choices.append(
                 MicrophoneChoice(
                     self.selected_index,
-                    f"{self.selected_index} — unavailable",
+                    self.preference_name() or f"#{self.selected_index}",
                     available=False,
                 )
             )
@@ -198,13 +215,13 @@ class MicrophoneSelectorModel:
             status = f"Unable to query microphone devices: {self._query_error}"
         elif not self._devices:
             status = "No microphone input devices are available."
-        elif self.selected_index is None and not any(d.is_default for d in self._devices):
-            status = "No default microphone. Choose an input above."
-        elif self.selected_index is not None and not selected_available:
+        elif not selected_available:
             status = (
                 "Selected microphone is no longer available. "
                 "Refresh and choose another device."
             )
+        elif self.selected_index is None and not any(d.is_default for d in self._devices):
+            status = "No default microphone. Choose an input above."
         else:
             problem = False
             selected_label = choices[selected_position].label

@@ -39,6 +39,8 @@ def _completion(response) -> tuple[str, str]:
     text = message.get("content") if isinstance(message, dict) else None
     if not isinstance(text, str) or not text.strip():
         raise RuntimeError("Local translator returned an empty completion.")
+    if re.search(r"[\0\ud800-\udfff]", text):
+        raise RuntimeError("Local translator returned invalid subtitle text.")
     reason = choice.get("finish_reason")
     if reason not in ("stop", "length"):
         raise RuntimeError("Local translator did not finish the completion.")
@@ -119,18 +121,22 @@ class HyTranslator:
         return self.total_load_seconds
 
     def _complete(self, payload: dict, speculative: bool) -> tuple[str, str]:
-        """Retry a confirmed request once on CPU, including a repetition retry."""
+        """Recover a confirmed cue once if its server disconnects."""
         path = "/v1/chat/completions"
-        retry = not speculative and self.actual_device != "cpu"
+        retry = not speculative
         while True:
             try:
                 return _completion(self.server.request(path, payload, timeout=5 if speculative else 60))
-            except OSError:
-                if self.actual_device != "cpu":
+            except OSError as exc:
+                accelerated = self.actual_device != "cpu"
+                if accelerated:
                     self._cpu_reason = Reason.DISCONNECTED
                 self._publish(TranslationRuntime("", reason=self._cpu_reason))
                 self.server.close()
-                if not retry:
+                # A reset can lose a cue on either backend. Do not double a
+                # CPU timeout or retry speculation while speech is arriving.
+                disconnected = isinstance(getattr(exc, "reason", exc), ConnectionError)
+                if not retry or not (accelerated or disconnected):
                     raise
                 retry = False
                 self.prepare()

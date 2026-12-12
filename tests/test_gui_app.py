@@ -418,6 +418,59 @@ def test_rechecking_files_does_not_replace_active_session(runtime, tmp_path):
     assert gui.state.stopping
 
 
+def test_explicit_model_check_verifies_content_off_tk_and_recovers(monkeypatch, tmp_path):
+    import hashlib
+    import json
+    import threading
+    import time
+
+    monkeypatch.setattr(app, "SubtitleOverlay", FakeOverlay)
+    monkeypatch.setattr("live_subtitles.installed_assets.REQUIRED_FILES", {"model"})
+    entry = {"path": "model", "bytes": 3, "sha256": hashlib.sha256(b"old").hexdigest()}
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": 1, "files": [entry]}))
+    model = tmp_path / "model"
+    model.write_bytes(b"new")
+    entered, release = threading.Event(), threading.Event()
+    digest = hashlib.file_digest
+
+    def slow_digest(*args):
+        entered.set()
+        release.wait(3)
+        return digest(*args)
+
+    monkeypatch.setattr(hashlib, "file_digest", slow_digest)
+    root = FakeRoot()
+    gui = app.GuiRuntime(root, SubtitleViewState(), FakeController(), ui_poll_ms=50,
+                         model_assets=app.InstalledAssets(tmp_path))
+    models = gui.overlay.callbacks["models"]
+    assert models.snapshot().ready and not models.snapshot().verified
+    assert not entered.is_set()
+
+    def finish():
+        deadline = time.monotonic() + 3
+        while gui.state.checking_assets:
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+            root.after_calls.pop(0)[1]()
+
+    try:
+        models.recheck()
+        models.recheck()
+        assert entered.wait(1) and len(root.after_calls) == 1
+        root.after_calls.pop(0)[1]()
+        assert gui.state.checking_assets and len(root.after_calls) == 1
+    finally:
+        release.set()
+    finish()
+    assert models.snapshot().missing_models == (AssetProblem("model"),)
+    assert gui.state.status == "Model setup required"
+    model.write_bytes(b"old")
+    models.recheck()
+    finish()
+    assert models.snapshot().verified and gui.state.status == "Ready"
+    assert not gui.state.latest_error
+
+
 def test_invalid_microphone_blocks_start_before_preparing_or_process_creation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -497,6 +550,37 @@ def test_stop_requests_nonfatal_stop(runtime: tuple[app.GuiRuntime, FakeRoot, Fa
     gui.stop()
     assert controller.stop_reasons == ["user requested stop"]
     assert gui.state.status == "Stopping..."
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_stop_recovers_from_a_wedged_engine_without_closing_or_killing_the_next_session(runtime, explicit):
+    gui, root, controller = runtime
+    now = 10.0
+    gui.clock = lambda: now
+    gui.start()
+    if explicit:
+        gui.stop()
+    else:
+        controller.events.put(StoppedEvent("final cleanup", now))
+        gui.poll()
+    now += 34
+    gui.poll()
+    assert not controller.terminated
+    gui.stop()
+    now += 2
+    gui.poll()
+    assert controller.terminated == 1
+    now += 4
+    gui.poll()
+    assert controller.killed == 1 and not root.destroyed
+    controller.running = False
+    gui.poll()
+    assert "timed out" in gui.state.latest_error
+    gui.start()
+    now += 200
+    gui.poll()
+    assert controller.running and controller.terminated == controller.killed == 1
+    assert not gui.state.latest_error
 
 
 def test_close_is_nonblocking_and_uses_after(runtime: tuple[app.GuiRuntime, FakeRoot, FakeController]) -> None:
@@ -637,6 +721,26 @@ def test_clear_discards_only_pending_display_and_does_not_replay_old_text(runtim
     gui.poll()
     assert not gui.state.visible_entries and not gui.state.reading.pending
     assert len(Path(gui.state.srt_path).read_text("utf8").strip().split("\n\n")) == 2
+
+
+def test_clear_keeps_late_translation_in_archive_but_out_of_screen_and_search(runtime):
+    gui, _, controller = runtime
+    gui.start()
+    controller.events.put(RussianConfirmed(1, "Раз.", 1, 2, 2))
+    gui.poll()
+    gui.clear()
+    controller.events.put(SubtitleEvent(1, "Раз.", "一。", .5, .1, .2, 3, 1, 2))
+    gui.poll()
+    assert not gui.state.entries and not gui.state.chinese_line and not gui.state.russian_line
+    assert "Раз.\n一。" in Path(gui.state.srt_path).read_text("utf8")
+    controller.events.put(SubtitleEvent(2, "Два.", "二。", .5, .1, .2, 4, 2, 3))
+    gui.poll()
+    assert gui.state.chinese_line == "二。"
+    controller.running = False
+    gui.start()
+    controller.events.put(SubtitleEvent(1, "Раз.", "一。", .5, .1, .2, 3, 1, 2))
+    gui.poll()
+    assert gui.state.chinese_line == "一。"
 
 
 def test_segment_error_keeps_previous_subtitle(runtime: tuple[app.GuiRuntime, FakeRoot, FakeController]) -> None:
@@ -1081,7 +1185,7 @@ def test_srt_creation_failure_keeps_live_captions_and_latches_warning(runtime, m
     gui.poll()
     assert controller.running and not controller.stop_reasons
     assert gui.state.entries[0].index == 1
-    assert gui.state.srt_error.startswith("SRT saving failed")
+    assert gui.state.srt_error == "SRT saving failed for both Russian and bilingual captions."
     assert gui.state.srt_path == "" and gui.exit_code == 2
     gui.clear()
     assert gui.state.srt_error.startswith("SRT saving failed")
@@ -1157,6 +1261,23 @@ def test_failed_srt_leaves_other_language_archive_writable(runtime, monkeypatch,
     gui.poll()
     assert gui.exit_code == 2 and gui.state.russian_line == "Один"
     assert failed.path.read_bytes() == b"" and "Один" in surviving.path.read_text("utf8")
+
+
+def test_archive_failures_in_separate_polls_keep_both_warnings_until_restart(runtime, monkeypatch):
+    gui, _, controller = runtime
+    gui.start()
+    for file in (gui.archive.source, gui.archive.bilingual):
+        monkeypatch.setattr(file, "append", Mock(side_effect=OSError("storage full")))
+    controller.events.put(RussianConfirmed(1, "Один", 1, 2, 0))
+    gui.poll()
+    assert gui.state.srt_error == "SRT saving failed for Russian captions."
+    controller.events.put(SubtitleEvent(1, "Один", "一", 1, .1, .2, 1, 1, 2))
+    gui.poll()
+    assert "both Russian and bilingual" in gui.state.srt_error
+    assert controller.running and gui.state.chinese_line == "一"
+    controller.running = False
+    gui.start()
+    assert not gui.state.srt_error
 
 
 def test_missing_audio_timing_is_not_replaced_by_translation_completion(runtime) -> None:

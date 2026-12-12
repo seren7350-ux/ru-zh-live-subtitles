@@ -1,0 +1,1271 @@
+{
+  "baseline": "badd864c6409ed6887180847f24aff0ad8c50558",
+  "candidate_source_sha256": "8ef5414f22c48ab5b80e35dc8e225e3767d1f81ac7ba7b1d9a47cafc55baa666",
+  "source_files": 73,
+  "environment": {
+    "windows": "11 x64 build 26300",
+    "cpu": "Intel Core i7-13700H",
+    "memory_gib": 16,
+    "translation_gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "python": "3.11.9",
+    "pyinstaller": "6.21.0"
+  },
+  "audio": {
+    "lecture_revision": "a25340ff06f52197571e93bed55435d57f4825ca",
+    "parquet_sha256": "a74e4be0a6683eae8f46ee18d8c1e868955353016560eb736f64a1b839e57782",
+    "soak_sequence": "zaliznyak + savvateev, repeated to reach 7200 s",
+    "fleurs_revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "fleurs_seconds": 281.88,
+    "fleurs_split": "test",
+    "fleurs_count": 24,
+    "fleurs_ordered_hashes_sha256": "82557d5f372cfe13566b54772e096dbab60e7b0d831a78cebca5233d99608482",
+    "partial_wav_samples": 384091,
+    "partial_wav_sha256": "868e475c27d8455eeff8425113f3fb1c429b63fd8d621151f344dd59f385660d"
+  },
+  "installer": {
+    "embedded_version": "0.9.1",
+    "published": false,
+    "sha256": "9bdd8220f8b5e8e82a881c87e52103084821a5845bb44e658d05e428094931dc",
+    "bytes": 17959256,
+    "exe_sha256": "19be192834e1bf790401084fef6968edf927e04c6b718c7824e388e3b684079d",
+    "app_bytes": 5705643,
+    "manifest_sha256": "406b7aac16d86903bd890bb237baf553be2d2622da572ea807d2fc3d79f1a624",
+    "verified_modules": 72,
+    "installed_files": 1128,
+    "installed_bytes": 3062903618,
+    "reused_components": 5,
+    "files_mismatched": 0
+  },
+  "replays": {
+    "base": {
+      "seconds": 1320,
+      "elapsed": 1345.50572,
+      "exitcode": 0,
+      "gui_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "peak_tree_private_mib": 5942.29297,
+      "peak_tree_rss_mib": 2534.20703,
+      "replay_tree_cpu_seconds": 661.73438,
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "translation_backends": [
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        }
+      ],
+      "passed": true,
+      "checks": {
+        "clean_exit": true,
+        "all_blocks": true,
+        "continuous": true,
+        "all_sources": true,
+        "all_translations": true,
+        "same_filename": true,
+        "valid_timeline": true,
+        "complete_cues": true,
+        "no_backlog": true,
+        "delivered": true,
+        "drained": true
+      },
+      "audio_seconds": 1320.0,
+      "sources": 153,
+      "bilingual": 153,
+      "first_preview_after_speech_start": {
+        "n": 124,
+        "median": 1.65785,
+        "p95": 3.46875
+      },
+      "source_display_after_speech_end": {
+        "n": 153,
+        "median": 0.72579,
+        "p95": 1.2787
+      },
+      "translation_display_after_speech_end": {
+        "n": 153,
+        "median": 1.67085,
+        "p95": 6.52791
+      },
+      "capture": {
+        "captured_blocks": 41250,
+        "processed_blocks": 41250,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_high_watermark": 13,
+        "queue_capacity": 320,
+        "empty_transcripts": 3,
+        "forced_segments": 34,
+        "microphone_closed": true,
+        "worker_exited": true
+      },
+      "translation": {
+        "successful_segments": 153,
+        "failed_segments": 0,
+        "skipped_segments": 0,
+        "queue_high_watermark": 1,
+        "queue_capacity": 8,
+        "pretranslations": 264,
+        "pretranslation_hits": 105,
+        "median_chinese_latency_seconds": 0.70792,
+        "p95_chinese_latency_seconds": 1.78958,
+        "worker_exited": true
+      },
+      "gui": {
+        "events_enqueued": 1340,
+        "events_dequeued": 1340,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 153,
+        "preview_updates": 1025,
+        "maximum_mainloop_delay_seconds": 0.37787
+      },
+      "srt_sha256": {
+        "bilingual": "c737e06e2e96a8b20eb99a6672d39fc434af91fb5dca4cbe5fb64d3edd587a0a",
+        "russian": "153669a1994cf99efea235c943532eb769cba1cdeebe0c6472e651c1475496ad"
+      },
+      "chinese_display_tail": {
+        "over_ten_seconds": 1,
+        "maximum_seconds": 10.05743,
+        "p99_seconds": 8.7193
+      }
+    },
+    "final": {
+      "seconds": 1320,
+      "elapsed": 1342.60687,
+      "exitcode": 0,
+      "gui_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "peak_tree_private_mib": 5947.47656,
+      "peak_tree_rss_mib": 2549.25781,
+      "replay_tree_cpu_seconds": 470.78125,
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "translation_backends": [
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        }
+      ],
+      "passed": true,
+      "checks": {
+        "clean_exit": true,
+        "all_blocks": true,
+        "continuous": true,
+        "all_sources": true,
+        "all_translations": true,
+        "same_filename": true,
+        "valid_timeline": true,
+        "complete_cues": true,
+        "no_backlog": true,
+        "delivered": true,
+        "drained": true,
+        "baseline_prefix": true
+      },
+      "audio_seconds": 1320.0,
+      "sources": 153,
+      "bilingual": 153,
+      "first_preview_after_speech_start": {
+        "n": 124,
+        "median": 1.6063,
+        "p95": 3.42308
+      },
+      "source_display_after_speech_end": {
+        "n": 153,
+        "median": 0.65481,
+        "p95": 1.1974
+      },
+      "translation_display_after_speech_end": {
+        "n": 153,
+        "median": 1.59001,
+        "p95": 6.35727
+      },
+      "baseline": {
+        "baseline_cues": 153,
+        "comparable": 153,
+        "identical": 153
+      },
+      "capture": {
+        "captured_blocks": 41250,
+        "processed_blocks": 41250,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_high_watermark": 6,
+        "queue_capacity": 320,
+        "empty_transcripts": 3,
+        "forced_segments": 34,
+        "microphone_closed": true,
+        "worker_exited": true
+      },
+      "translation": {
+        "successful_segments": 153,
+        "failed_segments": 0,
+        "skipped_segments": 0,
+        "queue_high_watermark": 1,
+        "queue_capacity": 8,
+        "pretranslations": 264,
+        "pretranslation_hits": 105,
+        "median_chinese_latency_seconds": 0.62773,
+        "p95_chinese_latency_seconds": 1.61308,
+        "worker_exited": true
+      },
+      "gui": {
+        "events_enqueued": 1340,
+        "events_dequeued": 1340,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 153,
+        "preview_updates": 1025,
+        "maximum_mainloop_delay_seconds": 0.31244
+      },
+      "srt_sha256": {
+        "bilingual": "c737e06e2e96a8b20eb99a6672d39fc434af91fb5dca4cbe5fb64d3edd587a0a",
+        "russian": "153669a1994cf99efea235c943532eb769cba1cdeebe0c6472e651c1475496ad"
+      },
+      "chinese_display_tail": {
+        "over_ten_seconds": 0,
+        "maximum_seconds": 9.84293,
+        "p99_seconds": 8.58649
+      }
+    },
+    "soak": {
+      "seconds": 7200,
+      "elapsed": 7221.86538,
+      "exitcode": 0,
+      "gui_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "peak_tree_private_mib": 6137.78906,
+      "peak_tree_rss_mib": 2671.02734,
+      "replay_tree_cpu_seconds": 3685.09375,
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "translation_backends": [
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        }
+      ],
+      "passed": true,
+      "checks": {
+        "clean_exit": true,
+        "all_blocks": true,
+        "continuous": true,
+        "all_sources": true,
+        "all_translations": true,
+        "same_filename": true,
+        "valid_timeline": true,
+        "complete_cues": true,
+        "no_backlog": true,
+        "delivered": true,
+        "drained": true,
+        "baseline_prefix": true
+      },
+      "audio_seconds": 7200.0,
+      "sources": 867,
+      "bilingual": 867,
+      "first_preview_after_speech_start": {
+        "n": 720,
+        "median": 1.50346,
+        "p95": 3.24316
+      },
+      "source_display_after_speech_end": {
+        "n": 867,
+        "median": 0.72603,
+        "p95": 1.34518
+      },
+      "translation_display_after_speech_end": {
+        "n": 867,
+        "median": 1.91381,
+        "p95": 6.76942
+      },
+      "baseline": {
+        "baseline_cues": 153,
+        "comparable": 152,
+        "identical": 152
+      },
+      "resources": {
+        "samples": 707,
+        "window_seconds": 7071.39788,
+        "processes": {
+          "gui": {
+            "private_mib": {
+              "min": 656.227,
+              "max": 668.75,
+              "first": 656.531,
+              "last": 668.75
+            },
+            "rss_mib": {
+              "min": 44.652,
+              "max": 79.129,
+              "first": 75.672,
+              "last": 68.559
+            },
+            "handles": {
+              "min": 323,
+              "max": 327,
+              "first": 327,
+              "last": 323
+            },
+            "average_cpu_cores": 0.04946,
+            "gdi": {
+              "min": 147,
+              "max": 147,
+              "first": 147,
+              "last": 147
+            },
+            "user": {
+              "min": 49,
+              "max": 51,
+              "first": 49,
+              "last": 49
+            }
+          },
+          "worker": {
+            "private_mib": {
+              "min": 2835.484,
+              "max": 2841.949,
+              "first": 2838.488,
+              "last": 2841.645
+            },
+            "rss_mib": {
+              "min": 985.566,
+              "max": 2115.402,
+              "first": 2113.109,
+              "last": 1062.309
+            },
+            "handles": {
+              "min": 293,
+              "max": 297,
+              "first": 296,
+              "last": 294
+            },
+            "average_cpu_cores": 0.3962
+          },
+          "mt": {
+            "private_mib": {
+              "min": 2561.383,
+              "max": 2625.574,
+              "first": 2561.383,
+              "last": 2625.574
+            },
+            "rss_mib": {
+              "min": 98.523,
+              "max": 468.434,
+              "first": 456.445,
+              "last": 125.141
+            },
+            "handles": {
+              "min": 420,
+              "max": 425,
+              "first": 424,
+              "last": 420
+            },
+            "average_cpu_cores": 0.06791
+          }
+        }
+      },
+      "capture": {
+        "captured_blocks": 225000,
+        "processed_blocks": 225000,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_high_watermark": 17,
+        "queue_capacity": 320,
+        "empty_transcripts": 16,
+        "forced_segments": 173,
+        "microphone_closed": true,
+        "worker_exited": true
+      },
+      "translation": {
+        "successful_segments": 867,
+        "failed_segments": 0,
+        "skipped_segments": 0,
+        "queue_high_watermark": 1,
+        "queue_capacity": 8,
+        "pretranslations": 1448,
+        "pretranslation_hits": 606,
+        "median_chinese_latency_seconds": 0.71094,
+        "p95_chinese_latency_seconds": 1.89306,
+        "worker_exited": true
+      },
+      "gui": {
+        "events_enqueued": 7684,
+        "events_dequeued": 7684,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 867,
+        "preview_updates": 5941,
+        "maximum_mainloop_delay_seconds": 0.31308
+      },
+      "srt_sha256": {
+        "bilingual": "d17813e5685d5d69e6456b154b4c26177e43c6567aa68b75e3a28f0217c3b8d6",
+        "russian": "4312c6057dadb881b38b93e24f19e983d363349bc6d3d645d14e56d46c776693"
+      },
+      "source_sha256": "0f78d54fd88ff5716785d9de3d6e6346503b37fe30aa0a8fa7613ad4766316be",
+      "chinese_display_tail": {
+        "over_ten_seconds": 2,
+        "maximum_seconds": 10.23408,
+        "p99_seconds": 8.81416
+      },
+      "private_mib_median_by_ten_minutes": {
+        "gui": [
+          657.9,
+          659.4,
+          660.1,
+          660.5,
+          661.2,
+          662.2,
+          663.2,
+          664.2,
+          665.7,
+          666.7,
+          667.8,
+          668.8
+        ],
+        "worker": [
+          2839.8,
+          2840.2,
+          2840.4,
+          2840.4,
+          2840.6,
+          2840.9,
+          2840.9,
+          2841.9,
+          2840.9,
+          2840.9,
+          2841.4,
+          2841.6
+        ],
+        "mt": [
+          2571.8,
+          2607.0,
+          2610.8,
+          2613.1,
+          2616.8,
+          2616.9,
+          2621.8,
+          2622.0,
+          2622.2,
+          2625.6,
+          2625.6,
+          2625.6
+        ]
+      }
+    },
+    "endurance": {
+      "seconds": 7200,
+      "elapsed": 7219.72094,
+      "exitcode": 0,
+      "gui_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "peak_tree_private_mib": 6084.74609,
+      "peak_tree_rss_mib": 2613.80469,
+      "replay_tree_cpu_seconds": 2637.57812,
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "translation_backends": [
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        }
+      ],
+      "passed": true,
+      "checks": {
+        "clean_exit": true,
+        "all_blocks": true,
+        "continuous": true,
+        "all_sources": true,
+        "all_translations": true,
+        "same_filename": true,
+        "valid_timeline": true,
+        "complete_cues": true,
+        "no_backlog": true,
+        "delivered": true,
+        "drained": true,
+        "baseline_prefix": true
+      },
+      "audio_seconds": 7200.0,
+      "sources": 867,
+      "bilingual": 867,
+      "first_preview_after_speech_start": {
+        "n": 720,
+        "median": 1.42861,
+        "p95": 3.18922
+      },
+      "source_display_after_speech_end": {
+        "n": 867,
+        "median": 0.65775,
+        "p95": 1.28472
+      },
+      "translation_display_after_speech_end": {
+        "n": 867,
+        "median": 1.76741,
+        "p95": 6.65572
+      },
+      "baseline": {
+        "baseline_cues": 153,
+        "comparable": 152,
+        "identical": 152
+      },
+      "resources": {
+        "samples": 707,
+        "window_seconds": 7071.19945,
+        "processes": {
+          "gui": {
+            "private_mib": {
+              "min": 656.328,
+              "max": 671.68,
+              "first": 657.316,
+              "last": 671.348
+            },
+            "rss_mib": {
+              "min": 51.773,
+              "max": 81.238,
+              "first": 76.75,
+              "last": 54.695
+            },
+            "handles": {
+              "min": 325,
+              "max": 329,
+              "first": 329,
+              "last": 325
+            },
+            "average_cpu_cores": 0.04236,
+            "gdi": {
+              "min": 147,
+              "max": 147,
+              "first": 147,
+              "last": 147
+            },
+            "user": {
+              "min": 52,
+              "max": 55,
+              "first": 52,
+              "last": 52
+            }
+          },
+          "worker": {
+            "private_mib": {
+              "min": 2771.789,
+              "max": 2778.371,
+              "first": 2775.227,
+              "last": 2776.316
+            },
+            "rss_mib": {
+              "min": 999.27,
+              "max": 2068.273,
+              "first": 2067.113,
+              "last": 1004.109
+            },
+            "handles": {
+              "min": 293,
+              "max": 296,
+              "first": 296,
+              "last": 294
+            },
+            "average_cpu_cores": 0.25468
+          },
+          "mt": {
+            "private_mib": {
+              "min": 2564.211,
+              "max": 2633.348,
+              "first": 2564.211,
+              "last": 2633.348
+            },
+            "rss_mib": {
+              "min": 118.445,
+              "max": 461.785,
+              "first": 458.676,
+              "last": 134.262
+            },
+            "handles": {
+              "min": 420,
+              "max": 424,
+              "first": 424,
+              "last": 420
+            },
+            "average_cpu_cores": 0.06869
+          }
+        }
+      },
+      "capture": {
+        "captured_blocks": 225000,
+        "processed_blocks": 225000,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_high_watermark": 7,
+        "queue_capacity": 320,
+        "empty_transcripts": 16,
+        "forced_segments": 173,
+        "microphone_closed": true,
+        "worker_exited": true
+      },
+      "translation": {
+        "successful_segments": 867,
+        "failed_segments": 0,
+        "skipped_segments": 0,
+        "queue_high_watermark": 1,
+        "queue_capacity": 8,
+        "pretranslations": 1454,
+        "pretranslation_hits": 606,
+        "median_chinese_latency_seconds": 0.63246,
+        "p95_chinese_latency_seconds": 1.75132,
+        "worker_exited": true
+      },
+      "gui": {
+        "events_enqueued": 7696,
+        "events_dequeued": 7696,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 867,
+        "preview_updates": 5953,
+        "maximum_mainloop_delay_seconds": 0.32604
+      },
+      "srt_sha256": {
+        "bilingual": "2da0acbb647f789110278497da59cdc4947a149d058c4a67e8ad695a6bb464f0",
+        "russian": "524ec213611bbdaabbac77e92c32c8793b2c421d4d892fce4df90581bbcb616d"
+      },
+      "chinese_display_tail": {
+        "over_ten_seconds": 0,
+        "maximum_seconds": 9.9945,
+        "p99_seconds": 8.66359
+      },
+      "private_mib_median_by_ten_minutes": {
+        "gui": [
+          657.4,
+          659.2,
+          661.1,
+          662.9,
+          664.6,
+          665.6,
+          666.5,
+          667.7,
+          668.7,
+          669.4,
+          670.1,
+          671.1
+        ],
+        "worker": [
+          2776.7,
+          2777.1,
+          2776.9,
+          2776.8,
+          2777.0,
+          2777.7,
+          2777.5,
+          2777.0,
+          2777.6,
+          2777.8,
+          2777.8,
+          2777.4
+        ],
+        "mt": [
+          2573.0,
+          2575.4,
+          2610.9,
+          2613.1,
+          2616.5,
+          2616.6,
+          2621.4,
+          2621.6,
+          2621.7,
+          2629.2,
+          2629.3,
+          2633.3
+        ]
+      }
+    },
+    "restart": {
+      "seconds": 52,
+      "elapsed": 71.7877,
+      "exitcode": 0,
+      "gui_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "peak_tree_private_mib": 5874.68359,
+      "peak_tree_rss_mib": 3032.72656,
+      "replay_tree_cpu_seconds": 18.53125,
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 2,
+      "translation_backends": [
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": "",
+          "gpu_layers": 0,
+          "badge": "…",
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        }
+      ],
+      "passed": true,
+      "checks": {
+        "clean_exit": true,
+        "all_blocks": true,
+        "continuous": true,
+        "all_sources": true,
+        "all_translations": true,
+        "same_filename": true,
+        "valid_timeline": true,
+        "complete_cues": true,
+        "no_backlog": true,
+        "delivered": true,
+        "drained": true
+      },
+      "audio_seconds": 52.0,
+      "sources": 6,
+      "bilingual": 6,
+      "first_preview_after_speech_start": {
+        "n": 5,
+        "median": 1.42228,
+        "p95": 1.97507
+      },
+      "source_display_after_speech_end": {
+        "n": 6,
+        "median": 0.65436,
+        "p95": 1.37156
+      },
+      "translation_display_after_speech_end": {
+        "n": 6,
+        "median": 3.39796,
+        "p95": 7.98221
+      },
+      "capture": {
+        "captured_blocks": 1625,
+        "processed_blocks": 1625,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_high_watermark": 5,
+        "queue_capacity": 320,
+        "empty_transcripts": 0,
+        "forced_segments": 1,
+        "microphone_closed": true,
+        "worker_exited": true
+      },
+      "translation": {
+        "successful_segments": 6,
+        "failed_segments": 0,
+        "skipped_segments": 0,
+        "queue_high_watermark": 1,
+        "queue_capacity": 8,
+        "pretranslations": 9,
+        "pretranslation_hits": 3,
+        "median_chinese_latency_seconds": 1.1023,
+        "p95_chinese_latency_seconds": 6.82666,
+        "worker_exited": true
+      },
+      "gui": {
+        "events_enqueued": 66,
+        "events_dequeued": 66,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 6,
+        "preview_updates": 43,
+        "maximum_mainloop_delay_seconds": 0.33804
+      },
+      "srt_sha256": {
+        "bilingual": "3a332fba12d06e2a9d225f759ae2753a85ad52e52e97ab9e53c173cea634b820",
+        "russian": "56aacfd3acbb46e5fa9f637537a5014d02e740db3d899d39fe0f32f6734c5eac"
+      },
+      "killed_after_cue": 1
+    },
+    "stall": {
+      "seconds": 30,
+      "elapsed": 43.25169,
+      "exitcode": 0,
+      "gui_exit": 2,
+      "stop_reason": "microphone stopped delivering audio",
+      "peak_tree_private_mib": 4848.38672,
+      "peak_tree_rss_mib": 1571.85156,
+      "replay_tree_cpu_seconds": 6.59375,
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "translation_backends": [
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        },
+        {
+          "device": "Vulkan0",
+          "gpu_layers": 33,
+          "badge": "GPU",
+          "reason": null
+        },
+        {
+          "device": null,
+          "gpu_layers": 0,
+          "badge": null,
+          "reason": null
+        }
+      ],
+      "passed": false,
+      "checks": {
+        "clean_exit": false,
+        "all_blocks": false,
+        "continuous": true,
+        "all_sources": true,
+        "all_translations": true,
+        "same_filename": true,
+        "valid_timeline": true,
+        "complete_cues": true,
+        "no_backlog": true,
+        "delivered": true,
+        "drained": true
+      },
+      "audio_seconds": 16.0,
+      "sources": 2,
+      "bilingual": 2,
+      "first_preview_after_speech_start": {
+        "n": 2,
+        "median": 1.84905,
+        "p95": 2.04629
+      },
+      "source_display_after_speech_end": {
+        "n": 2,
+        "median": 5.85873,
+        "p95": 9.72411
+      },
+      "translation_display_after_speech_end": {
+        "n": 2,
+        "median": 5.95062,
+        "p95": 9.8987
+      },
+      "capture": {
+        "captured_blocks": 500,
+        "processed_blocks": 500,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0,
+        "queue_high_watermark": 4,
+        "queue_capacity": 320,
+        "empty_transcripts": 0,
+        "forced_segments": 1,
+        "microphone_closed": true,
+        "worker_exited": true
+      },
+      "translation": {
+        "successful_segments": 2,
+        "failed_segments": 0,
+        "skipped_segments": 0,
+        "queue_high_watermark": 1,
+        "queue_capacity": 8,
+        "pretranslations": 2,
+        "pretranslation_hits": 1,
+        "median_chinese_latency_seconds": 5.89467,
+        "p95_chinese_latency_seconds": 9.84819,
+        "worker_exited": true
+      },
+      "gui": {
+        "events_enqueued": 31,
+        "events_dequeued": 31,
+        "event_queue_overflows": 0,
+        "displayed_subtitles": 2,
+        "preview_updates": 18,
+        "maximum_mainloop_delay_seconds": 0.31123
+      },
+      "srt_sha256": {
+        "bilingual": "f0443499c5d24c0980b8d4a6a0ee2ff4f5292214e4fa27e1c8df41a1e68a7f28",
+        "russian": "3d616d60904f412a83aa4f1606618f9a2ca5852c05b9b8a14ada33ff2f1bb915"
+      },
+      "expected_error": true,
+      "interruption_at_seconds": 16
+    }
+  },
+  "speech_and_translation": {
+    "baseline": {
+      "fleurs": {
+        "words": 450,
+        "edits": 25,
+        "wer_percent": 5.55556,
+        "segments": 29,
+        "empty": 0,
+        "seconds": 281.88
+      },
+      "cascade_chrf": 30.06862,
+      "lectures": {
+        "savvateev": {
+          "words": 2016,
+          "edits": 347,
+          "wer_percent": 17.2123,
+          "segments": 153,
+          "empty": 3,
+          "seconds": 1033.23425
+        },
+        "zaliznyak": {
+          "words": 2758,
+          "edits": 317,
+          "wer_percent": 11.49384,
+          "segments": 193,
+          "empty": 4,
+          "seconds": 1810.76919
+        }
+      },
+      "lectures_combined": {
+        "words": 4774,
+        "edits": 664,
+        "wer_percent": 13.90867,
+        "segments": 346,
+        "empty": 7,
+        "seconds": 2844.00344
+      }
+    },
+    "candidate": {
+      "fleurs": {
+        "words": 450,
+        "edits": 25,
+        "wer_percent": 5.55556,
+        "segments": 29,
+        "empty": 0,
+        "seconds": 281.88
+      },
+      "cascade_chrf": 30.06862,
+      "lectures": {
+        "savvateev": {
+          "words": 2016,
+          "edits": 347,
+          "wer_percent": 17.2123,
+          "segments": 153,
+          "empty": 3,
+          "seconds": 1033.23425
+        },
+        "zaliznyak": {
+          "words": 2758,
+          "edits": 317,
+          "wer_percent": 11.49384,
+          "segments": 193,
+          "empty": 4,
+          "seconds": 1810.76919
+        }
+      },
+      "lectures_combined": {
+        "words": 4774,
+        "edits": 664,
+        "wer_percent": 13.90867,
+        "segments": 346,
+        "empty": 7,
+        "seconds": 2844.00344
+      }
+    },
+    "before_pause_fix": {
+      "fleurs": {
+        "words": 450,
+        "edits": 25,
+        "wer_percent": 5.55556,
+        "segments": 29,
+        "empty": 0,
+        "seconds": 281.88
+      },
+      "cascade_chrf": 30.06862,
+      "lectures": {
+        "savvateev": {
+          "words": 2016,
+          "edits": 347,
+          "wer_percent": 17.2123,
+          "segments": 153,
+          "empty": 3,
+          "seconds": 1033.23425
+        },
+        "zaliznyak": {
+          "words": 2758,
+          "edits": 319,
+          "wer_percent": 11.56635,
+          "segments": 193,
+          "empty": 4,
+          "seconds": 1810.76919
+        }
+      },
+      "lectures_combined": {
+        "words": 4774,
+        "edits": 666,
+        "wer_percent": 13.95057,
+        "segments": 346,
+        "empty": 7,
+        "seconds": 2844.00344
+      },
+      "source_sha256": "c9f543706c77a0bbb5d17dff53b520a891171251b1254a4de4e5d12535cc0cd3"
+    },
+    "identical_fleurs_translations": 24,
+    "chunk_test": {
+      "variants": [
+        10240,
+        512,
+        4096,
+        "random",
+        10241,
+        "whole"
+      ],
+      "previews": 16,
+      "word_count": [
+        43,
+        43,
+        43,
+        43,
+        43,
+        43
+      ],
+      "equal": {
+        "tokens": true,
+        "frames": true,
+        "words": true,
+        "text": true
+      }
+    },
+    "vad_cases": {
+      "seed": 1348,
+      "streams_per_pass": 1500,
+      "blocks_per_pass": 408571,
+      "passes": 2,
+      "violations": 0
+    },
+    "matching_boundaries": {
+      "savvateev": 156,
+      "zaliznyak": 197
+    }
+  },
+  "installed_checks": {
+    "auto": {
+      "ready": true,
+      "device": {
+        "device": "Vulkan0",
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "gpu_layers": 33,
+        "total_layers": 33,
+        "reason": null
+      },
+      "cues": 3,
+      "last_end_seconds": 24.0056875,
+      "empty": 0,
+      "same_sources_and_times_as_auto": true,
+      "identical_translations_to_auto": 3
+    },
+    "cpu": {
+      "ready": true,
+      "device": {
+        "device": "cpu",
+        "name": "",
+        "gpu_layers": 0,
+        "total_layers": 0,
+        "reason": "cpu"
+      },
+      "cues": 3,
+      "last_end_seconds": 24.0056875,
+      "empty": 0,
+      "same_sources_and_times_as_auto": true,
+      "identical_translations_to_auto": 1
+    },
+    "shared": {
+      "ready": true,
+      "device": {
+        "device": "Vulkan1",
+        "name": "Intel(R) Iris(R) Xe Graphics",
+        "gpu_layers": 33,
+        "total_layers": 33,
+        "reason": null
+      },
+      "cues": 3,
+      "last_end_seconds": 24.0056875,
+      "empty": 0,
+      "same_sources_and_times_as_auto": true,
+      "identical_translations_to_auto": 2
+    }
+  },
+  "comparisons": {
+    "short_replays": {
+      "bilingual": {
+        "identical_bytes": true,
+        "counts": [
+          153,
+          153
+        ],
+        "identical_cues": 153,
+        "different_timestamps": 0,
+        "different_texts": 0,
+        "first_differences": []
+      },
+      "russian": {
+        "identical_bytes": true,
+        "counts": [
+          153,
+          153
+        ],
+        "identical_cues": 153,
+        "different_timestamps": 0,
+        "different_texts": 0,
+        "first_differences": []
+      }
+    },
+    "long_replays": {
+      "bilingual": {
+        "identical_bytes": false,
+        "counts": [
+          867,
+          867
+        ],
+        "identical_cues": 858,
+        "different_timestamps": 9,
+        "different_texts": 9,
+        "first_differences": [
+          166,
+          167,
+          168,
+          518,
+          519,
+          520,
+          865,
+          866,
+          867
+        ]
+      },
+      "russian": {
+        "identical_bytes": false,
+        "counts": [
+          867,
+          867
+        ],
+        "identical_cues": 858,
+        "different_timestamps": 9,
+        "different_texts": 9,
+        "first_differences": [
+          166,
+          167,
+          168,
+          518,
+          519,
+          520,
+          865,
+          866,
+          867
+        ]
+      }
+    },
+    "paired_chinese_display": {
+      "cues": 153,
+      "earlier": 138,
+      "later": 15,
+      "median_delta_seconds": -0.09534,
+      "max_delta_seconds": 0.07186,
+      "min_delta_seconds": -0.33397
+    }
+  },
+  "synthetic_translation_queue": {
+    "bursts": [
+      {
+        "capacity": 1,
+        "confirmed": 15000,
+        "successful": 535,
+        "injected_failures": 34,
+        "explicit_skips": 14431
+      },
+      {
+        "capacity": 8,
+        "confirmed": 15000,
+        "successful": 4137,
+        "injected_failures": 258,
+        "explicit_skips": 10605
+      },
+      {
+        "capacity": 32,
+        "confirmed": 15000,
+        "successful": 14076,
+        "injected_failures": 879,
+        "explicit_skips": 45
+      }
+    ],
+    "speculative": {
+      "confirmed": 640,
+      "successful": 512,
+      "explicit_skips": 128,
+      "previews": 512,
+      "reused": 128,
+      "wrong_matches": 0
+    }
+  },
+  "source_checks": {
+    "ruff": "passed",
+    "mypy": [
+      "3.11",
+      "3.12",
+      "3.13"
+    ],
+    "pytest_python": "3.11.9",
+    "pytest_passed": 587,
+    "coverage_percent": 86.31
+  },
+  "additional_baseline_stopped": {
+    "completed": false,
+    "stop_reason": "GUI requested stop",
+    "audio_seconds": 812.192,
+    "excluded_from_comparison": true
+  }
+}

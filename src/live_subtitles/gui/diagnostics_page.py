@@ -11,6 +11,16 @@ from .settings_form import SettingsForm
 from .state import SubtitleViewState
 
 
+def model_status(report: InstalledAssetsReport, state: SubtitleViewState) -> str:
+    if state.checking_assets:
+        return "Verifying model files…"
+    if not report.ready:
+        return "Model files need attention before starting."
+    if report.verified or state.listening:
+        return "Models ready for offline use."
+    return "Offline model files found."
+
+
 class DiagnosticsPage:
     def __init__(self, form: SettingsForm, page, state: SubtitleViewState, *,
                  models, recheck, clear, exit_app, logs, dump_threads):
@@ -58,13 +68,17 @@ class DiagnosticsPage:
         state, tr = self.state, self.ui.tr
         if self.translation:
             self.translation.sync(running)
-        if report and self.model_status is not None:
-            if report.ready:
-                status = tr("Models ready for offline use.")
-            else:
+        if report and self.model_status is not None and self.model_recheck_button is not None:
+            self.model_recheck_button.configure(state="disabled" if state.checking_assets else "normal")
+            status = tr(model_status(report, state))
+            tone = theme.MUTED
+            if not state.checking_assets and not report.ready:
                 missing = ", ".join(item.model_id for item in report.missing_models)
                 status = f"{tr('Model setup required')} · {missing}\n{display_path(report.model_root)}"
-            self.model_status.configure(text=status, foreground=theme.GREEN if report.ready else theme.ERROR)
+                tone = theme.ERROR
+            elif not state.checking_assets and (report.verified or state.listening):
+                tone = theme.GREEN
+            self.model_status.configure(text=status, foreground=tone)
         error = state.latest_error or state.srt_error
         if error.startswith("Model setup required:"):
             error = "Reinstall the missing files and check again."
@@ -76,14 +90,14 @@ class DiagnosticsPage:
             self.page.canvas.yview_moveto(0)
 
     def save_diagnostics(self) -> None:
-        if self._dump_threads:
-            self._dump_threads()
-            self.feedback("Diagnostics saved to the logs folder.")
-
-    def feedback(self, text: str) -> None:
+        if not self._dump_threads:
+            return
+        saved = self._dump_threads()
         if self._notice_timer is not None:
             self.notice.after_cancel(self._notice_timer)
-        self.notice.configure(text=self.ui.tr(text))
+        text = ("Diagnostics saved to the logs folder." if saved else
+                "Could not save diagnostics. Check free space and folder permissions.")
+        self.notice.configure(text=self.ui.tr(text), foreground=theme.GREEN if saved else theme.ERROR)
         self.notice.pack(fill="x", pady=(self.ui.px(10), 0), before=self.about)
         self._notice_timer = self.notice.after(3000, self._hide_notice)
 

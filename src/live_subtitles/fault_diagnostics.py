@@ -7,7 +7,7 @@ import sys
 import traceback
 from typing import BinaryIO
 
-from .diagnostic_logging import diagnostic_logger
+from .diagnostic_logging import diagnostic_logger, diagnostic_write_failures
 from .runtime_paths import log_directory
 
 _sink: BinaryIO | None = None
@@ -18,14 +18,22 @@ def enable_fault_diagnostics(role: str) -> None:
     global _sink
     if _sink is not None:
         return
-    directory = log_directory()
-    directory.mkdir(parents=True, exist_ok=True)
     # Separate process files: never rotate/close a handle underneath a signal
     # handler. Native output can include source paths, but never frame locals.
-    path = directory / f"fault-{role}-{os.getpid()}.log"
-    _sink = path.open("ab", buffering=0)
-    _sink.write(f"role={role} pid={os.getpid()} parent={os.getppid()}\n".encode())
-    faulthandler.enable(file=_sink, all_threads=True)
+    stream = None
+    try:
+        directory = log_directory()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"fault-{role}-{os.getpid()}.log"
+        stream = path.open("ab", buffering=0)
+        stream.write(f"role={role} pid={os.getpid()} parent={os.getppid()}\n".encode())
+        faulthandler.enable(file=stream, all_threads=True)
+    except (OSError, RuntimeError, ValueError):
+        if stream is not None:
+            stream.close()
+        diagnostic_logger().warning("Native fault capture unavailable", exc_info=True)
+        return
+    _sink = stream
     diagnostic_logger().info("Native fault capture enabled; file=%s", path.name)
 
 
@@ -53,10 +61,14 @@ def close_fault_diagnostics() -> None:
     _sink = None
 
 
-def dump_threads() -> None:
+def dump_threads() -> bool:
     logger = diagnostic_logger()
+    failures = diagnostic_write_failures()
+    if failures is None:
+        return False
     for ident, frame in sys._current_frames().items():
         # Stack function/line locations only. No source line or local values.
         frames = traceback.extract_stack(frame)
         locations = "\n".join(f"{f.filename}:{f.lineno} in {f.name}" for f in frames)
         logger.info("Requested thread diagnostic; thread_id=%s\n%s", ident, locations)
+    return failures == diagnostic_write_failures()

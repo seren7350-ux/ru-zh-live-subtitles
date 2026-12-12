@@ -240,6 +240,9 @@ def test_portaudio_input_overflow_is_fatal_and_not_enqueued() -> None:
     assert audio_queue.empty()
     assert capture.metrics.portaudio_status_count == 1
     assert capture.metrics.portaudio_status_texts == ["input overflow"]
+    # The host may issue several callbacks before the owner closes the stream.
+    capture.callback(np.ones((512, 1), dtype=np.float32), 512, None, None)
+    assert not capture.accepting and audio_queue.empty()
 
 
 def test_non_overflow_portaudio_status_is_recorded_with_block() -> None:
@@ -293,6 +296,9 @@ def test_cleanup_failures_become_fatal() -> None:
     assert event.is_set()
     assert "stop failed" in (capture.fatal_error or "")
     assert "close failed" in (capture.fatal_error or "")
+    assert not capture.closed
+    capture.close()
+    assert not capture.closed
 
 
 def test_audio_block_rejects_mutation_and_invalid_size() -> None:

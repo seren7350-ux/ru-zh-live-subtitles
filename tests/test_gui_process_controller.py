@@ -415,6 +415,59 @@ def _spawn_session(config, transport, stop_signal) -> None:
     _live_process_main(config, transport, stop_signal, _build_fake_session)
 
 
+def _silent_worker(config, transport, stop_signal):
+    class SilentSession(FakeSession):
+        def run(self):
+            self.on_listening()
+            end = time.monotonic() + 6
+            while not self.stop_reasons and time.monotonic() < end:
+                time.sleep(0.05)
+            return fake_result()
+
+    def build(_config, on_result, on_listening, emit):
+        return SilentSession(on_result, on_listening)
+
+    _live_process_main(config, transport, stop_signal, build)
+
+
+def _crashing_gui(pipe):
+    controller = LiveProcessOverlayController(config(), process_target=_silent_worker)
+    controller.start()
+    end = time.monotonic() + 12
+    while time.monotonic() < end:
+        if any(isinstance(e, ListeningEvent) for e in controller.poll_process()):
+            pipe.send(controller._process.pid)
+            pipe.poll(5)
+            os._exit(17)
+        time.sleep(0.02)
+    os._exit(18)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows process lifetime")
+def test_quiet_capture_exits_when_gui_crashes():
+    import psutil
+
+    context = multiprocessing.get_context("spawn")
+    reader, child = context.Pipe()
+    gui = context.Process(target=_crashing_gui, args=(child,))
+    gui.start()
+    child.close()
+    try:
+        assert reader.poll(20)
+        worker = psutil.Process(reader.recv())
+        reader.send("crash")
+        gui.join(5)
+        assert gui.exitcode == 17
+        worker.wait(2)
+        assert not worker.is_running()
+    finally:
+        reader.close()
+        if gui.is_alive():
+            gui.terminate()
+            gui.join(5)
+        gui.close()
+
+
 def _build_fake_session(_config, on_result, on_listening, emit):
     return FakeSession(on_result, on_listening)
 
@@ -517,18 +570,23 @@ def test_real_spawn_serializes_event_and_summary_sends_across_worker_threads() -
         reap(controller)
 
 
-@pytest.mark.parametrize("target", [_spawn_hang, _spawn_large_frame])
-def test_hard_stop_never_reads_pipe_on_polling_thread_and_receiver_finishes(target) -> None:
+@pytest.mark.parametrize("target,wait_for_listener", [
+    (_spawn_hang, False),  # Abort before the child can unpickle its pipe handles.
+    (_spawn_hang, True),
+    (_spawn_large_frame, True),
+])
+def test_hard_stop_never_reads_pipe_on_polling_thread_and_receiver_finishes(target, wait_for_listener) -> None:
     controller = LiveProcessOverlayController(config(), process_target=target)
     try:
         assert controller.start()
-        deadline = time.monotonic() + 10.0
-        while time.monotonic() < deadline:
-            if any(isinstance(event, ListeningEvent) for event in controller.events.drain()):
-                break
-            time.sleep(0.005)
-        else:
-            pytest.fail("Worker did not announce readiness")
+        if wait_for_listener:
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if any(isinstance(event, ListeningEvent) for event in controller.events.drain()):
+                    break
+                time.sleep(0.005)
+            else:
+                pytest.fail("Worker did not announce readiness")
         started = time.monotonic()
         controller.request_stop("test hard stop")
         controller.terminate()

@@ -86,6 +86,9 @@ class MicrophoneCapture:
         self._next_sequence = 0
 
     def _fail(self, message: str) -> None:
+        # Never splice post-gap audio onto the old sample timeline while
+        # the session owner is still waking up to close PortAudio.
+        self.accepting = False
         if self.fatal_error is None:
             self.fatal_error = message
         self._fatal_event.set()
@@ -155,6 +158,7 @@ class MicrophoneCapture:
                 callback=self.callback,
                 extra_settings=extra,
             )
+            self.closed = False
             self.accepting = True
             self.stream.start()
         except Exception as exc:
@@ -167,7 +171,7 @@ class MicrophoneCapture:
 
     def close(self) -> None:
         self.accepting = False
-        stream, self.stream = self.stream, None
+        stream = self.stream
         if stream is None:
             self.closed = True
             return
@@ -180,6 +184,8 @@ class MicrophoneCapture:
             stream.close()
         except Exception as exc:
             errors.append(f"close failed: {exc}")
-        self.closed = True
+        else:
+            self.stream = None
+            self.closed = True
         if errors:
             self._fail("Microphone cleanup error: " + "; ".join(errors))

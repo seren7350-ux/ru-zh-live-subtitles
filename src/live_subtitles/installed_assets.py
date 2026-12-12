@@ -13,7 +13,9 @@ REQUIRED_FILES = {
     "asr/v4_rnnt_640ms_stream_frontend.onnx", "asr/v4_rnnt_640ms_e2e_decoder.onnx",
     "asr/v4_rnnt_640ms_e2e_joint.onnx", "asr/v4_rnnt_640ms_e2e_tokenizer.model",
     "vad/silero_vad.onnx", "mt/Hy-MT3-1.8B-Q8_0.gguf", "llama/llama-server.exe",
-    "llama/llama-server-impl.dll", "llama/ggml-cpu-x64.dll", "terminology.json",
+    "llama/llama-server-impl.dll", "llama/ggml-cpu-x64.dll", "llama/llama-common.dll",
+    "llama/llama.dll", "llama/mtmd.dll", "llama/ggml.dll", "llama/ggml-base.dll",
+    "llama/libomp.dll", "terminology.json",
 }
 
 
@@ -26,7 +28,8 @@ def display_path(path: Path) -> str:
 
 def _manifest_files(path: Path) -> list[dict]:
     manifest = json.loads(path.read_text(encoding="utf8"))
-    if not isinstance(manifest, dict) or manifest.get("format") != 1:
+    version = manifest.get("format") if isinstance(manifest, dict) else None
+    if type(version) is not int or version != 1:
         raise ValueError("Unsupported asset manifest")
     entries = manifest.get("files")
     if not isinstance(entries, list) or not entries:
@@ -37,7 +40,8 @@ def _manifest_files(path: Path) -> list[dict]:
             raise ValueError("Invalid asset entry")
         name, size, checksum = entry.get("path"), entry.get("bytes"), entry.get("sha256")
         if (not isinstance(name, str) or not name or name.casefold() in seen
-                or type(size) is not int or size < 0
+                or "\\" in name or ":" in name or any(part in ("", ".", "..") for part in name.split("/"))
+                or type(size) is not int or size <= 0
                 or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum)):
             raise ValueError("Invalid or duplicate asset entry")
         seen.add(name.casefold())
@@ -59,6 +63,7 @@ class AssetProblem:
 class InstalledAssetsReport:
     model_root: Path
     missing_models: tuple[AssetProblem, ...]
+    verified: bool = False
 
     @property
     def ready(self):
@@ -91,7 +96,7 @@ class InstalledAssets:
                     errors.append(AssetProblem(entry["path"]))
         except (OSError, ValueError, RuntimeError):
             errors.append(AssetProblem("manifest.json"))
-        self._report = InstalledAssetsReport(self.directory, tuple(errors))
+        self._report = InstalledAssetsReport(self.directory, tuple(errors), verified=verify and not errors)
         return self._report
 
     def snapshot(self):

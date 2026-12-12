@@ -30,6 +30,26 @@ def test_saved_microphone_restores_new_index_but_never_guesses_duplicate_names()
     assert not model.restore_name("unplugged")
 
 
+def test_restore_keeps_explicit_endpoint_across_missing_devices_and_ambiguous_windows_apis():
+    devices = [device(0, "Laptop", default=True), replace(device(2, "USB"), host_api="MME")]
+    model = MicrophoneSelectorModel(enumerate_devices=lambda: devices)
+    assert not model.restore_name("USB", "Windows WASAPI")
+    assert not model.snapshot().selected.available
+    assert "USB" in model.snapshot().selected.name("en")
+    assert (model.preference_name(), model.preference_host_api()) == ("USB", "Windows WASAPI")
+    with pytest.raises(AudioDeviceError, match="no longer available"):
+        model.validate_selection()
+    devices.append(replace(device(7, "USB"), host_api="Windows WASAPI"))
+    assert model.validate_selection().index == 7
+    assert model.preference_host_api() == "Windows WASAPI"
+    devices.append(replace(devices[-1], index=8))
+    assert not model.restore_name("USB", "Windows WASAPI")
+    assert model.snapshot().problem
+    model.select(None)
+    assert model.validate_selection().index == 0
+    assert not model.preference_name()
+
+
 def test_system_default_is_none_and_specific_choices_keep_portaudio_indexes() -> None:
     model = MicrophoneSelectorModel(
         enumerate_devices=lambda: [device(3, default=True), device(8)],

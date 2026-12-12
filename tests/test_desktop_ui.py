@@ -4,6 +4,7 @@ from __future__ import annotations
 import gc
 import math
 import sys
+import weakref
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -66,7 +67,7 @@ def test_icons_are_rasterized_at_the_requested_pixel_size():
 
 
 @pytest.fixture(scope="module")
-def interpreter():
+def interpreter_ref():
     """As in the real application, only one Tcl interpreter owns the UI."""
     tk = pytest.importorskip("tkinter")
     from live_subtitles.gui.dpi import configure_dpi
@@ -79,16 +80,18 @@ def interpreter():
         pytest.skip("No Tk display on this test host")
     root.withdraw()
     try:
-        yield root
+        yield weakref.ref(root)
     finally:
         root.destroy()
+        del root
         gc.collect()
 
 
 @pytest.fixture
-def desktop(interpreter, monkeypatch, tmp_path, request):
+def desktop(interpreter_ref, monkeypatch, tmp_path, request):
     import tkinter as tk
 
+    interpreter = interpreter_ref()
     root = tk.Toplevel(interpreter)
     root.withdraw()
     original_scale = root.tk.call("tk", "scaling")
@@ -126,8 +129,11 @@ def desktop(interpreter, monkeypatch, tmp_path, request):
     panel = overlay.settings_panel
     assert panel is not None
     root.update()
+    # pytest holds the last test's arguments beyond module teardown. Release
+    # them before the interpreter fixture collects Tk objects on its own thread.
+    handles = [root, overlay, panel, state]
     try:
-        yield root, overlay, panel, state
+        yield handles
     finally:
         overlay.hints.dismiss()
         panel.hints.dismiss()
@@ -137,6 +143,7 @@ def desktop(interpreter, monkeypatch, tmp_path, request):
         for handle in root.tk.splitlist(root.tk.call("after", "info")):
             root.tk.call("after", "cancel", handle)
         root.destroy()
+        handles.clear()
     assert not errors
 
 
@@ -225,6 +232,31 @@ def test_recent_search_copy_and_uninterrupted_reading(desktop, monkeypatch):
     assert panel.nav.active == "Appearance"
     assert reader.reader.get("1.0", "end-1c") == ""
     assert not overlay.on_stop.called
+
+
+def test_panel_recreation_releases_search_and_reuses_slider_elements(desktop):
+    root, overlay, panel, state = desktop
+    state.add_subtitle(_cue(1))
+    overlay.show_recent()
+    root.update()
+    reader = panel.reader
+    elements = set(panel.ui.style.element_names())
+    reader.query.set("вечер")
+    pending = reader._pending
+    assert reader.query.trace_info() and pending
+    panel.window.destroy()
+    assert not reader.query.trace_info()
+    assert pending not in root.tk.call("after", "info")
+    overlay.toggle_settings_panel()
+    root.update()
+    rebuilt = overlay.settings_panel
+    assert rebuilt is not panel
+    assert set(rebuilt.ui.style.element_names()) == elements
+    assert rebuilt.opacity_scale._track is not rebuilt.text_opacity_scale._track
+    overlay.show_recent()
+    root.update()
+    assert rebuilt.reader.query.get() == ""
+    assert len(rebuilt.reader.matches) == 1
 
 
 def test_reader_never_reuses_selection_when_sessions_change_between_polls(desktop):
@@ -401,8 +433,14 @@ def test_toolbar_session_feedback_and_recovery_targets(desktop):
     assert panel.nav.active == "Diagnostics" and "mt/test" in panel.diagnostics.model_status.cget("text")
     panel.models = old
     panel.diagnostics.model_recheck_button.invoke()
+    overlay.on_dump_threads.return_value = False
+    panel.diagnostics.save_diagnostics()
+    assert panel.diagnostics.notice.cget("text") == panel.tr(
+        "Could not save diagnostics. Check free space and folder permissions.")
+    overlay.on_dump_threads.return_value = True
     panel.diagnostics.save_diagnostics()
     assert panel.diagnostics.notice.winfo_manager() and overlay.on_dump_threads.called
+    assert panel.diagnostics.notice.cget("text") == panel.tr("Diagnostics saved to the logs folder.")
     state.latest_error = ""
     state.srt_error = "SRT saving failed for bilingual captions."
     overlay.render()
@@ -468,6 +506,37 @@ def test_device_badge_and_live_fallback(desktop, monkeypatch):
     state.ui_language = "zh"
     overlay.render()
     assert "核显" in display.picker.get()
+
+
+@pytest.mark.parametrize("desktop", [240, 288], indirect=True)
+def test_minimum_width_at_high_dpi_keeps_stop_badge_settings_and_overflow_usable(desktop, monkeypatch):
+    root, overlay, panel, state = desktop
+    root.maxsize(panel.ui.px(820), panel.ui.px(500))
+    monkeypatch.setattr(overlay.more_menu, "tk_popup", Mock())
+    state.begin_session()
+    state.set_status("Listening... Example")
+    for language in ("zh", "ru", "en"):
+        state.ui_language = language
+        root.geometry("520x280+-14000+100")
+        state.translation_runtime = None
+        overlay.set_running(True)
+        root.update()
+        state.translation_runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
+        overlay.set_running(True)
+        root.update()
+        for button in (overlay.start_stop_button, overlay.runtime_button, overlay.settings_button, overlay.more_button):
+            assert button.winfo_ismapped() and button.winfo_width() >= button.winfo_reqwidth()
+        assert not overlay.recent_button.winfo_ismapped() and not overlay.pin_button.winfo_ismapped()
+        overlay._show_more()
+        assert overlay.more_menu.entrycget(0, "label") == i18n.translate("Recent captions", language)
+        pinned = state.topmost
+        overlay.more_menu.invoke(1)
+        assert state.topmost != pinned
+        root.geometry(f"{panel.ui.px(760)}x300+-14000+100")
+        root.update()
+        assert overlay.recent_button.winfo_ismapped() and overlay.pin_button.winfo_ismapped()
+        overlay._show_more()
+        assert overlay.more_menu.entrycget(0, "label") == i18n.translate("Clear display", language)
 
 
 @pytest.mark.parametrize("desktop", [96, 144, 192], indirect=True)

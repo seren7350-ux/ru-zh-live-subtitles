@@ -15,7 +15,7 @@ from . import settings_theme as theme
 from .settings_controls import NumericScale, SwitchMotion
 from .settings_pages import Navigation
 from .settings_form import SettingsForm
-from .diagnostics_page import DiagnosticsPage
+from .diagnostics_page import DiagnosticsPage, model_status
 from .recent import RecentCaptions
 from .guidance import Tooltips
 from . import artwork
@@ -35,7 +35,7 @@ class MicrophonePanelCallbacks:
 class ModelPanelCallbacks:
     """Callbacks for explicit, non-polling model setup actions."""
 
-    recheck: Callable[[], InstalledAssetsReport]
+    recheck: Callable[[], None]
     snapshot: Callable[[], InstalledAssetsReport]
     open_folder: Callable[[], None]
     open_instructions: Callable[[], None]
@@ -70,7 +70,7 @@ class SettingsPanel:
         on_hide: Callable[[], None] | None = None,
         on_restore_defaults: Callable[[str], None] | None = None,
         on_open_logs: Callable[[], None] | None = None,
-        on_dump_threads: Callable[[], None] | None = None,
+        on_dump_threads: Callable[[], bool] | None = None,
         on_language_change: Callable[[], None] | None = None,
         initial_page: str = "Appearance",
         tk_module: Any | None = None,
@@ -504,10 +504,8 @@ class SettingsPanel:
 
     def _recheck_models(self) -> None:
         if self.models is not None:
-            report = self.models.recheck()
+            self.models.recheck()
             self._sync_model_controls(self.is_running())
-            if report.ready and self.diagnostics:
-                self.diagnostics.feedback("Model check complete.")
 
     def _sync_model_controls(self, running: bool) -> None:
         has_input = "General" not in self._pending_pages
@@ -521,12 +519,12 @@ class SettingsPanel:
         if report is None:
             self.input_model_status.configure(text=self.tr("Demo mode · no microphone or models required."))
             return
-        ready = "Offline model files found." if self.state_model.preparing else "Models ready for offline use."
+        attention = not report.ready and not self.state_model.checking_assets
         self.input_model_status.configure(
-            text=self.tr(ready if report.ready else "Model files need attention before starting."),
-            foreground=theme.MUTED if report.ready else theme.ERROR)
+            text=self.tr(model_status(report, self.state_model)),
+            foreground=theme.ERROR if attention else theme.MUTED)
         if self.input_model_help is not None:
-            self.form.display(self.input_model_help, not report.ready, anchor="w", pady=self.ui.px(5),
+            self.form.display(self.input_model_help, attention, anchor="w", pady=self.ui.px(5),
                           after=self.input_model_status)
 
     def _sync_visibility_note(self):

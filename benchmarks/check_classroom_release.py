@@ -1,6 +1,7 @@
 """Audit both SRT files, callback counts and display timing from a wall-clock GUI replay."""
 import argparse
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from statistics import median, quantiles
@@ -14,6 +15,27 @@ def read_srt(path):
             raise ValueError(f"Unexpected cue number at {index}")
         cues.append((timestamp, tuple(lines)))
     return cues
+
+
+def milliseconds(stamp):
+    match = re.fullmatch(r"([0-9]{2,}):([0-5][0-9]):([0-5][0-9]),([0-9]{3})", stamp)
+    if not match:
+        raise ValueError("Invalid SRT timestamp")
+    hours, minutes, seconds, millis = map(int, match.groups())
+    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis
+
+
+def valid_timeline(cues, duration_ms):
+    previous = 0
+    try:
+        for stamp, _ in cues:
+            start, end = map(milliseconds, stamp.split(" --> "))
+            if not previous <= start < end <= duration_ms:
+                return False
+            previous = start  # Overlapping cues are allowed.
+    except ValueError:
+        return False
+    return True
 
 
 def distribution(values):
@@ -66,6 +88,7 @@ def audit(directory, baseline=None):
     bilingual, source = read_srt(bilingual_path), read_srt(source_path)
     capture, mt, gui = (report[key] for key in ("capture", "subtitles", "gui"))
     count = len(source)
+    duration_ms = capture["processed_blocks"] * 512 * 1000 // 16000
     checks = dict(
         clean_exit=(report["exitcode"] == report["gui_exit"] == 0 and not report["errors"]),
         all_blocks=(capture["processed_blocks"] == capture["captured_blocks"]
@@ -73,7 +96,9 @@ def audit(directory, baseline=None):
         continuous=capture["dropped_blocks"] == capture["sequence_gaps"] == 0,
         all_sources=(count == capture["detected_segments"] == gui["confirmed_sources"] > 0),
         all_translations=(count == len(bilingual) == mt["successful_segments"] == gui["displayed_subtitles"]),
-        complete_cues=(all(len(lines) == 2 for _, lines in bilingual)
+        same_filename=source_path.name == bilingual_path.name,
+        valid_timeline=valid_timeline(bilingual, duration_ms),
+        complete_cues=(all(len(lines) == 2 and all(line.strip() for line in lines) for _, lines in bilingual)
                        and [(timestamp, lines[:1]) for timestamp, lines in bilingual] == source),
         no_backlog=mt["skipped_segments"] == mt["failed_segments"] == mt["queue_final_depth"] == 0,
         delivered=(gui["preview_updates"] > 0 and gui["events_enqueued"] == gui["events_dequeued"]
@@ -83,8 +108,15 @@ def audit(directory, baseline=None):
     comparison = None
     if baseline is not None:
         previous = read_srt(baseline)
-        # A shorter replay artificially flushes its last active utterance.
-        common = previous[:-1]
+        # Exclude only an utterance cut short at the end of a shorter run.
+        # Equal-length replays must also agree on the final cue.
+        common = previous
+        if (0 < len(previous) < len(bilingual) and checks["valid_timeline"]
+                and valid_timeline(previous, duration_ms)):
+            old = previous[-1][0].partition(" --> ")
+            new = bilingual[len(previous)-1][0].partition(" --> ")
+            if old[0] == new[0] and milliseconds(old[2]) < milliseconds(new[2]):
+                common = previous[:-1]
         matches = sum(a == b for a, b in zip(common, bilingual))
         checks["baseline_prefix"] = matches == len(common) > 0
         comparison = dict(baseline_cues=len(previous), comparable=len(common), identical=matches)
@@ -94,7 +126,7 @@ def audit(directory, baseline=None):
     return dict(passed=all(checks.values()), checks=checks, sources=count, bilingual=len(bilingual),
                 audio_seconds=capture["audio_seconds"], gui=gui, baseline=comparison,
                 resources=process_resources(directory, report["resources"], report["seconds"]),
-                same_filename=source_path.name == bilingual_path.name,
+                same_filename=checks["same_filename"],
                 first_preview_after_speech_start=delays("start", "preview"),
                 source_display_after_speech_end=delays("end", "source"),
                 translation_display_after_speech_end=delays("end", "translation"),

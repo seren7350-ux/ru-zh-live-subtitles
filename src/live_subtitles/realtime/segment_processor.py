@@ -122,7 +122,7 @@ class SegmentProcessor:
                 f"Segment queue size must be between {MIN_SEGMENT_QUEUE_SIZE} and "
                 f"{MAX_SEGMENT_QUEUE_SIZE}."
             )
-        if join_timeout <= 0:
+        if not 0 < join_timeout <= threading.TIMEOUT_MAX:
             raise SegmentProcessorError("Segment worker join timeout must be greater than zero.")
         self.pipeline = pipeline
         self.queue_size = queue_size

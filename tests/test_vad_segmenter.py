@@ -123,12 +123,70 @@ def test_short_pause_early_in_sentence_keeps_context() -> None:
     assert len(vad.flush()) == 1
 
 
+@pytest.mark.parametrize(("tail", "resumes"), [
+    ([], False),
+    ([0.1] * 23, False),
+    ([0.1] * 3 + [0.9] * 12, True),
+])
+def test_pause_at_duration_limit_preserves_context_only_if_speech_resumes(tail, resumes):
+    vad = segmenter(pre_roll_ms=32, min_silence_ms=600, min_segment_ms=300, max_segment_seconds=1.024)
+    pause = [0.14, 0.09, 0.07, 0.03, 0.04, 0.07, 0.08, 0.1, 0.14]
+    parts = feed(vad, [0.95] * 23 + pause + tail)
+    parts.extend(vad.flush())
+    expected = [(0, 27)]
+    if resumes:
+        expected.append((27, 47))
+    assert [(p.start_sample, p.end_sample) for p in parts] == [(a * 512, b * 512) for a, b in expected]
+
+
+def test_short_noise_after_a_split_pause_does_not_inherit_the_previous_utterance():
+    vad = segmenter(min_silence_ms=600, min_segment_ms=300, speech_pad_ms=100, max_segment_seconds=1.024)
+    # A lecture produced a false word from 128 ms of quiet, a 64 ms burst
+    # and 100 ms of padding. The entire 292 ms clip is below the minimum.
+    pause = [0.14, 0.09, 0.07, 0.03, 0.04, 0.07, 0.08, 0.1]
+    parts = feed(vad, [0.95] * 24 + pause + [0.77, 0.47] + [0.1] * 23)
+    parts.extend(vad.flush())
+    assert len(parts) == 1 and parts[0].forced_split
+    assert vad.ignored_short_segments == 1
+
+
 def test_large_preroll_cannot_consume_whole_next_hard_split() -> None:
     vad = segmenter(max_segment_seconds=0.256, pre_roll_ms=500)
     emitted = feed(vad, [0.9] * 24)
     assert len(emitted) > 1
     for first, second in zip(emitted, emitted[1:]):
         assert second.end_sample - first.end_sample >= 4 * 512
+
+
+@pytest.mark.parametrize("maximum", [0.1, float("nan"), float("inf")])
+def test_impossible_length_limits_fail_before_capture(maximum):
+    with pytest.raises(ValueError, match="Maximum segment duration"):
+        segmenter(min_segment_ms=300, max_segment_seconds=maximum)
+
+
+def test_duration_cap_never_discards_a_valley_or_the_short_tail_of_continuous_speech():
+    vad = segmenter(max_segment_seconds=1, min_segment_ms=650, pre_roll_ms=0)
+    # A valley too early to publish, then a lower-confidence continuation
+    # on the hard seam, then a final syllable shorter than the noise floor.
+    probabilities = [.95]*10 + [.36]*3 + [.95]*19 + [.4]*4 + [.8]*30
+    source = np.arange(len(probabilities)*512, dtype=np.float32)
+    parts = []
+    for i, confidence in enumerate(probabilities):
+        parts.extend(vad.process(source[i*512:(i+1)*512], confidence, i*.032))
+    parts.extend(vad.flush())
+    assert len(parts) >= 3 and not vad.ignored_short_segments
+    np.testing.assert_array_equal(np.concatenate([s.samples for s in parts]), source)
+    for left, right in zip(parts, parts[1:]):
+        assert left.end_sample == right.start_sample
+
+
+def test_silence_never_becomes_a_separate_forced_caption():
+    vad = segmenter(max_segment_seconds=.096, pre_roll_ms=5000, min_segment_ms=32, min_silence_ms=600)
+    parts = feed(vad, [0.]*180 + [.9]*4 + [0.]*400)
+    parts.extend(vad.flush())
+    assert parts
+    assert all(s.end_sample > 180*512 and s.start_sample < 184*512 for s in parts)
+    assert all(len(s.samples) <= 3*512 for s in parts)
 
 
 def test_new_session_has_no_previous_stream_state() -> None:

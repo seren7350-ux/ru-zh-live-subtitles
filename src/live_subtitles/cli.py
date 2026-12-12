@@ -3,59 +3,86 @@ import argparse
 import json
 import sys
 import wave
+from contextlib import nullcontext
 from pathlib import Path
 
 from . import __version__
 from .diagnostic_logging import configure_diagnostic_logging, diagnostic_logger
 
 
-def verify_install(args):
-    from .installed_assets import InstalledAssets
+def _check_recording(stream):
+    if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, 16000):
+        raise ValueError("Verification audio must be 16 kHz mono PCM16 WAV.")
+    frames = stream.getnframes()
+    if not frames:
+        raise ValueError("Verification WAV is empty.")
+    # A partial copy can contain a valid header and even recognizable speech.
+    # Check its declared end before hashing the assets or loading models.
+    stream.setpos(frames - 1)
+    if len(stream.readframes(1)) != 2:
+        raise ValueError("Verification WAV data ended unexpectedly.")
+    stream.rewind()
+
+
+def _verify_audio(directory, stream, result):
     from .pipeline.unified import UnifiedPipeline
     from .realtime.vad_model import SileroOnnxVad
     import numpy as np
 
+    pipeline = UnifiedPipeline(directory)
+    try:
+        pipeline.prepare()
+        vad = SileroOnnxVad(directory / "vad" / "silero_vad.onnx")
+        vad.prepare()
+        segmenter = pipeline.segmenter()
+        rows = []
+
+        def publish(items):
+            for segment in items:
+                translation, _ = pipeline.translate_text(segment.russian_text)
+                rows.append({"start": segment.start_sample/16000, "end": segment.end_sample/16000,
+                             "ru": segment.russian_text, "zh": translation})
+
+        offset = 0
+        while pcm := stream.readframes(512):
+            block = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+            valid = len(block)
+            if valid < 512:
+                block = np.pad(block, (0, 512-valid))
+            publish(segmenter.process(block, vad.speech_probability(block), offset/16000,
+                                      valid_samples=valid))
+            offset += valid
+        if offset != stream.getnframes():
+            raise ValueError("Verification WAV data ended unexpectedly.")
+        publish(segmenter.flush())
+        result.update(subtitles=rows, ready=bool(rows), empty_transcripts=segmenter.empty_transcripts)
+        if pipeline.translator and (runtime := pipeline.translator.runtime):
+            result["translation"] = {
+                "device": runtime.device, "name": runtime.name,
+                "gpu_layers": runtime.layers, "total_layers": runtime.total_layers,
+                "reason": runtime.reason.value if runtime.reason else None,
+            }
+    finally:
+        pipeline.close()
+
+
+def verify_install(args):
+    from .installed_assets import InstalledAssets
+
+    if args.report and args.report.exists():
+        raise ValueError("Verification report already exists. Choose a new file.")
     assets = InstalledAssets()
-    report = assets.refresh(verify=True)
-    result = {"version": __version__, "ready": report.ready,
-              "missing": [row.model_id for row in report.missing_models]}
-    if report.ready and args.audio:
-        pipeline = UnifiedPipeline(assets.directory)
-        try:
-            pipeline.prepare()
-            vad = SileroOnnxVad(assets.directory / "vad" / "silero_vad.onnx")
-            vad.prepare()
-            segmenter = pipeline.segmenter()
-            rows = []
-
-            def publish(items):
-                for segment in items:
-                    translation, _ = pipeline.translate_text(segment.russian_text)
-                    rows.append({"start": segment.start_sample/16000, "end": segment.end_sample/16000,
-                                 "ru": segment.russian_text, "zh": translation})
-
-            with wave.open(str(args.audio), "rb") as stream:
-                if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, 16000):
-                    raise ValueError("Verification audio must be 16 kHz mono PCM16 WAV.")
-                offset = 0
-                while pcm := stream.readframes(512):
-                    block = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
-                    valid = len(block)
-                    if valid < 512:
-                        block = np.pad(block, (0, 512-valid))
-                    publish(segmenter.process(block, vad.speech_probability(block), offset/16000,
-                                              valid_samples=valid))
-                    offset += valid
-            publish(segmenter.flush())
-            result.update(subtitles=rows, ready=bool(rows), empty_transcripts=segmenter.empty_transcripts)
-            if pipeline.translator and (runtime := pipeline.translator.runtime):
-                result["translation"] = {
-                    "device": runtime.device, "name": runtime.name,
-                    "gpu_layers": runtime.layers, "total_layers": runtime.total_layers,
-                    "reason": runtime.reason.value if runtime.reason else None,
-                }
-        finally:
-            pipeline.close()
+    try:
+        with wave.open(str(args.audio), "rb") if args.audio else nullcontext() as stream:
+            if stream is not None:
+                _check_recording(stream)
+            report = assets.refresh(verify=True)
+            result = {"version": __version__, "ready": report.ready,
+                      "missing": [row.model_id for row in report.missing_models]}
+            if report.ready and stream is not None:
+                _verify_audio(assets.directory, stream, result)
+    except (wave.Error, EOFError) as exc:
+        raise ValueError("Unable to read verification WAV.") from exc
     payload = json.dumps(result, ensure_ascii=False, indent=2)
     if args.report:
         with args.report.open("x", encoding="utf8") as target:

@@ -35,13 +35,14 @@ def validated(values: Any) -> dict[str, Any]:
     if (isinstance(rect, list) and len(rect) == 4 and all(type(n) is int for n in rect)
             and all(abs(n) <= 100000 for n in rect) and rect[2] >= 520 and rect[3] >= 0):
         result["window_rect"] = rect
-    device = values.get("microphone_name")
     if values.get("ui_language") in ("en", "zh", "ru"):
         result["ui_language"] = values["ui_language"]
     if values.get("translation_mode") in MODES:
         result["translation_mode"] = values["translation_mode"]
-    if isinstance(device, str) and len(device) <= 1000:
-        result["microphone_name"] = device
+    for key in ("microphone_name", "microphone_host_api"):
+        label = values.get(key)
+        if isinstance(label, str) and len(label) <= 1000 and not re.search(r"[\0\ud800-\udfff]", label):
+            result[key] = label
     return result
 
 
@@ -56,7 +57,8 @@ class Preferences:
             return {}
         except RecursionError as exc:
             raise ValueError("Preferences are nested too deeply") from exc
-        if not isinstance(document, dict) or document.get("version") != 1:
+        version = document.get("version") if isinstance(document, dict) else None
+        if type(version) is not int or version != 1:
             raise ValueError("Unsupported preferences format")
         return validated(document.get("preferences"))
 

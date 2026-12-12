@@ -64,7 +64,7 @@ class NativeSegmenter:
         result = ConfirmedSpeech(segment.start_sample, segment.end_sample, segment.started_at,
                                  segment.ended_at, segment.forced_split, text, self.decode_seconds)
         self.start = None
-        if self.endpoint.start is not None:
+        if self.endpoint.speech_start is not None:
             self._open(self.endpoint.start, (pcm for _, pcm, _ in self.endpoint.records))
         if not text and self.preview and self.on_preview:
             self.on_preview("")
@@ -105,6 +105,18 @@ class NativeSegmenter:
         if text.endswith((".", "!", "?", "…")):
             self.on_pause(text)
 
+    def _discard_short(self):
+        if self.preview and self.on_preview:
+            self.on_preview("")
+        self.preview = ""
+        self.start = None
+        self.pending.clear()
+        self.samples = 0
+        self.words.clear()
+        if self.paused and self.on_pause:
+            self.on_pause("")
+        self.paused = False
+
     def process(self, samples, probability, started_at, *, valid_samples=None):
         ready = self.endpoint.process(samples, probability, started_at, valid_samples=valid_samples)
         if self.start is not None:
@@ -113,17 +125,13 @@ class NativeSegmenter:
             self.samples += len(audio)
         elif ready:
             self._open(ready[0].start_sample, (ready[0].samples,))
-        elif self.endpoint.start is not None:
+        elif self.endpoint.speech_start is not None:
             self._open(self.endpoint.start, (pcm for _, pcm, _ in self.endpoint.records))
         if ready:
             return self._commit(ready[0])
         if self.endpoint.start is None:
-            if self.preview and self.on_preview:
-                self.on_preview("")
-            self.preview = ""
-            self.start = None
-            self.pending.clear()
-            self.samples = 0
+            if self.start is not None:
+                self._discard_short()
         elif self.samples >= 10240:
             self._decode()
         if self.on_pause:
@@ -132,4 +140,7 @@ class NativeSegmenter:
 
     def flush(self):
         ready = self.endpoint.flush()
-        return self._commit(ready[0]) if ready else ()
+        if ready:
+            return self._commit(ready[0])
+        self._discard_short()
+        return ()

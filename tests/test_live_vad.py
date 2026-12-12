@@ -166,6 +166,27 @@ def test_worker_rejects_sequence_gap_as_infrastructure_error(tmp_path: Path) -> 
     assert session._fatal_event.is_set()
 
 
+@pytest.mark.parametrize("failure", ["segmenter", "reset"])
+def test_decoder_startup_failure_never_opens_input_or_reports_success(tmp_path, failure):
+    sd = FakeSoundDevice()
+    vad = FakeVad(tmp_path)
+    listening = []
+
+    def fail(**_kwargs):
+        raise RuntimeError("decoder unavailable")
+
+    if failure == "reset":
+        vad.reset = fail
+    session = LiveVadSession(duration=0.02, vad=vad, sounddevice_module=sd,
+                             segmenter_factory=fail if failure == "segmenter" else None,
+                             on_listening=lambda: listening.append(True))
+    result = session.run()
+    assert not result.succeeded and "decoder unavailable" in result.errors[0]
+    assert not listening and sd.stream is None
+    assert result.metrics.worker_exited and result.metrics.microphone_closed
+    assert result.metrics.processed_blocks == result.metrics.captured_blocks == 0
+
+
 def test_worker_propagates_vad_exception(tmp_path: Path) -> None:
     vad = FakeVad(tmp_path)
     vad.raise_inference = True
@@ -318,6 +339,21 @@ def test_stop_requested_before_run_never_opens_microphone(tmp_path: Path) -> Non
     assert sd.stream is None
     assert result.metrics.microphone_closed
     assert result.metrics.worker_exited
+
+
+@pytest.mark.parametrize("duration", [5, 10])
+def test_timed_capture_cannot_succeed_without_a_single_audio_block(tmp_path, duration):
+    now = 0.0
+
+    def tick(_interval):
+        nonlocal now
+        now += 1.0
+
+    session = LiveVadSession(duration=duration, vad=FakeVad(tmp_path), sounddevice_module=FakeSoundDevice(0),
+                             clock=lambda: now, sleeper=tick)
+    result = session.run()
+    assert not result.succeeded and "No microphone audio" in result.errors[0]
+    assert result.metrics.worker_exited and result.metrics.microphone_closed
 
 
 @pytest.mark.parametrize("keep_sending", [False, True])

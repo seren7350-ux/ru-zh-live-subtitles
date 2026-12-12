@@ -85,6 +85,7 @@ class SubtitleViewState:
         self.auto_outline_color = auto_outline_color
         self.toolbar_visible = toolbar_visible
         self.auto_start = auto_start
+        self.checking_assets = False
         self.translation_mode = "auto"
         self.translation_runtime: TranslationRuntime | None = None
         self.chinese_font_size = chinese_font_size
@@ -106,6 +107,7 @@ class SubtitleViewState:
         self.cleared_at = 0
         self._last_translation = 0
         self._last_source = 0
+        self._cleared_through = 0
         self._source = ""
         self.preview = ""
         self.reading = ReadingQueue()
@@ -153,7 +155,7 @@ class SubtitleViewState:
     @property
     def translation_in_progress(self) -> bool:
         return (self.listening and not self.latest_error
-                and (bool(self.preview) or self._last_source > self._last_translation))
+                and (bool(self.preview) or self._last_source > max(self._last_translation, self._cleared_through)))
 
     @property
     def visible_ids(self) -> tuple[int, int]:
@@ -172,10 +174,10 @@ class SubtitleViewState:
     def begin_session(self) -> None:
         self.translation_runtime = None
         self.set_status("Preparing models...")
+        self._last_translation = self._last_source = 0
         self.clear()
         self.srt_path = ""
         self.srt_error = ""
-        self._last_translation = self._last_source = 0
 
     def start_stop_label(self, running: bool, *, closing: bool = False) -> str:
         if self.stopping or closing:
@@ -188,6 +190,9 @@ class SubtitleViewState:
         if entry.index <= self._last_translation:
             return False
         self._last_translation = entry.index
+        if entry.index <= self._cleared_through:
+            # Accept a late translation for the SRT without restoring cleared text.
+            return True
         if entry.index > self._last_source:
             self.confirm_source(entry.index, entry.russian_text)
         self._entries.append(entry)
@@ -208,6 +213,7 @@ class SubtitleViewState:
             self.translation_runtime = None
 
     def clear(self) -> None:
+        self._cleared_through = self._last_source
         self._entries.clear()
         self.revision += 1
         self.cleared_at = self.revision

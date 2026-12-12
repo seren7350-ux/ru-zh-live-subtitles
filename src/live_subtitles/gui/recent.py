@@ -27,6 +27,7 @@ class RecentCaptions:
         self.revision = -1
         self._notice = None
         self._pending = None
+        self._follow_job = None
         self._paused = False
         self._query = ""
         self._at_bottom = True
@@ -56,7 +57,8 @@ class RecentCaptions:
         self.search.bind("<FocusOut>", lambda _e: self._placeholder())
         self.search.bind("<Escape>", self.escape)
         self.search.bind("<Return>", lambda _e: self.reader.focus_set())
-        self.query.trace_add("write", self._find)
+        self._query_trace = self.query.trace_add("write", self._find)
+        self.search.bind("<Destroy>", self._dispose)
         status = tk.Frame(parent, background=theme.SURFACE, height=px(32))
         status.pack_propagate(False)
         status.pack(side="bottom", fill="x", pady=(px(10), 0))
@@ -93,6 +95,14 @@ class RecentCaptions:
         self.reader.bind("<Tab>", lambda _e: self._move_focus(True))
         self.reader.bind("<Shift-Tab>", lambda _e: self._move_focus(False))
         self._placeholder()
+
+    def _dispose(self, _event):
+        # Tcl owns variable traces independently of the widget. Leaving one
+        # behind keeps the reader and its caption history alive after destroy.
+        self.query.trace_remove("write", self._query_trace)
+        for job in (self._pending, self._notice, self._follow_job):
+            if job is not None:
+                self.parent.after_cancel(job)
 
     def _move_focus(self, forward):
         widget = self.reader.tk_focusNext() if forward else self.reader.tk_focusPrev()
@@ -249,8 +259,9 @@ class RecentCaptions:
         # without deleting user text, even when switching between writing systems.
         if self.matches:
             self.empty.place_forget()
-            if keep_tail and self._at_bottom and not self._query and not self._paused:
-                self.reader.after_idle(self._follow_after_layout)
+            if (keep_tail and self._at_bottom and not self._query and not self._paused
+                    and self._follow_job is None):
+                self._follow_job = self.parent.after_idle(self._follow_after_layout)
         else:
             empty = "No matches" if self._query else "Completed translations will appear here."
             self.empty.configure(text="\n" + self.tr(empty),
@@ -271,5 +282,6 @@ class RecentCaptions:
         self.info.configure(text=label, foreground=theme.MUTED)
 
     def _follow_after_layout(self):
+        self._follow_job = None
         if self.matches and not (self._query or self._paused or self.reader.tag_ranges("sel")):
             self.reader.yview_moveto(1)

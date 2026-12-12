@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -187,7 +188,7 @@ class GuiRuntime:
         model_callbacks = None
         if model_assets is not None:
             model_callbacks = ModelPanelCallbacks(
-                recheck=self.refresh_model_assets,
+                recheck=self.recheck_model_assets,
                 snapshot=model_assets.snapshot,
                 open_folder=self.open_model_folder,
                 open_instructions=self.open_model_instructions,
@@ -241,6 +242,8 @@ class GuiRuntime:
                 "Tk error display failed", extra={"sensitive_text": self._caption_texts()}
             )
         try:
+            if self.controller.running:
+                self.shutdown.begin(self.clock())
             self.controller.request_stop("GUI callback error")
         except Exception:
             self._logger.exception("Unable to request stop after Tk callback failure")
@@ -260,6 +263,7 @@ class GuiRuntime:
         values["window_rect"] = list(self.overlay.window_rectangle(for_preferences=True))
         if self.microphone_selector is not None:
             values["microphone_name"] = self.microphone_selector.preference_name()
+            values["microphone_host_api"] = self.microphone_selector.preference_host_api()
         if values == self._preference_snapshot:
             return
         try:
@@ -356,7 +360,33 @@ class GuiRuntime:
     def refresh_model_assets(self) -> InstalledAssetsReport:
         if self.model_assets is None:
             raise RuntimeError("Model asset checks are not available in this mode.")
-        report = self.model_assets.refresh()
+        if self.state.checking_assets:
+            return self.model_assets.snapshot()
+        return self._show_model_report(self.model_assets.refresh())
+
+    def recheck_model_assets(self) -> None:
+        """Hash on explicit request only. Keep window events and live capture responsive."""
+        assets = self.model_assets
+        if assets is None or self.closing or self.state.checking_assets:
+            return
+        # refresh publishes one immutable report. No Tk calls from this thread.
+        check = threading.Thread(target=assets.refresh, kwargs={"verify": True},
+                                 name="subtitle-asset-check", daemon=True)
+        check.start()
+        self.state.checking_assets = True
+
+        def finish() -> None:
+            if self.closing:
+                return
+            if check.is_alive():
+                self.root.after(100, finish)
+                return
+            self.state.checking_assets = False
+            self._show_model_report(assets.snapshot())
+
+        self.root.after(100, finish)
+
+    def _show_model_report(self, report: InstalledAssetsReport) -> InstalledAssetsReport:
         if self.controller.running or self.state.stopping:
             # The presence of files on disk describes the next launch. Do not
             # knock a running worker out of its listening or cancellation state.
@@ -393,13 +423,18 @@ class GuiRuntime:
         from ..runtime_paths import log_directory
         self._open_path(log_directory())
 
-    def dump_diagnostics(self) -> None:
+    def dump_diagnostics(self) -> bool:
+        from ..diagnostic_logging import configure_diagnostic_logging
         from ..fault_diagnostics import dump_threads
-        dump_threads()
+        # Retry if the logs folder was unavailable at launch.
+        configure_diagnostic_logging()
+        if not dump_threads():
+            return False
         request = getattr(self.controller, "request_diagnostics", None)
         if callable(request):
             request()
         self._logger.info("Thread diagnostics saved; active engine dump requested if available")
+        return True
 
     def open_model_instructions(self) -> None:
         path = (
@@ -417,9 +452,13 @@ class GuiRuntime:
         self._logger.exception("SRT saving failed; source_only=%s", source,
                                extra={"sensitive_text": self._caption_texts()})
         self.exit_code = 2
-        self.state.srt_error = (
-            "SRT saving failed for Russian captions." if source else "SRT saving failed for bilingual captions."
-        )
+        # Each archive reports its first failure once per session, independently.
+        if self.state.srt_error:
+            self.state.srt_error = "SRT saving failed for both Russian and bilingual captions."
+        else:
+            self.state.srt_error = (
+                "SRT saving failed for Russian captions." if source else "SRT saving failed for bilingual captions."
+            )
 
     def start(self) -> None:
         if self.closing or self.controller.running:
@@ -475,6 +514,7 @@ class GuiRuntime:
             self.state.latest_error = "The previous subtitle session is still shutting down."
             self.overlay.set_running(self.controller.running)
             return
+        self.shutdown = ShutdownProgress()
         self._queue_fatal_seen = False
         self.state.begin_session()
         self.archive = CaptionArchive(self.srt_directory, self._srt_failure)
@@ -488,10 +528,12 @@ class GuiRuntime:
             self._consume_events()
             return
         self._logger.info("Subtitle session stop requested")
-        self.progress.request_stop(self.state, self.clock())
+        now = self.clock()
+        self.shutdown.begin(now)
+        self.progress.request_stop(self.state, now)
+        self.controller.request_stop("user requested stop")
         self.overlay.set_running(True)
         self.overlay.render()
-        self.controller.request_stop("user requested stop")
 
     def clear(self) -> None:
         self.state.clear()
@@ -522,6 +564,22 @@ class GuiRuntime:
             finally:
                 self.root.after(self.ui_poll_ms, self._poll_close)
 
+    def _check_shutdown(self, now: float) -> None:
+        """Bound an explicit Stop just like closing, even during model preparation."""
+        action = self.shutdown.action_due(running=self.controller.running, now=now)
+        if action is not None:
+            self.exit_code = 2
+            if action == "terminate":
+                self._fatal_message = "Shutdown timed out after 35 seconds; terminating the engine."
+                self._logger.error(self._fatal_message)
+            else:
+                self._logger.error("Engine still alive after terminate; requesting kill")
+            self.shutdown.execute(self.controller, action, now)
+        if self.controller.running and self.shutdown.terminate_started_at is not None:
+            self.state.set_status("Stopping...")
+            self.state.latest_error = self._fatal_message
+            self.overlay.render()
+
     def _poll_close(self) -> None:
         if self._destroyed:
             return
@@ -545,20 +603,7 @@ class GuiRuntime:
                 self.root.destroy()
                 self._destroyed = True
                 return
-            now = self.clock()
-            action = self.shutdown.action_due(running=self.controller.running, now=now)
-            if action is not None:
-                self.exit_code = 2
-                if action == "terminate":
-                    self._fatal_message = "Shutdown timed out after 35 seconds; terminating the engine."
-                    self._logger.error(self._fatal_message)
-                else:
-                    self._logger.error("Engine still alive after terminate; requesting kill")
-                self.shutdown.execute(self.controller, action, now)
-            if self.controller.running and self.shutdown.terminate_started_at is not None:
-                self.state.set_status("Stopping...")
-                self.state.latest_error = self._fatal_message
-                self.overlay.render()
+            self._check_shutdown(self.clock())
         finally:
             # Keep checking even if rendering or cleanup raises. Never hide the
             # window while its owned engine is still alive.
@@ -607,7 +652,12 @@ class GuiRuntime:
                 extra={"sensitive_text": self._caption_texts()},
             )
             self.exit_code = 2
-            self._fatal_message = event.message
+            if self.shutdown.terminate_started_at is None:
+                self._fatal_message = event.message
+        # A final event can precede a stalled native cleanup. The disabled
+        # Stop button must not leave the overlay waiting forever in that case.
+        if isinstance(event, (SessionFinishedEvent, StoppedEvent, FatalErrorEvent)) and self.controller.running:
+            self.shutdown.begin(self.clock())
         subtitle_added = apply_session_event(
             self.state, self.progress, event,
             running=self.controller.running, closing=self.closing,
@@ -662,6 +712,8 @@ class GuiRuntime:
             return
         try:
             now = self.clock()
+            if self.shutdown.started_at is not None:
+                self._check_shutdown(now)
             if now - self._preference_check_at >= 1.0:
                 self._preference_check_at = now
                 self.save_preferences()
@@ -795,8 +847,8 @@ def _live_overlay(args: argparse.Namespace) -> int:
     state.translation_mode = saved.get("translation_mode", "auto")
     selector = MicrophoneSelectorModel(args.device)
     if "device" not in explicit and saved.get("microphone_name"):
-        if not selector.restore_name(saved["microphone_name"]):
-            diagnostic_logger().warning("Saved microphone missing or ambiguous; using system default")
+        if not selector.restore_name(saved["microphone_name"], saved.get("microphone_host_api", "")):
+            diagnostic_logger().warning("Saved microphone missing or ambiguous; waiting for selection")
         args.device = selector.selected_index
     controller = LiveProcessOverlayController(
         LiveWorkerConfig(

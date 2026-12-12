@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -70,9 +71,24 @@ class ProcessEventTransport:
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         state.pop("_send_lock")
+        if sys.platform == "win32":
+            from multiprocessing.context import get_spawning_popen
+
+            # The default Windows pipe reducer leaves duplicates in the parent
+            # until the child unpickles them. An early crash then prevents EOF
+            # forever. Put both duplicates directly in the new process instead.
+            child = get_spawning_popen()
+            if child is not None:
+                state["reader"] = child.duplicate_for_child(self.reader.fileno())
+                state["writer"] = child.duplicate_for_child(self.writer.fileno())
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
+        if sys.platform == "win32" and isinstance(state["writer"], int):
+            from multiprocessing.connection import PipeConnection
+
+            state["reader"] = PipeConnection(state["reader"], writable=False)
+            state["writer"] = PipeConnection(state["writer"], readable=False)
         self.__dict__.update(state)
         # This lock belongs to this process only. A killed worker cannot leave
         # a lock held in Tk, and concurrent worker callbacks cannot interleave

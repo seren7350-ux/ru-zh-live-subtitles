@@ -156,6 +156,41 @@ def test_file_logging_rotates_with_existing_retention_limit(
     assert "record 11" in (isolated_logs / "application.log").read_text(encoding="utf-8")
 
 
+def test_blocked_log_folder_does_not_block_launcher_or_worker(isolated_logs, monkeypatch):
+    from live_subtitles import cli, fault_diagnostics
+
+    isolated_logs.write_bytes(b"occupied")
+    monkeypatch.setattr(fault_diagnostics, "log_directory", lambda: isolated_logs)
+    monkeypatch.setattr(cli, "main", lambda args: 0)
+    assert frozen_entry.main([]) == 0
+    diagnostic_logging.configure_diagnostic_logging(filename="worker-1.log")
+    fault_diagnostics.enable_fault_diagnostics("worker")
+    assert fault_diagnostics._sink is None
+    assert not fault_diagnostics.dump_threads()
+    assert isolated_logs.read_bytes() == b"occupied"
+
+
+def test_disk_full_does_not_print_raw_caption_or_claim_diagnostics_saved(isolated_logs, monkeypatch, capsys):
+    from live_subtitles.fault_diagnostics import dump_threads
+
+    logger = diagnostic_logging.configure_diagnostic_logging()
+    handler = next(h for h in logger.handlers if isinstance(h, logging.FileHandler))
+    caption = "Не публикуй эту строку"
+
+    def disk_full(*_):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(logging, "raiseExceptions", True)
+        patch.setattr(handler.stream, "write", disk_full)
+        logger.error("Processing %s", caption, extra={"sensitive_text": (caption,)})
+        assert not dump_threads()
+        assert capsys.readouterr().err == ""
+    assert dump_threads()
+    log = (isolated_logs / "application.log").read_text("utf-8")
+    assert "Requested thread diagnostic" in log and caption not in log
+
+
 def test_windowed_launcher_records_failure_when_stderr_is_a_sink(
     isolated_logs: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

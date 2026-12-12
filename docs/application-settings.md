@@ -5,11 +5,16 @@ finishes. Each line scrolls independently when its text exceeds the window width
 Open the subtitles folder to find a bilingual SRT for each session. Its matching
 file under `russian/` contains every confirmed Russian cue, including those
 whose translation was skipped or failed. **Clear display** keeps both SRT files.
+A translation that finishes after you clear its confirmed Russian line still
+goes to the bilingual file and stays out of the display and recent captions.
+If you edit or replace an active SRT, the app stops writing to that file when
+it detects the change. The other file can continue receiving captions.
 
 Start, cancel and stop share one control. Select the input name to open the
 microphone settings or the pin to keep the overlay above other applications.
-The toolbar's More menu contains Clear display and Exit. Closing the companion
-window leaves the current session running.
+The toolbar's More menu contains Clear display and Exit. At narrow widths it
+also holds Recent captions and the pin control. Closing the companion window
+leaves the current session running.
 
 | Page | What you can do |
 | --- | --- |
@@ -49,8 +54,11 @@ window from the taskbar exposes Settings so it can be recovered.
 
 Appearance, window geometry and microphone preference are saved atomically to
 `preferences.json` in the application data directory. Explicit command-line
-options override saved settings. The app restores the microphone by name.
-Missing or duplicate names fall back to System default. The preferences file
+options override saved settings. The app restores a specific input by name and
+host API. Older, name-only settings still work when the name is unique.
+If the input is missing or ambiguous, capture waits for the device to return
+or for you to choose another input. Select System default to follow changes
+to the Windows default automatically. The preferences file
 excludes session status, captions and errors. Demos do not write preferences.
 On first launch the interface uses the Windows display language if supported,
 with English as the fallback. A saved language takes priority. Reset this page
@@ -61,12 +69,22 @@ Windows saved on a disconnected monitor are moved into an available work area.
 Start reports voice detection (VAD), translation and speech recognition (ASR)
 preparation stages with total elapsed time. **Cancel** signals the isolated engine.
 An in-progress native model load must return before the next stage is skipped.
-The UI shows the waiting time. Models are not kept resident between sessions.
+The UI shows the waiting time. Stop, Cancel and Exit allow up to 35 seconds
+for the engine to finish. If it still hasn't exited, the app requests forced
+termination and tries again after 3 seconds. An unfinished cue may be lost
+in that case. Models are not kept resident between sessions.
 
 Click **GPU** or **CPU** on the toolbar to inspect the active translation device.
 The GPU label requires confirmation of model layers on the selected Vulkan device.
 A CPU label includes the reason in Diagnostics. An ellipsis means the previous
-service stopped and the next request will reconnect. Speech recognition stays on CPU.
+service stopped and a new connection is pending. If the connection breaks
+during a confirmed translation, the app can retry that cue once on CPU.
+Speech recognition stays on CPU.
+
+The startup check looks for the offline files and their expected sizes. The
+engine verifies their contents before starting a session. **Recheck model
+assets** runs a full SHA-256 check in the background. You can keep using the
+app while it reads the files, even during a session.
 
 Stop subtitles before changing the mode under **Diagnostics → Translation device**.
 Auto prefers a dedicated Vulkan GPU with at least 3 GiB free. Shared graphics are
@@ -75,7 +93,9 @@ opt-in and may be slower than CPU. CPU only skips GPU discovery. A valid
 restarted. [Hardware checks and measurements](acceleration-091.md)
 
 Normal application/worker logs rotate and redact known subtitle text, tokens and
-user directory paths. Save thread diagnostics records function/line locations
+user directory paths. If the logs folder is unavailable, subtitles can still run.
+**Save thread diagnostics** reports a write failure and retries opening the log
+the next time you use it. It records function/line locations
 without frame locals, and requests the same from a running engine. Native fault
 files `fault-gui-<pid>.log` / `fault-worker-<pid>.log` retain Python stack locations.
 A GUI heartbeat delayed for 15 seconds produces a best-effort stack dump. A

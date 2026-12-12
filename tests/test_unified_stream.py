@@ -54,6 +54,21 @@ def test_native_words_are_committed_once_including_spoken_repetitions():
     assert not hasattr(released[0], "samples")
 
 
+def test_stopping_during_filtered_speech_retracts_the_unconfirmed_preview():
+    preview = []
+    recognizer = SimpleNamespace(
+        reset=lambda: None,
+        accept=lambda _: SimpleNamespace(words=[SimpleNamespace(text="Ещё")]),
+    )
+    segmenter = NativeSegmenter(recognizer, on_preview=preview.append, min_segment_ms=1100)
+    block = np.zeros(512, np.float32)
+    for i in range(29):
+        segmenter.process(block, .9, i*.032)
+    assert not segmenter.flush()
+    assert preview == ["Ещё", ""]
+    assert segmenter.start is None and not segmenter.pending
+
+
 def test_stalled_translation_preserves_every_source_and_skips_only_the_oldest_waiting_cue():
     entered, resume = threading.Event(), threading.Event()
 
@@ -276,10 +291,10 @@ def test_job_kills_server_if_parent_exits_without_cleanup():
     from ctypes import wintypes
     program = """
 import os, subprocess, sys, time
-from live_subtitles.translation.windows_job import ChildProcessJob
+from live_subtitles.windows_job import ChildProcessJob
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-job = ChildProcessJob(child)
+job = ChildProcessJob(int(child._handle))
 print(child.pid, flush=True)
 os._exit(0)
 """

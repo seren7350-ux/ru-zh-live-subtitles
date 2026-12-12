@@ -46,10 +46,10 @@ RESIZE_CURSORS = {
 }
 
 
-def configure_window_resizing(root: Any) -> None:
+def configure_window_resizing(root: Any, minimum_width: int = MIN_WINDOW_WIDTH) -> None:
     """Enable native decorated resizing and enforce the shared minimum size."""
 
-    root.minsize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+    root.minsize(minimum_width, MIN_WINDOW_HEIGHT)
     root.resizable(True, True)
 
 
@@ -246,7 +246,7 @@ class SubtitleOverlay:
         self.on_open_subtitles = on_open_subtitles
         self.on_restore_defaults: Callable[[str], None] | None = None
         self.on_open_logs: Callable[[], None] | None = None
-        self.on_dump_threads: Callable[[], None] | None = None
+        self.on_dump_threads: Callable[[], bool] | None = None
         self._session_controls: tuple[object, ...] | None = None
         self.running = False
         self.closing = False
@@ -274,7 +274,8 @@ class SubtitleOverlay:
         area = work_area(initial, (root.winfo_screenwidth(), root.winfo_screenheight()))
         x, y, self._window_width, _ = positioned(initial, area, state.position)
         self.root.geometry(f"+{x}+{y}")
-        configure_window_resizing(self.root)
+        self.minimum_width = max(MIN_WINDOW_WIDTH, px(176))
+        configure_window_resizing(self.root, self.minimum_width)
         self.root.attributes("-topmost", bool(state.topmost))
         self.root.attributes("-alpha", float(state.opacity))
         self.root.overrideredirect(bool(state.borderless))
@@ -303,6 +304,7 @@ class SubtitleOverlay:
         self.settings_button = self._control_button("Settings", self.toggle_settings_panel, "settings")
         self.more_button = self._control_button("More", self._show_more, "more")
         self._tool_sizes: tuple | None = None
+        self._compact_tools = False
         self._status_text = ""
         self.control_bar.bind("<Configure>", self._fit_toolbar)
         self.status = tk.Label(self.control_bar, background=theme.BAR, foreground=theme.MUTED,
@@ -324,9 +326,6 @@ class SubtitleOverlay:
         self.more_menu = tk.Menu(root, tearoff=False, background=theme.CARD,
                                  foreground=theme.TEXT, activebackground=theme.SELECTED,
                                  activeforeground=theme.TEXT, borderwidth=0, font=ui.body)
-        self.more_menu.add_command(label="Clear display", accelerator="Ctrl+L", command=self.on_clear)
-        self.more_menu.add_separator()
-        self.more_menu.add_command(label="Exit application", accelerator="Ctrl+Q", command=self.on_exit)
 
         self.content = tk.Frame(root, background=theme.INK, padx=25, pady=1, highlightthickness=0)
         self.content.pack(fill="both", expand=True)
@@ -357,11 +356,18 @@ class SubtitleOverlay:
             self.root.after_idle(self.windows.show_initial_borderless)
 
     def _show_more(self) -> None:
-        # Tk rebuilds/redraws the native Windows menu on entryconfigure, even
-        # when the label is unchanged. Configure it once before posting;
-        # the live render timer must never mutate a posted menu.
-        self.more_menu.entryconfigure(0, label=translate("Clear display", self.state.ui_language))
-        self.more_menu.entryconfigure(2, label=translate("Exit application", self.state.ui_language))
+        # Only rebuild before posting. Live rendering must never mutate a posted menu.
+        tr = lambda text: translate(text, self.state.ui_language)
+        menu = self.more_menu
+        menu.delete(0, "end")
+        if self._compact_tools:
+            menu.add_command(label=tr("Recent captions"), accelerator="Ctrl+F", command=self.show_recent)
+            menu.add_command(label=tr("Unpin" if self.state.topmost else "Always on top"),
+                             command=self.toggle_topmost)
+            menu.add_separator()
+        menu.add_command(label=tr("Clear display"), accelerator="Ctrl+L", command=self.on_clear)
+        menu.add_separator()
+        menu.add_command(label=tr("Exit application"), accelerator="Ctrl+Q", command=self.on_exit)
         try:
             self.more_menu.tk_popup(self.more_button.winfo_rootx(),
                                     self.more_button.winfo_rooty())
@@ -387,6 +393,16 @@ class SubtitleOverlay:
         # Leave room for long Russian actions, an hour-long clock and the device badge.
         wide, short, tiny = width >= px(715), width < px(540), width < px(450)
         clock_fits = width >= px(330)
+        compact = width < px(258)
+        if compact != self._compact_tools:
+            self._compact_tools = compact
+            self.start_stop_button.pack_configure(padx=(px(6), px(4)) if compact else (px(12), px(10)))
+            self.actions.pack_configure(padx=(px(2), px(6)) if compact else (px(4), px(10)))
+            for tool in (self.recent_button, self.pin_button):
+                if compact:
+                    tool.pack_forget()
+                else:
+                    tool.pack(side="left", before=self.settings_button, padx=px(2))
         sizes = wide, short, tiny, clock_fits, self.state.stopping, self.closing
         if sizes != self._tool_sizes:
             self._tool_sizes = sizes
@@ -681,6 +697,7 @@ class SubtitleOverlay:
                 direction=session.direction,
                 delta_x=int(event.x_root) - session.pointer_x,
                 delta_y=int(event.y_root) - session.pointer_y,
+                minimum_width=self.minimum_width,
             )
             self.root.geometry(f"{width}x{height}+{x}+{y}")
         except (self.tk.TclError, ValueError):
@@ -751,7 +768,8 @@ class SubtitleOverlay:
             style = ui.button_style("tinted" if runtime.accelerated else "quiet", theme.BAR, small=True)
             self.runtime_button.configure(text=text, style=style)
             if not self.runtime_button.winfo_manager():
-                self.runtime_button.pack(side="left", before=self.recent_button, padx=(0, ui.px(4)))
+                first = self.settings_button if self._compact_tools else self.recent_button
+                self.runtime_button.pack(side="left", before=first, padx=(0, ui.px(4)))
         if state.preparing:
             self.status.configure(text=tr("Preparing..."), foreground=theme.AMBER)
         elif state.stopping:

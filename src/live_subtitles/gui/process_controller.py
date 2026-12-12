@@ -22,6 +22,7 @@ from ..realtime.vad_model import SAMPLE_RATE
 from ..realtime.confirmed_speech import ConfirmedSpeech
 from ..pipeline.unified import UnifiedPipeline
 from ..realtime.segment_processor import LiveSubtitleResult
+from ..windows_job import ChildProcessJob
 from .transport import (CompactLiveResult, CompactVadResult, LiveWorkerSummary, ParentProcessEventQueue,
                         ProcessEventTransport, ProcessStopSignal)
 from .controller import GuiMetrics, sanitize_message
@@ -343,6 +344,7 @@ class LiveProcessOverlayController:
         self.events = ParentProcessEventQueue(self.transport, self._accept_summary)
         self.metrics = GuiMetrics(self.events)
         self._process: Any | None = None
+        self._job: ChildProcessJob | None = None
         self._stop_signal: Any | None = None
         self._logger = diagnostic_logger()
         self._started = False
@@ -411,11 +413,16 @@ class LiveProcessOverlayController:
         try:
             self._process.start()
             self._started = True
+            # On Windows the multiprocessing sentinel is the native process
+            # handle. Silence may produce no pipe traffic to detect a dead GUI.
+            if os.name == "nt" and hasattr(self._process, "sentinel"):
+                self._job = ChildProcessJob(self._process.sentinel)
             self.events.start_receiver()
         except BaseException:
             self._logger.exception("Worker process startup failed; session=%s", self.config.session_id)
             if self._process.is_alive():
                 self._process.terminate()
+            self._close_job()
             self.events.discard()
             self.transport.writer.close()
             if not self._process.is_alive():
@@ -461,6 +468,7 @@ class LiveProcessOverlayController:
             return tuple(pending)
         self.last_exitcode = self._process.exitcode
         self._process.join(timeout=0)
+        self._close_job()
         self._exit_reported = True
         self._logger.info(
             "Worker process exited; pid=%s; session=%s; exitcode=%s; stop_reason=%s; forced=%s",
@@ -491,6 +499,11 @@ class LiveProcessOverlayController:
             self._process.kill()
             self._kill_requested = True
 
+    def _close_job(self) -> None:
+        if self._job is not None:
+            self._job.close()
+            self._job = None
+
     def dispose(self) -> None:
         """Release a stopped process; never wait for a live worker or reader."""
 
@@ -501,6 +514,7 @@ class LiveProcessOverlayController:
                 self._process.join(timeout=0)
             self._process.close()
             self._process = None
+        self._close_job()
         self.events.discard()
         self._stop_signal = None
         self._started = False

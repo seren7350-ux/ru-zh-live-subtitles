@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -37,6 +38,8 @@ class SrtSession:
         self._last_index = 0
         self._cue_count = 0
         self._length = 0
+        self._file = path.stat()
+        self._tail = b""
         self._failed = False
 
     @classmethod
@@ -80,7 +83,14 @@ class SrtSession:
         ).encode("utf-8")
         try:
             with self.path.open("r+b", buffering=0) as stream:
-                if stream.seek(0, 2) != self._length:
+                current = os.fstat(stream.fileno())
+                # Editors may replace a file outright or rewrite its last line
+                # without changing its size or coarse filesystem timestamps.
+                if (not os.path.samestat(current, self._file) or current.st_size != self._length
+                        or current.st_mtime_ns != self._file.st_mtime_ns):
+                    raise OSError("SRT file changed outside this subtitle session.")
+                stream.seek(self._length - len(self._tail))
+                if stream.read(len(self._tail)) != self._tail:
                     raise OSError("SRT file changed outside this subtitle session.")
                 try:
                     view = memoryview(cue)
@@ -98,10 +108,16 @@ class SrtSession:
                     except OSError:
                         pass
                     raise
+            # Windows may defer the last-write timestamp until the handle closes.
+            updated = self.path.stat()
+            if not os.path.samestat(updated, self._file):
+                raise OSError("SRT file changed outside this subtitle session.")
+            self._file = updated
         except OSError:
             self._failed = True
             raise
         self._length += len(cue)
+        self._tail = cue[-512:]
         self._cue_count += 1
         self._last_index = index
         return True
@@ -116,7 +132,7 @@ class CaptionArchive:
         self.source: SrtSession | None = None
         try:
             self.bilingual = SrtSession.create(directory)
-        except OSError:
+        except (OSError, RuntimeError, ValueError):
             on_failure(False)
         try:
             source_dir = directory / "russian"
@@ -124,7 +140,7 @@ class CaptionArchive:
                 SrtSession._create_file(source_dir, self.bilingual.path.name)
                 if self.bilingual is not None else SrtSession.create(source_dir)
             )
-        except OSError:
+        except (OSError, RuntimeError, ValueError):
             on_failure(True)
 
     def save(self, index: int, start: float | None, end: float | None,

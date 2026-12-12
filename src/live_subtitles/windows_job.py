@@ -1,4 +1,4 @@
-"""Tie the offline translation server's lifetime to its Windows worker."""
+"""Keep a child process and its descendants within their Windows owner's lifetime."""
 import ctypes
 from ctypes import wintypes
 
@@ -22,7 +22,7 @@ class _ExtendedLimits(ctypes.Structure):
 
 
 class ChildProcessJob:
-    def __init__(self, process):
+    def __init__(self, process_handle: int) -> None:
         api = ctypes.WinDLL("kernel32", use_last_error=True)
         api.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         api.CreateJobObjectW.restype = wintypes.HANDLE
@@ -38,13 +38,13 @@ class ChildProcessJob:
         try:
             if not api.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
                 raise ctypes.WinError(ctypes.get_last_error())
-            if not api.AssignProcessToJobObject(self.handle, int(process._handle)):
+            if not api.AssignProcessToJobObject(self.handle, process_handle):
                 raise ctypes.WinError(ctypes.get_last_error())
         except BaseException:
             self.close()
             raise
 
-    def close(self):
+    def close(self) -> None:
         if self.handle:
             self.api.CloseHandle(self.handle)
             self.handle = None

@@ -21,6 +21,18 @@ def test_preferences_round_trip_excludes_session_and_invalid_values(tmp_path):
     assert not store.path.with_suffix(".json.new").exists()
 
 
+def test_device_preferences_survive_round_trip_but_never_feed_invalid_text_to_tk(tmp_path):
+    store = Preferences(tmp_path / "preferences.json")
+    device = {"microphone_name": "Микрофон 🎤", "microphone_host_api": "Windows WASAPI"}
+    store.save(device)
+    assert store.load() == device
+    store.save({"microphone_name": "a\ud802", "microphone_host_api": "a\0b"})
+    assert store.load() == {}
+    store.path.write_text('{"version":true,"preferences":{}}')
+    with pytest.raises(ValueError):
+        store.load()
+
+
 def test_invalid_preferences_never_execute_or_accept_nonfinite_values(tmp_path):
     assert validated({"opacity": math.nan, "text_opacity": math.inf,
                       "topmost": "false", "window_rect": [0, 0, 1, 1]}) == {}

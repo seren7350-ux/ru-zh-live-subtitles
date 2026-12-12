@@ -114,6 +114,25 @@ def test_external_file_edit_is_preserved_and_reported(tmp_path: Path) -> None:
     assert session.path.read_bytes() == externally_edited
 
 
+@pytest.mark.parametrize("replace", [True, False])
+def test_same_size_replacement_or_same_timestamp_edit_is_not_appended_to(tmp_path: Path, replace):
+    session = SrtSession.create(tmp_path)
+    session.append(1, 0, 1, "Первый", "第一句")
+    stamp = session.path.stat().st_mtime_ns
+    contents = session.path.read_bytes()
+    if replace:
+        replacement = tmp_path / "replacement.srt"
+        replacement.write_bytes(contents)
+        replacement.replace(session.path)
+    else:
+        contents = contents.replace(b"00:00:01", b"00:00:09")
+        session.path.write_bytes(contents)
+    os.utime(session.path, ns=(stamp, stamp))
+    with pytest.raises(OSError, match="outside"):
+        session.append(2, 1, 2, "Второй", "第二句")
+    assert session.path.read_bytes() == contents
+
+
 def test_completed_cue_survives_abrupt_application_exit(tmp_path: Path) -> None:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")

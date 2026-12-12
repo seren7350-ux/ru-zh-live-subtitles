@@ -6,7 +6,6 @@ import math
 import sys
 import time
 
-from . import artwork
 from . import settings_theme as theme
 
 
@@ -82,9 +81,8 @@ class NumericScale:
         self._knob = px(24)
         self._offset = 0
         self._stacked = False
-        self._track = tk.PhotoImage(master=parent, width=self._length, height=max(3, px(4)))
+        style, self._track = ui.slider_style(label, self._length, self._knob)
         self._draw_track()
-        style = self._slider_style()
         self.scale = ttk.Scale(self.controls, from_=minimum, to=maximum, takefocus=True,
                                orient="horizontal", style=style,
                                length=self._length, command=self.changed)
@@ -110,20 +108,6 @@ class NumericScale:
         self.scale.bind("<End>", lambda _event: self.jump(self.maximum))
         self.scale.set(self.value)
         self.row.bind("<Configure>", self.layout)
-
-    def _slider_style(self):
-        # Each setting has a private, mutable trough image. The native scale
-        # retains its own keyboard semantics and a full-size thumb hit target.
-        ui = self.ui
-        name = f"Value{len(ui.images)}_{id(self)}"
-        ui.style.element_create(name + ".track", "image", self._track, sticky="we")
-        ui.style.element_create(name + ".slider", "image", ui.image(artwork.thumb, self._knob),
-                                ("focus", ui.image(artwork.thumb, self._knob, True)))
-        style = name + ".Horizontal.TScale"
-        ui.style.layout(style, [(name + ".track", {"sticky": "we", "children": [
-            (name + ".slider", {"side": "left", "sticky": ""})]})])
-        ui.style.configure(style, background=theme.CARD)
-        return style
 
     def _center(self):
         fraction = (self.value - self.minimum) / (self.maximum - self.minimum)

@@ -87,7 +87,7 @@ class LiveVadSession:
         on_listening: Callable[[], None] | None = None,
         external_fatal_event: threading.Event | None = None,
     ) -> None:
-        if duration < 0 or duration > MAX_DURATION_SECONDS:
+        if not 0 <= duration <= MAX_DURATION_SECONDS:
             raise LiveVadError(
                 f"Duration must be 0 (until Ctrl+C) or at most {MAX_DURATION_SECONDS:g} seconds."
             )
@@ -95,7 +95,7 @@ class LiveVadSession:
             raise LiveVadError(
                 f"Queue size must be between {MIN_QUEUE_SIZE} and {MAX_QUEUE_SIZE} blocks."
             )
-        if join_timeout <= 0:
+        if not 0 < join_timeout <= threading.TIMEOUT_MAX:
             raise LiveVadError("Worker join timeout must be greater than zero.")
         self.device_index = device_index
         self.duration = duration
@@ -125,6 +125,7 @@ class LiveVadSession:
         self.device: AudioDevice | None = None
         self._audio_queue: queue.Queue[object] = queue.Queue(maxsize=queue_size)
         self._fatal_event = external_fatal_event or threading.Event()
+        self._worker_ready = threading.Event()
         self._worker_exited = threading.Event()
         self._worker_error: str | None = None
         self._segments: list[AudioSegment] = []
@@ -196,10 +197,11 @@ class LiveVadSession:
 
     def _worker(self) -> None:
         diagnostic_logger().info("VAD worker started")
-        segmenter = self._new_segmenter(self.segmenter_factory)
         expected_sequence = 0
         try:
+            segmenter = self._new_segmenter(self.segmenter_factory)
             self.vad.reset()
+            self._worker_ready.set()
             while True:
                 item = self._audio_queue.get()
                 try:
@@ -232,13 +234,15 @@ class LiveVadSession:
                     self._audio_queue.task_done()
             for segment in segmenter.flush():
                 self._emit_segment(segment)
+            self._ignored_short_segments = segmenter.ignored_short_segments
+            self._empty_transcripts = getattr(segmenter, "empty_transcripts", 0)
         except Exception as exc:
             diagnostic_logger().exception("VAD worker failed; processed_blocks=%d", self._processed_blocks)
             self._worker_error = f"VAD worker failed ({type(exc).__name__}): {exc}"
             self._fatal_event.set()
         finally:
-            self._ignored_short_segments = segmenter.ignored_short_segments
-            self._empty_transcripts = getattr(segmenter, "empty_transcripts", 0)
+            # Wake the owner on initialization failure as well as success.
+            self._worker_ready.set()
             try:
                 self.vad.reset()
             except Exception as exc:
@@ -307,7 +311,13 @@ class LiveVadSession:
         session_started = self._clock()
         worker.start()
         try:
-            if self._stop_event.is_set():
+            if not self._worker_ready.wait(self.join_timeout):
+                stop_reason = "VAD initialization timed out"
+                errors.append(stop_reason)
+                self._fatal_event.set()
+            elif self._fatal_event.is_set():
+                stop_reason = "infrastructure error"
+            elif self._stop_event.is_set():
                 stop_reason = self._stop_reason
             else:
                 capture.start()
@@ -315,7 +325,7 @@ class LiveVadSession:
                 last_input_at = session_started
                 last_health_at = session_started
                 callbacks = capture.metrics.callbacks
-                if self.on_listening is not None:
+                if self.on_listening is not None and not self._fatal_event.is_set() and not self._stop_event.is_set():
                     self.on_listening()
                 while True:
                     if self._fatal_event.is_set():
@@ -325,8 +335,6 @@ class LiveVadSession:
                         stop_reason = self._stop_reason
                         break
                     now = self._clock()
-                    if self.duration and now - session_started >= self.duration:
-                        break
                     if capture.metrics.callbacks != callbacks:
                         callbacks = capture.metrics.callbacks
                         last_input_at = now
@@ -336,6 +344,8 @@ class LiveVadSession:
                         errors.append("No microphone audio blocks for 10 seconds. "
                                       "Check the input device and start the session again.")
                         diagnostic_logger().error("%s callbacks=%d", errors[-1], callbacks)
+                        break
+                    if self.duration and now - session_started >= self.duration:
                         break
                     if now - last_health_at >= 60.0:
                         diagnostic_logger().info(
@@ -364,6 +374,14 @@ class LiveVadSession:
             errors.append(capture.fatal_error)
         if self._worker_error:
             errors.append(self._worker_error)
+        # A timed run can end before the ten-second callback watchdog fires.
+        # Cancelling before the first block is a normal stop.
+        if not errors and stop_reason == "duration elapsed" and not capture.metrics.callbacks:
+            stop_reason = "no microphone audio"
+            errors.append("No microphone audio received. Check the input device or try a longer session.")
+        if not errors and (not self._worker_exited.is_set()
+                           or self._processed_blocks != capture.metrics.enqueued_blocks):
+            errors.append("VAD stopped before processing all captured audio.")
         output_directory: Path | None = None
         output_paths: tuple[Path, ...] = ()
         save_errors: list[str] = []

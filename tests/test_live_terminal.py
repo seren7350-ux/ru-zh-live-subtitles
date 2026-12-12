@@ -133,9 +133,9 @@ class FakeStream:
         self.stopped = False
         self.closed = False
 
-    @staticmethod
-    def start() -> None:
-        return None
+    def start(self) -> None:
+        # A quiet device still delivers complete blocks.
+        self.callback(np.zeros((512, 1), dtype=np.float32), 512, None, None)
 
     def stop(self) -> None:
         self.stopped = True
@@ -164,7 +164,8 @@ class FakeSoundDevice:
     def check_input_settings(**_kwargs: Any) -> None:
         return None
 
-    def InputStream(self, **_kwargs: Any) -> FakeStream:  # noqa: N802
+    def InputStream(self, **kwargs: Any) -> FakeStream:  # noqa: N802
+        self.stream.callback = kwargs["callback"]
         return self.stream
 
 
@@ -223,6 +224,7 @@ def test_live_terminal_duration_releases_microphone_and_workers(tmp_path: Path) 
     ).run()
     assert result.succeeded
     assert result.vad.stop_reason == "duration elapsed"
+    assert result.vad.metrics.captured_blocks == result.vad.metrics.processed_blocks == 1
     assert result.vad.metrics.microphone_closed
     assert result.vad.metrics.worker_exited
     assert result.subtitle_metrics.worker_exited

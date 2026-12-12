@@ -821,6 +821,15 @@ def test_live_settings_shows_model_assets_without_polling(tmp_path: Path) -> Non
 def test_ready_models_keep_input_help_out_of_normal_layout(tmp_path: Path) -> None:
     callbacks, calls = model_callbacks(tmp_path, ready=True)
     panel, _root, _tk, _calls = build_panel(models=callbacks)
+    assert panel.input_model_status.options["text"] == "Offline model files found."
+    panel.state_model.checking_assets = True
+    panel.sync()
+    assert panel.diagnostics.model_recheck_button.options["state"] == "disabled"
+    assert panel.diagnostics.model_status.options["text"] == "Verifying model files…"
+    panel.state_model.checking_assets = False
+    panel.state_model.set_status("Listening... Example")
+    panel.sync()
+    assert panel.diagnostics.model_recheck_button.options["state"] == "normal"
     assert panel.input_model_status.options["text"] == "Models ready for offline use."
     assert not panel.input_model_help.packed
     assert calls == []
@@ -917,6 +926,8 @@ def overlay_stub() -> tuple[SubtitleOverlay, FakeRoot]:
     overlay._drag_moved = False
     overlay._resize_session = None
     overlay._toolbar_packed = True
+    overlay._compact_tools = False
+    overlay.minimum_width = MIN_WINDOW_WIDTH
     overlay.control_bar = FakeWidget()
     overlay.control_bar.pack(fill="x", side="bottom")
     overlay.content = FakeWidget()
@@ -1000,8 +1011,10 @@ def test_more_menu_is_localized_before_posting_and_grab_is_released(language, cl
     overlay.more_button = FakeWidget(x=200, y=400)
     overlay._show_more()
     assert overlay.more_menu.method_calls == [
-        ("entryconfigure", (0,), {"label": clear_label}),
-        ("entryconfigure", (2,), {"label": exit_label}),
+        ("delete", (0, "end"), {}),
+        ("add_command", (), {"label": clear_label, "accelerator": "Ctrl+L", "command": overlay.on_clear}),
+        ("add_separator", (), {}),
+        ("add_command", (), {"label": exit_label, "accelerator": "Ctrl+Q", "command": overlay.on_exit}),
         ("tk_popup", (200, 400), {}),
         ("grab_release", (), {}),
     ]
@@ -1266,7 +1279,7 @@ def test_source_has_fixed_settings_label_no_layout_modes_or_focus_grab() -> None
     assert "control_mode" not in state_source
     assert "focus_force" not in source
     assert "grab_set" not in source
-    assert 'label="Exit application"' in source
+    # The menu's localized labels and commands are exercised when it is posted.
     assert "threading" not in source
 
 

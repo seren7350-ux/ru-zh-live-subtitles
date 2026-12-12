@@ -70,6 +70,7 @@ class Theme:
         self.factor = scale_factor(root)
         self.images: dict[tuple, Any] = {}
         self.buttons: dict[tuple, str] = {}
+        self._sliders: dict[str, tuple[str, Any]] = {}
         self.style = ttk.Style(root)
         # Inherit native ttk layouts without registering per-window image
         # elements on the shared base theme.
@@ -202,6 +203,22 @@ class Theme:
         body = self.tk.Frame(outer, background=CARD)
         body.pack(fill="x", padx=self.px(16), pady=self.px(6))
         return body
+
+    def slider_style(self, key: str, length: int, knob: int) -> tuple[str, Any]:
+        # ttk elements live as long as the theme. Keep one mutable track per
+        # setting so rebuilding the window never registers duplicate elements.
+        if key not in self._sliders:
+            name = f"Value{len(self._sliders)}"
+            track = self.tk.PhotoImage(master=self.root, width=length, height=max(3, self.px(4)))
+            self.style.element_create(name + ".track", "image", track, sticky="we")
+            self.style.element_create(name + ".slider", "image", self.image(artwork.thumb, knob),
+                                      ("focus", self.image(artwork.thumb, knob, True)))
+            style = name + ".Horizontal.TScale"
+            self.style.layout(style, [(name + ".track", {"sticky": "we", "children": [
+                (name + ".slider", {"side": "left", "sticky": ""})]})])
+            self.style.configure(style, background=CARD)
+            self._sliders[key] = style, track
+        return self._sliders[key]
 
     def fields(self) -> None:
         if self._fields_ready:

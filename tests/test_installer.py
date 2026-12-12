@@ -94,8 +94,14 @@ def test_app_only_build_rejects_changed_dependency_before_publishing(tmp_path, m
     assert not (tmp_path / "update").exists()
 
 
-def test_locked_model_set_and_runtime_are_consistent():
+def test_locked_model_set_and_runtime_are_consistent(monkeypatch):
+    from live_subtitles.installed_assets import REQUIRED_FILES
+
+    load_builder(monkeypatch)
+    binaries = importlib.import_module("stage_assets").LLAMA_BINARIES
+    assert {"llama/" + name for name in binaries if name.endswith((".dll", ".exe"))} <= REQUIRED_FILES
     files = json.loads((ROOT/"packaging/assets-lock.json").read_text())["files"]
+    assert set(files) <= REQUIRED_FILES
     assert [p for p in files if p.endswith(".gguf")] == ["mt/Hy-MT3-1.8B-Q8_0.gguf"]
     assert not any("raw_" in path for path in files)
     deps = tomllib.loads((ROOT/"pyproject.toml").read_text())["project"]["dependencies"]
