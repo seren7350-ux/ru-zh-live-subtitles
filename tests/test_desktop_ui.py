@@ -97,8 +97,13 @@ def desktop(interpreter, monkeypatch, tmp_path, request):
     # These are mapped off-screen. Repositioning and work-area clamping have
     # their own tests. Keep test windows away from the tester's desktop.
     monkeypatch.setattr(settings_panel.SettingsPanel, "_fit_into_workarea", lambda *_: None)
-    monkeypatch.setattr("live_subtitles.gui.settings_pages.place_panel",
-                        lambda w, r, px: w.geometry(f"{px(760)}x{px(582)}+-14000+50"))
+    def place_offscreen(window, _root, px):
+        # Tk defaults to the host's screen size. A simulated 192-DPI panel
+        # needs 1520 x 1164 even on a smaller Windows CI virtual desktop.
+        window.maxsize(px(1000), px(800))
+        window.geometry(f"{px(760)}x{px(582)}+-14000+50")
+
+    monkeypatch.setattr("live_subtitles.gui.settings_pages.place_panel", place_offscreen)
     state = SubtitleViewState(topmost=False, position="floating", history_lines=8)
     model_report = InstalledAssetsReport(tmp_path, ())
     models = ModelPanelCallbacks(recheck=lambda: model_report, snapshot=lambda: model_report,
@@ -447,6 +452,7 @@ def test_navigation_at_small_and_normal_sizes(desktop):
         assert panel.nav.pages["Appearance"].canvas.yview()[0] > 0
         panel.window.geometry(f"{px(760)}x{px(582)}+-14000+100")
         root.update()
+        assert (panel.window.winfo_width(), panel.window.winfo_height()) == (px(760), px(582))
         assert not panel.chinese_scale._stacked
         assert panel.nav.pages["Appearance"].canvas.yview() == (0., 1.)
     panel.hide()
