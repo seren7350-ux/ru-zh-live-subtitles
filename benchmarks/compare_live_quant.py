@@ -55,8 +55,8 @@ def main():
             result = replay(samples,pipeline,directory)
             result.update(asr=precision,mt=quant,valley_window_blocks=args.valley_window_blocks,
                           cpu_python=time.process_time()-cpu,
-                          elapsed=time.perf_counter()-started, cpu_mt=cpu_seconds(pipeline.translator._child),
-                          peak_mt_mib=working_set_mib(int(pipeline.translator._child._handle), peak=True))
+                          elapsed=time.perf_counter()-started, cpu_mt=cpu_seconds(pipeline.translator.server.child),
+                          peak_mt_mib=working_set_mib(int(pipeline.translator.server.child._handle), peak=True))
             reports.append(result)
             print(precision,quant,result["complete"],result["subtitles"]["p95_chinese_latency_seconds"],flush=True)
         finally:

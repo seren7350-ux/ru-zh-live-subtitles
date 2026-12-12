@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 from pathlib import Path
 from typing import Any
 
 from .runtime_paths import user_data_directory
+from .translation.devices import MODES
 
 BOOL_FIELDS = (
     "show_russian", "topmost", "borderless", "toolbar_visible", "text_outline", "auto_outline_color",
@@ -25,7 +25,7 @@ def validated(values: Any) -> dict[str, Any]:
     result = {key: values[key] for key in BOOL_FIELDS if type(values.get(key)) is bool}
     for key, (minimum, maximum) in NUM_FIELDS.items():
         value = values.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and minimum <= value <= maximum:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and minimum <= value <= maximum:
             result[key] = int(value) if "font_size" in key else float(value)
     for key in COLOR_FIELDS:
         value = values.get(key)
@@ -38,6 +38,8 @@ def validated(values: Any) -> dict[str, Any]:
     device = values.get("microphone_name")
     if values.get("ui_language") in ("en", "zh", "ru"):
         result["ui_language"] = values["ui_language"]
+    if values.get("translation_mode") in MODES:
+        result["translation_mode"] = values["translation_mode"]
     if isinstance(device, str) and len(device) <= 1000:
         result["microphone_name"] = device
     return result
@@ -52,6 +54,8 @@ class Preferences:
             document = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
+        except RecursionError as exc:
+            raise ValueError("Preferences are nested too deeply") from exc
         if not isinstance(document, dict) or document.get("version") != 1:
             raise ValueError("Unsupported preferences format")
         return validated(document.get("preferences"))
@@ -62,5 +66,7 @@ class Preferences:
         payload = {"version": 1, "preferences": validated(values)}
         with temporary.open("w", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False, indent=2)
-            stream.write("\n"); stream.flush(); os.fsync(stream.fileno())
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
         os.replace(temporary, self.path)

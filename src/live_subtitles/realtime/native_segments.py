@@ -9,9 +9,10 @@ from .upstream_segments import UpstreamSegmenter
 
 
 class NativeSegmenter:
-    def __init__(self, recognizer, *, on_preview=None, on_pause=None, **settings):
+    def __init__(self, recognizer, *, on_preview=None, on_pause=None, can_pretranslate=None, **settings):
         self.on_preview = on_preview
         self.on_pause = on_pause
+        self.can_pretranslate = can_pretranslate
         self.paused = False
         self.preview = ""
         self.recognizer = recognizer
@@ -86,6 +87,9 @@ class NativeSegmenter:
         # Ignore one-block dips. Decode at most one shadow tail per VAD pause.
         if self.paused or vad.current_sample - vad.temp_end < 512 or vad.current_sample - self.start < 16000:
             return
+        if self.can_pretranslate is not None and not self.can_pretranslate():
+            # A replacement server may recover GPU offload on a subsequent cue.
+            return
         self.paused = True
         tail = np.concatenate(self.pending) if self.pending else np.empty(0, np.float32)
         try:
@@ -94,6 +98,7 @@ class NativeSegmenter:
             # An optional tail decode must never terminate live recognition.
             from ..diagnostic_logging import diagnostic_logger
             diagnostic_logger().warning("Disabling pretranslation after a failed tail decode.")
+            self.paused = False
             self.on_pause = None
             return
         text = " ".join(word.text for word in self.words + extra).strip()

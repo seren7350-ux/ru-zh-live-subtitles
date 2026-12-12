@@ -43,7 +43,7 @@ def main():
 
     def monitor():
         while not finished.wait(2):
-            child = pipeline.translator._child if pipeline.translator is not None else None
+            child = pipeline.translator.server.child if pipeline.translator is not None else None
             if child is not None and child.poll() is None:
                 memory.append([round(time.perf_counter()-started, 2), working_set_mib(),
                                working_set_mib(int(child._handle))])
@@ -58,7 +58,7 @@ def main():
                       use_context=False, runtime=type(pipeline.recognizer).__name__, audio_seconds=len(source)/16000,
                       valley_window_blocks=args.valley_window_blocks,
                       elapsed=time.perf_counter()-started, cpu_python=time.process_time()-cpu,
-                      cpu_translator=cpu_seconds(pipeline.translator._child), memory_columns=["s","parent_MiB","MT_MiB"],
+                      cpu_translator=cpu_seconds(pipeline.translator.server.child), memory_columns=["s","parent_MiB","MT_MiB"],
                       memory=memory, asr_loads=pipeline.recognizer.model_load_count, mt_loads=pipeline.translator.model_load_count,
                       **metrics)
     finally:

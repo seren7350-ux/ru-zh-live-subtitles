@@ -11,7 +11,8 @@ from live_subtitles.pipeline.unified import UnifiedPipeline
 from live_subtitles.realtime.confirmed_speech import ConfirmedSpeech
 from live_subtitles.realtime.segment_processor import SegmentProcessor
 from live_subtitles.translation.hy_mt import HyTranslator
-from live_subtitles.translation import hy_mt
+from live_subtitles.translation import devices
+from live_subtitles.translation.devices import Adapter, Reason, TranslationRuntime
 
 
 def completion(text, reason="stop"):
@@ -22,7 +23,7 @@ def test_classroom_server_does_not_cache_previous_cues_in_host_memory(monkeypatc
     asset = Path(__file__)
     model = HyTranslator(asset, asset)
     launch = Mock(side_effect=OSError("test process launch"))
-    monkeypatch.setattr("live_subtitles.translation.hy_mt.subprocess.Popen", launch)
+    monkeypatch.setattr("live_subtitles.translation.llama_server.subprocess.Popen", launch)
     with pytest.raises(OSError, match="test process launch"):
         model.prepare()
     command = launch.call_args.args[0]
@@ -40,7 +41,7 @@ def translator(monkeypatch):
 @pytest.mark.parametrize("bad", ["里" * 249, "哈" * 40, "名字" + "," * 126, ",你自己" * 40])
 def test_classroom_loop_retried_once_with_same_context(translator, monkeypatch, bad):
     request = Mock(side_effect=[completion(bad, "length"), completion("这是一个名字。")])
-    monkeypatch.setattr(translator, "_request", request)
+    monkeypatch.setattr(translator.server, "request", request)
     assert translator.translate("Это имя.") == "这是一个名字。"
     before, after = [call.args[1] for call in request.call_args_list]
     assert before["messages"] == after["messages"]
@@ -54,7 +55,7 @@ def test_classroom_loop_retried_once_with_same_context(translator, monkeypatch, 
 ])
 def test_ordinary_or_quoted_repetitions_are_preserved(translator, monkeypatch, source, text):
     request = Mock(return_value=completion(text))
-    monkeypatch.setattr(translator, "_request", request)
+    monkeypatch.setattr(translator.server, "request", request)
     assert translator.translate(source) == text
     assert request.call_count == 1
 
@@ -69,7 +70,7 @@ def test_bad_completion_only_fails_that_cue(translator, monkeypatch, bad_respons
     pipeline = UnifiedPipeline()
     pipeline.translator = translator
     request = Mock(side_effect=[*bad_responses, completion("下一句。")])
-    monkeypatch.setattr(translator, "_request", request)
+    monkeypatch.setattr(translator.server, "request", request)
     worker = SegmentProcessor(pipeline)
     worker.start()
     for i in (1, 2):
@@ -84,17 +85,17 @@ def test_bad_completion_only_fails_that_cue(translator, monkeypatch, bad_respons
 
 
 def test_truncated_http_response_becomes_a_recoverable_connection_error(translator, monkeypatch):
-    translator._url = "http://127.0.0.1:1"
-    monkeypatch.setattr(translator._http, "open", Mock(side_effect=IncompleteRead(b"partial")))
+    translator.server._url = "http://127.0.0.1:1"
+    monkeypatch.setattr(translator.server._http, "open", Mock(side_effect=IncompleteRead(b"partial")))
     with pytest.raises(ConnectionError):
         translator.translate("Дальше.")
 
 
 def test_timeout_discards_stalled_server_before_processing_another_cue(translator, monkeypatch):
-    translator._url = "http://127.0.0.1:1"
+    translator.server._url = "http://127.0.0.1:1"
     close = Mock()
-    monkeypatch.setattr(translator, "close", close)
-    monkeypatch.setattr(translator._http, "open", Mock(side_effect=TimeoutError("stalled server")))
+    monkeypatch.setattr(translator.server, "close", close)
+    monkeypatch.setattr(translator.server._http, "open", Mock(side_effect=TimeoutError("stalled server")))
     with pytest.raises(TimeoutError):
         translator.translate("Следующая фраза.")
     close.assert_called_once_with()
@@ -102,10 +103,10 @@ def test_timeout_discards_stalled_server_before_processing_another_cue(translato
 
 @pytest.mark.parametrize("complete", [True, False])
 def test_pretranslation_requires_one_complete_response(translator, monkeypatch, complete):
-    translator._url = "http://127.0.0.1:1"
+    translator.server._url = "http://127.0.0.1:1"
     body = completion("这是一个测试的完整翻译。", "stop" if complete else None)
     request = Mock(return_value=io.BytesIO(json.dumps(body).encode()))
-    monkeypatch.setattr(translator._http, "open", request)
+    monkeypatch.setattr(translator.server._http, "open", request)
     if complete:
         assert translator.translate("Тест.", speculative=True) == "这是一个测试的完整翻译。"
     else:
@@ -117,41 +118,33 @@ def test_pretranslation_requires_one_complete_response(translator, monkeypatch, 
 
 def test_repetitive_pretranslation_never_occupies_a_retry(translator, monkeypatch):
     request = Mock(return_value=completion("里" * 249, "length"))
-    monkeypatch.setattr(translator, "_request", request)
+    monkeypatch.setattr(translator.server, "request", request)
     with pytest.raises(RuntimeError, match="repetitive"):
         translator.translate("Тест.", speculative=True)
     assert request.call_count == 1
 
 
 def test_stalled_pretranslation_leaves_cpu_recovery_to_the_confirmed_cue(translator, monkeypatch):
-    translator.actual_device = "Vulkan0"
+    translator.runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
     request = Mock(side_effect=[TimeoutError("gpu"), completion("确定。")])
-    monkeypatch.setattr(translator, "_request", request)
+    monkeypatch.setattr(translator.server, "request", request)
     with pytest.raises(TimeoutError):
         translator.translate("Да.", speculative=True)
-    assert request.call_count == 1 and translator._cpu_only
+    assert request.call_count == 1 and translator._cpu_reason == Reason.DISCONNECTED
     assert translator.translate("Да.") == "确定。"
 
 
 def test_gpu_startup_failure_removes_plugin_before_cpu_retry(monkeypatch):
     model = HyTranslator(Path(__file__), Path(__file__))
-    devices = []
-
-    def probe(executable, env):
-        env["GGML_BACKEND_PATH"] = "test.dll"
-        return "Vulkan0"
-
-    def start(started, env, device):
-        devices.append(device)
-        if device == "Vulkan0":
-            raise RuntimeError("startup failed")
-        assert "GGML_BACKEND_PATH" not in env
-        return .1
-
-    monkeypatch.setattr("live_subtitles.translation.hy_mt._vulkan_device", probe)
-    monkeypatch.setattr(model, "_start", start)
-    assert model.prepare() == model.prepare() == .1
-    assert devices == ["Vulkan0", "cpu", "cpu"]
+    gpu = Adapter("Vulkan0", "GPU", 5000, False)
+    start = Mock(side_effect=[RuntimeError("startup failed"), TranslationRuntime("cpu"), TranslationRuntime("cpu")])
+    probe = Mock(return_value=gpu)
+    monkeypatch.setattr("live_subtitles.translation.hy_mt.probe", probe)
+    monkeypatch.setattr(model.server, "start", start)
+    model.prepare()
+    model.prepare()
+    assert [call.args[1] for call in start.call_args_list] == [gpu, Reason.START_FAILED, Reason.START_FAILED]
+    probe.assert_called_once()
 
 
 def test_gpu_probe_requires_verified_plugin_and_available_discrete_memory(tmp_path, monkeypatch):
@@ -162,25 +155,29 @@ def test_gpu_probe_requires_verified_plugin_and_available_discrete_memory(tmp_pa
     probe = Mock(return_value=Mock(stdout=(
         b"  Vulkan0: Intel Iris (8002 MiB, 7346 MiB free)\n"
         b"  Vulkan1: NVIDIA GPU (4000 MiB, 900 MiB free)\n"
-        b"  Vulkan2: NVIDIA GPU (8000 MiB, 6000 MiB free)\n")))
-    monkeypatch.setattr(hy_mt.subprocess, "run", probe)
-    assert hy_mt._vulkan_device(executable, {}) is None
-    monkeypatch.setattr(hy_mt, "_VULKAN_SHA256", hashlib.sha256(plugin.read_bytes()).hexdigest())
-    assert hy_mt._vulkan_device(executable, {"RU_ZH_TRANSLATION_DEVICE": "cpu"}) is None
+        b"  Vulkan2: NVIDIA GPU (8000 MiB, 6000 MiB free)\n"), stderr=(
+        b"ggml_vulkan: 0 = Intel Iris (Intel) | uma: 1 |\n"
+        b"ggml_vulkan: 1 = NVIDIA GPU (NVIDIA) | uma: 0 |\n"
+        b"ggml_vulkan: 2 = NVIDIA GPU (NVIDIA) | uma: 0 |\n")))
+    monkeypatch.setattr(devices.subprocess, "run", probe)
+    assert devices.probe(executable, {}, "auto") == Reason.INVALID_PLUGIN
+    monkeypatch.setattr(devices, "VULKAN_SHA256", hashlib.sha256(plugin.read_bytes()).hexdigest())
+    assert devices.probe(executable, {}, "cpu") == Reason.FORCED_CPU
     probe.assert_not_called()
     env = {}
-    assert hy_mt._vulkan_device(executable, env) == "Vulkan2"
-    assert env["GGML_BACKEND_PATH"] == str(plugin)
+    assert devices.probe(executable, env, "auto") == Adapter("Vulkan2", "NVIDIA GPU", 6000, False)
+    assert probe.call_args.kwargs["env"]["GGML_BACKEND_PATH"] == str(plugin)
+    assert "GGML_BACKEND_PATH" not in env
 
 
 def test_translation_retries_confirmed_cue_on_cpu_after_gpu_disconnect(translator, monkeypatch):
-    translator.actual_device = "Vulkan0"
+    translator.runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
     request = Mock(side_effect=[ConnectionResetError(), completion("测试。")])
-    monkeypatch.setattr(translator, "_request", request)
+    monkeypatch.setattr(translator.server, "request", request)
 
     def prepare():
-        if translator._cpu_only:
-            translator.actual_device = "cpu"
+        if translator._cpu_reason == Reason.DISCONNECTED:
+            translator.runtime = TranslationRuntime("cpu", reason=Reason.DISCONNECTED)
 
     monkeypatch.setattr(translator, "prepare", prepare)
     assert translator.translate("Тест.") == "测试。"

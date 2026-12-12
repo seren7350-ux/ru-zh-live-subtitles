@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
+import re
 
 from .runtime_paths import application_executable, is_frozen
 
@@ -17,7 +18,30 @@ REQUIRED_FILES = {
 
 
 def display_path(path: Path) -> str:
-    return str(path.expanduser().resolve())
+    try:
+        return str(path.expanduser().resolve())
+    except (RuntimeError, OSError):
+        return str(path)
+
+
+def _manifest_files(path: Path) -> list[dict]:
+    manifest = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(manifest, dict) or manifest.get("format") != 1:
+        raise ValueError("Unsupported asset manifest")
+    entries = manifest.get("files")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Missing asset list")
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("Invalid asset entry")
+        name, size, checksum = entry.get("path"), entry.get("bytes"), entry.get("sha256")
+        if (not isinstance(name, str) or not name or name.casefold() in seen
+                or type(size) is not int or size < 0
+                or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum)):
+            raise ValueError("Invalid or duplicate asset entry")
+        seen.add(name.casefold())
+    return entries
 
 
 def asset_directory() -> Path:
@@ -49,12 +73,10 @@ class InstalledAssets:
     def refresh(self, *, verify=False):
         errors: list[AssetProblem] = []
         try:
-            manifest = json.loads((self.directory / "manifest.json").read_text(encoding="utf8"))
-            if manifest["format"] != 1 or not manifest["files"]:
-                raise ValueError("Unsupported asset manifest")
-            missing = REQUIRED_FILES.difference(entry["path"] for entry in manifest["files"])
+            entries = _manifest_files(self.directory / "manifest.json")
+            missing = REQUIRED_FILES.difference(entry["path"] for entry in entries)
             errors.extend(AssetProblem(name) for name in sorted(missing))
-            for entry in manifest["files"]:
+            for entry in entries:
                 path = (self.directory / entry["path"]).resolve()
                 if not path.is_relative_to(self.directory):
                     raise ValueError("Asset entry outside installation")
@@ -67,7 +89,7 @@ class InstalledAssets:
                     valid = False
                 if not valid:
                     errors.append(AssetProblem(entry["path"]))
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, ValueError, RuntimeError):
             errors.append(AssetProblem("manifest.json"))
         self._report = InstalledAssetsReport(self.directory, tuple(errors))
         return self._report

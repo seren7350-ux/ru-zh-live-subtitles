@@ -287,7 +287,7 @@ def test_set_device_index_replaces_only_device_field_while_stopped() -> None:
     assert updated == original
 
 
-def test_worker_resolves_gui_selection_in_its_own_inventory(monkeypatch) -> None:
+def test_worker_resolves_gui_selection_in_its_own_inventory(monkeypatch, tmp_path) -> None:
     selected = AudioDevice(1, "HyperX", 1, 48_000.0, True, host_api="MME")
     current = replace(selected, name="Realtek")
     monkeypatch.setattr(process_controller, "select_input_device", lambda index: current)
@@ -298,9 +298,13 @@ def test_worker_resolves_gui_selection_in_its_own_inventory(monkeypatch) -> None
     current = selected
     session = Mock()
     monkeypatch.setattr(process_controller, "LiveTerminalSession", session)
+    controller.config = replace(controller.config, glossary=tmp_path / "custom.json")
+    controller.set_translation_mode("shared")
     process_controller._build_session(controller.config, Mock(), Mock(), Mock())
     assert session.call_args.kwargs["device_index"] == 1
-    assert session.call_args.kwargs["glossary"] == controller.config.glossary
+    pipeline = session.call_args.kwargs["pipeline"]
+    assert pipeline.translation_mode == "shared"
+    assert pipeline._glossary == tmp_path / "custom.json"
 
 
 def test_restart_passes_latest_device_index_to_new_child_process() -> None:

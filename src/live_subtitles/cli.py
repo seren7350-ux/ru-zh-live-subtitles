@@ -48,6 +48,12 @@ def verify_install(args):
                     offset += valid
             publish(segmenter.flush())
             result.update(subtitles=rows, ready=bool(rows), empty_transcripts=segmenter.empty_transcripts)
+            if pipeline.translator and (runtime := pipeline.translator.runtime):
+                result["translation"] = {
+                    "device": runtime.device, "name": runtime.name,
+                    "gpu_layers": runtime.layers, "total_layers": runtime.total_layers,
+                    "reason": runtime.reason.value if runtime.reason else None,
+                }
         finally:
             pipeline.close()
     payload = json.dumps(result, ensure_ascii=False, indent=2)

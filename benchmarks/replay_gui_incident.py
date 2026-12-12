@@ -45,7 +45,7 @@ def recorded_session(config, on_result, on_listening, emit):
         def kill_between_cues(result):
             on_result(result)
             if result.index == kill_after:
-                child = session.pipeline.translator._child
+                child = session.pipeline.translator.server.child
                 child.kill()
                 child.wait(timeout=10)
 
@@ -117,6 +117,7 @@ def main():
         timing = {}
         drafts = {}
         changes = []
+        backends = []
         last_line = (0, "")
         last_cpu = {}
         replay_cpu = {}
@@ -205,6 +206,16 @@ def main():
         runtime.overlay.renderer.render_captions = render_overlay
 
         def observe():
+            status = runtime.state.translation_runtime
+            button = runtime.overlay.runtime_button
+            current = {
+                "device": status.device if status else None,
+                "gpu_layers": status.layers if status else 0,
+                "badge": button.cget("text") if button.winfo_manager() else None,
+                "reason": status.reason.value if status and status.reason else None,
+            }
+            if not backends or backends[-1] != current:
+                backends.append(current)
             if args.resources:
                 sample_resources()
             controller = runtime.controller
@@ -246,6 +257,7 @@ def main():
             "kill_after": args.kill_after,
             "display_seconds_since_listening": timing,
             "chinese_paints": changes,
+            "translation_backends": backends,
             "withdrawn_preview_count": sum(a["provisional"] and a["cue"] != b["cue"]
                                            for a, b in zip(changes, changes[1:])),
         }

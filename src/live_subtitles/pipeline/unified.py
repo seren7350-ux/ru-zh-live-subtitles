@@ -9,10 +9,12 @@ from .base import PipelinePrepareMetrics, PipelineTranslationError
 
 
 class UnifiedPipeline:
-    def __init__(self, directory=None, *, glossary=None):
+    def __init__(self, directory=None, *, glossary=None, translation_mode="auto", on_runtime=None):
         self.directory = directory or asset_directory()
         self.recognizer = NativeCpuRecognizer(self.directory / "asr")
         self._glossary = glossary or self.directory / "terminology.json"
+        self.translation_mode = translation_mode
+        self.on_runtime = on_runtime
         self.translator: HyTranslator | None = None
         self.prepare_metrics = None
 
@@ -29,10 +31,11 @@ class UnifiedPipeline:
             on_progress("Chinese translation")
         self.translator = HyTranslator(self.directory / "llama" / "llama-server.exe",
                                       self.directory / "mt" / "Hy-MT3-1.8B-Q8_0.gguf",
-                                      glossary=self._glossary)
-        self.translator.prepare()
-        mt_ready = time.perf_counter()
+                                      glossary=self._glossary, mode=self.translation_mode,
+                                      on_runtime=self.on_runtime)
         try:
+            self.translator.prepare()
+            mt_ready = time.perf_counter()
             if on_progress:
                 on_progress("speech recognition (ASR)")
             self.recognizer.prepare()
@@ -46,7 +49,15 @@ class UnifiedPipeline:
     def segmenter(self, *, on_pause=None, **settings):
         if self.translator and self.translator.actual_device != "cpu":
             settings["on_pause"] = on_pause
+            settings["can_pretranslate"] = self._can_pretranslate
         return NativeSegmenter(self.recognizer, **settings)
+
+    def _can_pretranslate(self) -> bool:
+        return self.translator is not None and self.translator.actual_device != "cpu"
+
+    def poll_runtime(self) -> None:
+        if self.translator is not None:
+            self.translator.poll_runtime()
 
     def translate_text(self, text, *, speculative=False):
         if self.translator is None:

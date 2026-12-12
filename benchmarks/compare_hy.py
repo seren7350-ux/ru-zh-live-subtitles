@@ -49,12 +49,12 @@ def main():
                 source=sample["source"]
                 matched={k:v for k,v in terms.items() if re.search(r"(?<!\w)"+re.escape(k)+r"(?!\w)",source,re.I)}
                 start=time.perf_counter()
-                cpu=cpu_seconds(translator._child)
+                cpu=cpu_seconds(translator.server.child)
                 output=translator.translate(source,terms=matched)
                 elapsed=time.perf_counter()-start
                 hits,total,_=terminology_hits(output,sample.get("required_terms",[]))
                 rows.append(dict(source=source,reference=sample["reference"],translation=output,
-                                 seconds=elapsed,cpu_seconds=cpu_seconds(translator._child)-cpu,hits=hits,total=total))
+                                 seconds=elapsed,cpu_seconds=cpu_seconds(translator.server.child)-cpu,hits=hits,total=total))
             report["corpora"][name]=dict(rows=rows,median_seconds=statistics.median(r["seconds"] for r in rows),
                 hits=sum(r["hits"] for r in rows),total=sum(r["total"] for r in rows),
                 chrf=corpus_chrf([r["translation"] for r in rows],[[r["reference"] for r in rows]]).score)

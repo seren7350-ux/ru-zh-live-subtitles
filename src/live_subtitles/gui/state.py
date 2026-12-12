@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from .reading import ReadingQueue
+from ..translation.devices import TranslationRuntime
 
 
 DEFAULT_HISTORY_LINES = 20
@@ -84,6 +85,8 @@ class SubtitleViewState:
         self.auto_outline_color = auto_outline_color
         self.toolbar_visible = toolbar_visible
         self.auto_start = auto_start
+        self.translation_mode = "auto"
+        self.translation_runtime: TranslationRuntime | None = None
         self.chinese_font_size = chinese_font_size
         self.russian_font_size = russian_font_size
         self.show_russian = show_russian
@@ -167,6 +170,7 @@ class SubtitleViewState:
         return True
 
     def begin_session(self) -> None:
+        self.translation_runtime = None
         self.set_status("Preparing models...")
         self.clear()
         self.srt_path = ""
@@ -197,9 +201,11 @@ class SubtitleViewState:
 
     def set_status(self, status: str) -> None:
         self.status = status
-        self.preparing = status.startswith("Preparing") or status == "Models ready"
+        self.preparing = status.startswith(("Preparing", "Models ready"))
         self.listening = status.startswith("Listening")
         self.stopping = status.startswith("Stopping")
+        if not (self.preparing or self.listening):
+            self.translation_runtime = None
 
     def clear(self) -> None:
         self._entries.clear()

@@ -17,7 +17,7 @@ window leaves the current session running.
 | Subtitles | Adjust font sizes, Russian visibility, background and text opacity, text color and automatic or manual outlines. |
 | Microphone | Choose or refresh inputs while stopped, change automatic start, check the session and fix input errors. |
 | Window & files | Pin or move the window, change the frame and toolbar, check saving status and open the SRT folder. |
-| Diagnostics | Check offline models, open setup instructions or logs, save thread diagnostics and find the version. |
+| Diagnostics | Check or choose the translation device, check offline models, open setup instructions or logs, save thread diagnostics and find the version. |
 | Shortcuts | See keyboard and pointer controls. |
 
 Recent captions uses the current in-memory history, normally the last 20
@@ -62,6 +62,17 @@ Start reports voice detection (VAD), translation and speech recognition (ASR)
 preparation stages with total elapsed time. **Cancel** signals the isolated engine.
 An in-progress native model load must return before the next stage is skipped.
 The UI shows the waiting time. Models are not kept resident between sessions.
+
+Click **GPU** or **CPU** on the toolbar to inspect the active translation device.
+The GPU label requires confirmation of model layers on the selected Vulkan device.
+A CPU label includes the reason in Diagnostics. An ellipsis means the previous
+service stopped and the next request will reconnect. Speech recognition stays on CPU.
+
+Stop subtitles before changing the mode under **Diagnostics → Translation device**.
+Auto prefers a dedicated Vulkan GPU with at least 3 GiB free. Shared graphics are
+opt-in and may be slower than CPU. CPU only skips GPU discovery. A valid
+`RU_ZH_TRANSLATION_DEVICE` override takes precedence until removed and the app
+restarted. [Hardware checks and measurements](acceleration-091.md)
 
 Normal application/worker logs rotate and redact known subtitle text, tokens and
 user directory paths. Save thread diagnostics records function/line locations

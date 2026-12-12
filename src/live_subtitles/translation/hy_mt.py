@@ -1,47 +1,22 @@
 """Local GGUF translation through one persistent llama.cpp process."""
 from __future__ import annotations
 
-import hashlib
 import json
-from http.client import HTTPException
 import os
-import secrets
 import re
-import socket
 import subprocess
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Callable
 
-if TYPE_CHECKING:
-    from .windows_job import ChildProcessJob
+from .devices import Adapter, DEVICE_ENV, Reason, TranslationRuntime, device_override, probe
+from .llama_server import LlamaServer, OffloadUnconfirmed
 from ..diagnostic_logging import diagnostic_logger
 from .base import TranslationMetrics
 
 
 _REPEATED_UNIT = re.compile(r"(.{1,12}?)\1{5,}")
 _HAN_OR_PUNCTUATION = re.compile(r"[\u3400-\u9fff，。！？、；：…,.!?]")
-_VULKAN_SHA256 = "4df64a5f260cf98879faacd521078a29e834537048e01784d6a91fbfc101a741"
-_HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-
-def _vulkan_device(executable: Path, env: dict[str, str]) -> str | None:
-    backend = executable.parent.parent.parent / "accelerators/ggml-vulkan.dll"
-    if not backend.is_file() or env.get("RU_ZH_TRANSLATION_DEVICE") == "cpu":
-        return None
-    with backend.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != _VULKAN_SHA256:
-            return None
-    env["GGML_BACKEND_PATH"] = str(backend)
-    devices = subprocess.run([str(executable), "--list-devices"], env=env, timeout=8,
-                             capture_output=True, creationflags=_HIDDEN, check=True)
-    # Integrated adapters can report shared system RAM as free VRAM.
-    for name, free in re.findall(rb"(Vulkan\d+): NVIDIA [^\r\n]*?, (\d+) MiB free", devices.stdout):
-        if int(free) >= 3072:
-            return name.decode("ascii")
-    return None
 
 
 def _has_translation_loop(text: str, source: str) -> bool:
@@ -72,19 +47,22 @@ def _completion(response) -> tuple[str, str]:
 
 class HyTranslator:
     engine = "hy-mt3"
-    actual_device = "cpu"
 
     def __init__(self, executable: Path, model: Path, *, threads: int = 4,
-                 glossary: Path | None = None):
+                 glossary: Path | None = None, mode: str = "auto",
+                 on_runtime: Callable[[TranslationRuntime], None] | None = None):
         self.executable = executable.resolve(strict=True)
         self.model = model.resolve(strict=True)
-        self.threads = threads
+        self.mode = mode
+        self.on_runtime = on_runtime
         self.model_name = self.model.name
         self.dtype = self.model.stem.split("-")[-1]
         self.model_load_count = self.tokenizer_load_count = 0
         self.total_load_seconds = 0.
         self.last_metrics: TranslationMetrics | None = None
-        self._job: ChildProcessJob | None = None
+        self.server = LlamaServer(self.executable, self.model, threads)
+        self.runtime: TranslationRuntime | None = None
+        self._cpu_reason: Reason | None = None
         self._terms = {}
         if glossary is not None:
             entries = json.loads(glossary.read_text(encoding="utf8"))
@@ -97,87 +75,65 @@ class HyTranslator:
         names = sorted(self._terms, key=len, reverse=True)
         self._matches = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I)
                          if names else None)
-        self._child: subprocess.Popen[bytes] | None = None
-        self._cpu_only = False
-        self._key = secrets.token_hex(32)
-        self._http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def _request(self, path, payload=None, timeout=60):
-        body = json.dumps(payload, ensure_ascii=False).encode("utf8") if payload is not None else None
-        request = urllib.request.Request(self._url + path, data=body, headers={
-            "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
-        })
-        try:
-            with self._http.open(request, timeout=timeout) as response:
-                return json.load(response)
-        except HTTPException as exc:
-            if payload is not None:
-                self.close()
-            raise ConnectionError("Incomplete HTTP response from the local translator.") from exc
-        except OSError:
-            # A timed-out request can leave an otherwise live server stuck on its only slot.
-            if payload is not None:
-                self.close()
-            raise
+    @property
+    def actual_device(self) -> str:
+        # CPU also disables speculative translation while recovering.
+        return self.runtime.device if self.runtime and self.runtime.accelerated else "cpu"
 
-    def prepare(self):
-        if self._child is not None and self._child.poll() is None:
+    def _publish(self, status: TranslationRuntime) -> None:
+        if self.runtime != status:
+            self.runtime = status
+            if self.on_runtime is not None:
+                self.on_runtime(status)
+
+    def poll_runtime(self) -> None:
+        """Invalidate a dead server between cues. Only the translation worker publishes state."""
+        if self.runtime and self.runtime.device and not self.server.running:
+            self._publish(TranslationRuntime(""))
+            self.server.close()
+
+    def prepare(self) -> float:
+        if self.server.running:
             return self.total_load_seconds
-        self.close()
+        if self.runtime and self.runtime.device:
+            self._publish(TranslationRuntime(""))
+        self.server.close()
         started = time.perf_counter()
         env = os.environ.copy()
-        env.pop("GGML_BACKEND_PATH", None)
-        if not self._cpu_only:
-            try:
-                device = _vulkan_device(self.executable, env)
-                if device:
-                    # Long gaps between captions can put the discrete GPU to sleep.
-                    env.setdefault("GGML_VK_KEEPALIVE", "1")
-                    return self._start(started, env, device)
-            except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
-                diagnostic_logger().warning("Vulkan unavailable, using CPU translation.")
-            self._cpu_only = True
-            env.pop("GGML_BACKEND_PATH", None)
-        return self._start(started, env, "cpu")
-
-    def _start(self, started, env, device):
-        threads = str(self.threads) if device == "cpu" else "1"
-        options = (["-ngl", "0"] if device == "cpu" else
-                   ["-ngl", "all", "--device", device, "--poll", "0", "--load-mode", "none"])
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        self._url = f"http://127.0.0.1:{port}"
-        self._child = subprocess.Popen([
-            str(self.executable), "--model", str(self.model), "--host", "127.0.0.1", "--port", str(port),
-            "--offline", *options, "--threads", threads, "--threads-batch", threads,
-            # Each cue has its own source. Retaining old KV states in host RAM grows with the lecture.
-            "--cache-ram", "0",
-            "--parallel", "1", "--ctx-size", "2048", "--jinja", "--no-webui", "--api-key", self._key,
-        ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env=env, creationflags=_HIDDEN)
+        mode = device_override(env.get(DEVICE_ENV)) or self.mode
+        target = self._cpu_reason or probe(self.executable, env, mode)
         try:
-            if os.name == "nt":
-                from .windows_job import ChildProcessJob
-                self._job = ChildProcessJob(self._child)
-            deadline = time.monotonic() + 90
-            while time.monotonic() < deadline:
-                if self._child.poll() is not None:
-                    raise RuntimeError(f"Local translation process exited with code {self._child.returncode}.")
-                try:
-                    if self._request("/health", timeout=1).get("status") == "ok":
-                        self.actual_device = device
-                        self.total_load_seconds = time.perf_counter() - started
-                        self.tokenizer_load_count += 1
-                        self.model_load_count += 1
-                        return self.total_load_seconds
-                except (OSError, urllib.error.URLError):
-                    pass
-                time.sleep(0.1)
-            raise TimeoutError("Local translator startup timed out.")
-        except BaseException:
-            self.close()
-            raise
+            status = self.server.start(env, target)
+        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+            if not isinstance(target, Adapter):
+                raise
+            self._cpu_reason = (Reason.UNCONFIRMED if isinstance(exc, OffloadUnconfirmed)
+                                else Reason.START_FAILED)
+            diagnostic_logger().warning("Vulkan startup failed, switching to CPU (%s).", self._cpu_reason.value)
+            status = self.server.start(env, self._cpu_reason)
+        self.total_load_seconds = time.perf_counter() - started
+        self.tokenizer_load_count += 1
+        self.model_load_count += 1
+        self._publish(status)
+        return self.total_load_seconds
+
+    def _complete(self, payload: dict, speculative: bool) -> tuple[str, str]:
+        """Retry a confirmed request once on CPU, including a repetition retry."""
+        path = "/v1/chat/completions"
+        retry = not speculative and self.actual_device != "cpu"
+        while True:
+            try:
+                return _completion(self.server.request(path, payload, timeout=5 if speculative else 60))
+            except OSError:
+                if self.actual_device != "cpu":
+                    self._cpu_reason = Reason.DISCONNECTED
+                self._publish(TranslationRuntime("", reason=self._cpu_reason))
+                self.server.close()
+                if not retry:
+                    raise
+                retry = False
+                self.prepare()
 
     def translate(self, source: str, *, previous: str = "", terms: dict | None = None, speculative: bool = False) -> str:
         if not source.strip():
@@ -201,26 +157,13 @@ class HyTranslator:
             "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,
             "chat_template_kwargs": {"enable_thinking": False},
         }
-        path = "/v1/chat/completions"
-        try:
-            response = self._request(path, payload, timeout=5 if speculative else 60)
-        except OSError:
-            if self.actual_device == "cpu":
-                raise
-            self._cpu_only = True
-            self.close()
-            # A speculative request can be discarded. Never drop a confirmed cue.
-            if speculative:
-                raise
-            self.prepare()
-            response = self._request(path, payload)
-        text, reason = _completion(response)
+        text, reason = self._complete(payload, speculative)
         if _has_translation_loop(text, source):
             if speculative:
                 raise RuntimeError("Discarding repetitive pretranslation.")
             diagnostic_logger().warning("Retrying repetitive translation; output_characters=%d", len(text))
             retry = dict(payload, repeat_penalty=1.25, repeat_last_n=128)
-            text, reason = _completion(self._request(path, retry))
+            text, reason = self._complete(retry, False)
             if _has_translation_loop(text, source):
                 raise RuntimeError("Local translator repeated the output after one retry.")
         if reason == "length":
@@ -229,16 +172,6 @@ class HyTranslator:
             time.perf_counter()-start, len(source), len(text), self.actual_device, self.dtype, 0, self.last_metrics is None)
         return text
 
-    def close(self):
-        proc, self._child = self._child, None
-        job, self._job = self._job, None
-        if job is not None:
-            job.close()
-        if proc is not None and proc.poll() is None:
-            if job is None:
-                proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+    def close(self) -> None:
+        self.server.close()
+        self.runtime = None

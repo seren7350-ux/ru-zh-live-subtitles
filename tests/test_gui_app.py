@@ -405,6 +405,19 @@ def test_live_overlay_has_no_online_mode() -> None:
     with pytest.raises(SystemExit):
         build_parser().parse_args(["live-overlay", "--no-offline"])
 
+
+def test_rechecking_files_does_not_replace_active_session(runtime, tmp_path):
+    gui, _, controller = runtime
+    gui.model_assets = FakeModelAssets([model_report(tmp_path, ready=False)])
+    controller.running = True
+    gui.state.set_status("Listening... Example")
+    assert not gui.refresh_model_assets().ready
+    assert gui.state.listening and not gui.state.latest_error
+    gui.state.set_status("Stopping...")
+    gui.refresh_model_assets()
+    assert gui.state.stopping
+
+
 def test_invalid_microphone_blocks_start_before_preparing_or_process_creation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1153,6 +1166,18 @@ def test_missing_audio_timing_is_not_replaced_by_translation_completion(runtime)
     gui.poll()
     assert Path(gui.state.srt_path).read_bytes() == b""
     assert gui.state.srt_error and controller.running
+
+
+def test_unwritable_logs_folder_is_nonfatal_and_does_not_open_a_file(runtime, tmp_path, monkeypatch):
+    gui, _root, _controller = runtime
+    blocked = tmp_path / "logs"
+    blocked.write_text("not a folder")
+    monkeypatch.setattr("live_subtitles.runtime_paths.log_directory", lambda: blocked)
+    opened = []
+    monkeypatch.setattr(app.os, "startfile", opened.append, raising=False)
+    gui.open_logs_folder()
+    assert not opened and "Unable to open" in gui.state.latest_error
+    assert blocked.read_text() == "not a folder"
 
 
 def test_open_subtitles_folder_uses_resolved_output_path(runtime, tmp_path, monkeypatch) -> None:

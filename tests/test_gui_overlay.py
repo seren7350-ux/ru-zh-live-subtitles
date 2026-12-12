@@ -799,8 +799,8 @@ def test_overlay_demo_settings_omits_microphone_region() -> None:
 def test_live_settings_shows_model_assets_without_polling(tmp_path: Path) -> None:
     callbacks, calls = model_callbacks(tmp_path, ready=False)
     panel, _root, _tk, _calls = build_panel(models=callbacks)
-    assert panel.model_status is not None
-    assert "Model setup required" in str(panel.model_status.options["text"])
+    assert panel.diagnostics.model_status is not None
+    assert "Model setup required" in str(panel.diagnostics.model_status.options["text"])
     assert "need attention" in panel.input_model_status.options["text"]
     assert panel.input_model_help.packed
     checkbox = panel._checks["auto_start"]
@@ -811,8 +811,8 @@ def test_live_settings_shows_model_assets_without_polling(tmp_path: Path) -> Non
     panel.sync()
     assert checkbox.get() is False
     assert calls == []
-    assert panel.model_recheck_button is not None
-    command = panel.model_recheck_button.options["command"]
+    assert panel.diagnostics.model_recheck_button is not None
+    command = panel.diagnostics.model_recheck_button.options["command"]
     assert callable(command)
     command()
     assert calls == ["recheck"]
@@ -828,8 +828,8 @@ def test_ready_models_keep_input_help_out_of_normal_layout(tmp_path: Path) -> No
 
 def test_demo_settings_omits_model_assets(tmp_path: Path) -> None:
     panel, _root, _tk, _calls = build_panel(models=None)
-    assert panel.model_status is None
-    assert panel.model_recheck_button is None
+    assert panel.diagnostics.model_status is None
+    assert panel.diagnostics.model_recheck_button is None
     assert "auto_start" not in panel._checks
     assert "Demo mode" in panel.input_model_status.options["text"]
 

@@ -27,6 +27,7 @@ from .events import (
     SessionFinishedEvent,
     StoppedEvent,
     SubtitleEvent,
+    TranslationRuntimeEvent,
 )
 from .microphone_selector import MICROPHONE_FAILURE, MicrophoneSelectorModel, MicrophoneSelectorSnapshot
 from .i18n import preferred_language
@@ -255,6 +256,7 @@ class GuiRuntime:
             return
         values = {key: getattr(self.state, key) for key in (*BOOL_FIELDS, *NUM_FIELDS, *COLOR_FIELDS)}
         values["ui_language"] = self.state.ui_language
+        values["translation_mode"] = self.state.translation_mode
         values["window_rect"] = list(self.overlay.window_rectangle(for_preferences=True))
         if self.microphone_selector is not None:
             values["microphone_name"] = self.microphone_selector.preference_name()
@@ -355,6 +357,11 @@ class GuiRuntime:
         if self.model_assets is None:
             raise RuntimeError("Model asset checks are not available in this mode.")
         report = self.model_assets.refresh()
+        if self.controller.running or self.state.stopping:
+            # The presence of files on disk describes the next launch. Do not
+            # knock a running worker out of its listening or cancellation state.
+            self.overlay.render()
+            return report
         if report.ready:
             if self.state.status == "Model setup required":
                 self.state.set_status("Ready")
@@ -364,19 +371,18 @@ class GuiRuntime:
             self.state.set_status("Model setup required")
             self.state.latest_error = self._model_setup_message(report)
         self.overlay.render()
-        if self.overlay.settings_panel is not None:
-            self.overlay.settings_panel.sync()
         return report
 
-    def _open_path(self, path: Path) -> None:
+    def _open_path(self, path: Path, *, directory: bool = True) -> None:
         try:
-            path.mkdir(parents=True, exist_ok=True) if not path.suffix else None
+            if directory:
+                path.mkdir(parents=True, exist_ok=True)
             opener = getattr(os, "startfile", None)
             if opener is None:
                 raise OSError("Opening folders is supported only on Windows.")
-            opener(str(path))
-        except OSError as exc:
-            self.state.latest_error = f"Unable to open {display_path(path)}: {exc}"
+            opener(str(path.resolve(strict=True)))
+        except (OSError, RuntimeError) as exc:
+            self.state.latest_error = f"Unable to open {path}: {sanitize_message(exc)}"
             self.overlay.render()
 
     def open_model_folder(self) -> None:
@@ -385,9 +391,7 @@ class GuiRuntime:
 
     def open_logs_folder(self) -> None:
         from ..runtime_paths import log_directory
-        directory = log_directory()
-        directory.mkdir(parents=True, exist_ok=True)
-        self._open_path(directory.resolve(strict=True))
+        self._open_path(log_directory())
 
     def dump_diagnostics(self) -> None:
         from ..fault_diagnostics import dump_threads
@@ -403,16 +407,11 @@ class GuiRuntime:
             if is_frozen()
             else Path(__file__).resolve().parents[3] / "docs" / "model-assets-setup.md"
         )
-        self._open_path(path)
+        self._open_path(path, directory=False)
 
     def open_subtitles_folder(self) -> None:
         directory = Path(self.state.srt_path).parent if self.state.srt_path else self.srt_directory
-        try:
-            directory.mkdir(parents=True, exist_ok=True)
-            self._open_path(directory.resolve(strict=True))
-        except OSError as exc:
-            self.state.latest_error = f"Unable to open subtitles folder: {sanitize_message(exc)}"
-            self.overlay.render()
+        self._open_path(directory)
 
     def _srt_failure(self, source: bool) -> None:
         self._logger.exception("SRT saving failed; source_only=%s", source,
@@ -463,6 +462,8 @@ class GuiRuntime:
                 self.overlay.render()
                 return
         self._logger.info("Subtitle session start requested")
+        if isinstance(self.controller, LiveProcessOverlayController):
+            self.controller.set_translation_mode(self.state.translation_mode)
         self.progress = SessionProgress(self.clock())
         try:
             started = self.controller.start()
@@ -567,6 +568,13 @@ class GuiRuntime:
     def _consume_event(self, event: GuiEvent) -> bool:
         if isinstance(event, PreparingEvent):
             self._logger.info("%s", event.message)
+        elif isinstance(event, TranslationRuntimeEvent):
+            runtime = event.runtime
+            self._logger.info(
+                "Translation device=%s; layers=%d/%d; reason=%s",
+                runtime.device or "recovering", runtime.layers, runtime.total_layers,
+                runtime.reason.value if runtime.reason else "none",
+            )
         elif isinstance(event, ModelsReadyEvent):
             self._logger.info(
                 "Models ready; vad_seconds=%.3f; asr_seconds=%.3f; translation_seconds=%.3f; device=%s",
@@ -784,6 +792,7 @@ def _live_overlay(args: argparse.Namespace) -> int:
     state = _state_from_args(args)
     state.toolbar_visible = getattr(args, "toolbar_visible", True)
     state.ui_language = saved.get("ui_language") or preferred_language()
+    state.translation_mode = saved.get("translation_mode", "auto")
     selector = MicrophoneSelectorModel(args.device)
     if "device" not in explicit and saved.get("microphone_name"):
         if not selector.restore_name(saved["microphone_name"]):

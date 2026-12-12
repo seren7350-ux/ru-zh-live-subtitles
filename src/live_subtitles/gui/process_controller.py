@@ -20,6 +20,7 @@ from ..diagnostic_logging import (
 from ..realtime.live_subtitles import LiveTerminalSession
 from ..realtime.vad_model import SAMPLE_RATE
 from ..realtime.confirmed_speech import ConfirmedSpeech
+from ..pipeline.unified import UnifiedPipeline
 from ..realtime.segment_processor import LiveSubtitleResult
 from .transport import (CompactLiveResult, CompactVadResult, LiveWorkerSummary, ParentProcessEventQueue,
                         ProcessEventTransport, ProcessStopSignal)
@@ -37,6 +38,7 @@ from .events import (
     SessionMetricsSnapshot,
     StoppedEvent,
     SubtitleEvent,
+    TranslationRuntimeEvent,
 )
 
 
@@ -57,6 +59,7 @@ class LiveWorkerConfig:
     log_filename: str | None = None
     glossary: Path | None = None
     selected_device: AudioDevice | None = None
+    translation_mode: str = "auto"
 
 
 def _session_metrics(result: Any) -> SessionMetricsSnapshot:
@@ -117,7 +120,11 @@ def _build_session(
         pretranslate=True,
         on_skipped=lambda index: emit(SegmentErrorEvent(index, "backlog", "Translation queue is full.", time.perf_counter())),
         retain_results=False,
-        glossary=config.glossary,
+        pipeline=UnifiedPipeline(
+            glossary=config.glossary,
+            translation_mode=config.translation_mode,
+            on_runtime=lambda runtime: emit(TranslationRuntimeEvent(runtime, time.perf_counter())),
+        ),
     )
 
 
@@ -367,6 +374,10 @@ class LiveProcessOverlayController:
             return False
         self.config = replace(self.config, device_index=device_index, selected_device=selected_device)
         return True
+
+    def set_translation_mode(self, mode: str) -> None:
+        if self.shutdown_complete:
+            self.config = replace(self.config, translation_mode=mode)
 
     def start(self) -> bool:
         if self.running:

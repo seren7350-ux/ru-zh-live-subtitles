@@ -311,6 +311,8 @@ class SegmentProcessor:
 
     def _worker(self) -> None:
         diagnostic_logger().info("Subtitle processing worker started")
+        poll_runtime = getattr(self.pipeline, "poll_runtime", None)
+
         def ready() -> bool:
             return bool(self._pending) or self._candidate is not None or not self._accepting
 
@@ -318,14 +320,17 @@ class SegmentProcessor:
             while True:
                 self._active_sensitive_text = ()
                 with self._available:
-                    self._available.wait_for(ready)
+                    self._available.wait_for(ready, timeout=1.0 if poll_runtime else None)
                     item = self._pending.popleft() if self._pending else None
                     if item is None and not self._accepting:
                         return
                     candidate, self._candidate = self._candidate, None
                 if item is None:
-                    assert candidate is not None
-                    self._pretranslate(*candidate)
+                    if candidate is not None:
+                        self._pretranslate(*candidate)
+                    elif poll_runtime:
+                        # Never hold the VAD queue lock while talking to the backend.
+                        poll_runtime()
                     continue
                 self._dequeued += 1
                 result = self._process(item)

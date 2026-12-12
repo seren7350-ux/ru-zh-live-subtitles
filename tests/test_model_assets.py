@@ -2,11 +2,33 @@ import hashlib
 import json
 import os
 
+import pytest
+
 from live_subtitles.installed_assets import InstalledAssets
 
 
 def test_absent_manifest_is_reported(tmp_path):
     assert not InstalledAssets(tmp_path).refresh().ready
+
+
+@pytest.mark.parametrize("damage", ["duplicate", "missing_digest", "nesting", "wrong_type"])
+def test_damaged_manifest_fails_the_quick_check_before_loading_models(tmp_path, monkeypatch, damage):
+    monkeypatch.setattr("live_subtitles.installed_assets.REQUIRED_FILES", {"model"})
+    (tmp_path / "model").write_bytes(b"1")
+    entry = {"path": "model", "bytes": 1, "sha256": hashlib.sha256(b"1").hexdigest()}
+    entries = [entry]
+    if damage == "duplicate":
+        entries.append(dict(entry))
+    if damage == "missing_digest":
+        del entry["sha256"]
+    if damage == "wrong_type":
+        entry["bytes"] = True
+    payload = json.dumps({"format": 1, "files": entries})
+    if damage == "nesting":
+        payload = "[" * 10000 + "]" * 10000
+    (tmp_path / "manifest.json").write_text(payload)
+    report = InstalledAssets(tmp_path).refresh()
+    assert [item.model_id for item in report.missing_models] == ["manifest.json"]
 
 
 def test_validation_checks_content_and_confines_files(tmp_path, monkeypatch):

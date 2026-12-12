@@ -20,6 +20,36 @@ def preferred_language() -> str:
 
 # English is the stable source string; values are Chinese and Russian.
 MESSAGES = {
+    "Translation device": ("翻译设备", "Устройство перевода"),
+    "GPU translation": ("GPU 翻译", "Перевод на GPU"),
+    "CPU translation": ("CPU 翻译", "Перевод на CPU"),
+    "Checking translation device…": ("正在确认翻译设备…", "Проверка устройства перевода…"),
+    "Translation interrupted": ("翻译服务中断", "Перевод прерван"),
+    "Reconnecting on the next request.": ("将在下次翻译时重新连接。", "Повторное подключение при следующем запросе."),
+    "Checked when you start subtitles.": ("开始字幕后显示实际使用的设备。", "Устройство определяется при запуске субтитров."),
+    "Voice detection and recognition use the CPU.": (
+        "语音检测和俄语识别使用 CPU。", "Обнаружение и распознавание речи выполняются на CPU."),
+    "Auto · Dedicated GPU or CPU": ("自动 · 独立显卡优先", "Авто · дискретная GPU или CPU"),
+    "Shared-memory GPU": ("共享显存 GPU（核显）", "GPU с общей памятью"),
+    "CPU only": ("仅使用 CPU", "Только CPU"),
+    "Shared graphics use system memory and may be slower than the CPU.": (
+        "核显占用系统内存，翻译速度可能低于 CPU。", "Общая память расходует ОЗУ. Перевод может быть медленнее, чем на CPU."),
+    "Set by environment variable": ("由环境变量指定", "Задано переменной окружения"),
+    "GPU layers": ("GPU 层数", "Слои на GPU"),
+    "CPU selected.": ("已指定使用 CPU。", "Выбран CPU."),
+    "The Vulkan component is missing.": ("未安装 Vulkan 加速组件。", "Компонент Vulkan не установлен."),
+    "The Vulkan component failed verification.": ("Vulkan 组件校验失败。", "Компонент Vulkan не прошёл проверку."),
+    "Could not check Vulkan devices.": ("无法检测 Vulkan 设备。", "Не удалось проверить устройства Vulkan."),
+    "No matching Vulkan device was found.": ("未找到符合条件的 Vulkan 设备。", "Подходящее устройство Vulkan не найдено."),
+    "Only shared graphics found. Select them below to try GPU translation.": (
+        "仅检测到共享显存 GPU。停止后可在下方选择核显。", "Найдена только GPU с общей памятью. Её можно выбрать после остановки."),
+    "Less than 3 GiB of GPU memory is available.": (
+        "可用显存不足 3 GiB。", "Доступно менее 3 ГиБ видеопамяти."),
+    "GPU startup failed. Switched to CPU.": ("GPU 启动失败，已改用 CPU。", "Не удалось запустить GPU. Перевод выполняется на CPU."),
+    "GPU layer placement was not confirmed. Switched to CPU.": (
+        "未确认模型加载到显卡，已改用 CPU。", "Размещение слоёв на GPU не подтверждено. Выбран CPU."),
+    "GPU translation stopped responding. Switched to CPU.": (
+        "GPU 翻译中断，已改用 CPU。", "GPU не отвечает. Перевод продолжен на CPU."),
     "Live Subtitles": ("实时字幕", "Субтитры"),
     "Press F8 to start live captions.": ("按 F8 开始实时翻译", "Нажмите F8, чтобы начать перевод."),
     "Press F8 to start a new session.": ("按 F8 开始新会话", "Нажмите F8 для нового сеанса."),
@@ -211,6 +241,7 @@ PREFIXES = {
     "Unable to start with the selected microphone: ": ("无法使用所选麦克风启动：", "Не удалось запустить выбранный микрофон: "),
     "Selected for next session: ": ("下次会话使用：", "Для следующего сеанса: "),
     "Unable to query microphone devices: ": ("无法查询麦克风设备：", "Не удалось получить список микрофонов: "),
+    "Unable to open ": ("无法打开 ", "Не удалось открыть "),
     "Listening... ": ("正在聆听… ", "Прослушивание… "),
     "Model setup required: ": ("需要安装模型：", "Требуется установка моделей: "),
     "Stopping... waiting for engine": ("正在停止…等待引擎退出", "Остановка… ожидание завершения движка"),

@@ -17,6 +17,7 @@ from live_subtitles.gui.overlay import ModelPanelCallbacks, MicrophonePanelCallb
 from live_subtitles.gui.recent import elapsed_label
 from live_subtitles.gui.state import SubtitleEntry, SubtitleViewState
 from live_subtitles.installed_assets import AssetProblem, InstalledAssetsReport
+from live_subtitles.translation.devices import DEVICE_ENV, TranslationRuntime, Reason
 
 
 @pytest.mark.parametrize(("seconds", "label"), [
@@ -397,11 +398,11 @@ def test_toolbar_session_feedback_and_recovery_targets(desktop):
     overlay.render()
     overlay.issue_button.invoke()
     root.update()
-    assert panel.nav.active == "Diagnostics" and "mt/test" in panel.model_status.cget("text")
+    assert panel.nav.active == "Diagnostics" and "mt/test" in panel.diagnostics.model_status.cget("text")
     panel.models = old
-    panel.model_recheck_button.invoke()
-    panel._save_diagnostics()
-    assert panel.notice.winfo_manager() and overlay.on_dump_threads.called
+    panel.diagnostics.model_recheck_button.invoke()
+    panel.diagnostics.save_diagnostics()
+    assert panel.diagnostics.notice.winfo_manager() and overlay.on_dump_threads.called
     state.latest_error = ""
     state.srt_error = "SRT saving failed for bilingual captions."
     overlay.render()
@@ -412,6 +413,61 @@ def test_toolbar_session_feedback_and_recovery_targets(desktop):
     state.srt_error = ""
     overlay.render()
     assert not overlay.issue_button.winfo_manager()
+
+
+@pytest.mark.parametrize("desktop", [96, 144, 192], indirect=True)
+def test_device_badge_and_live_fallback(desktop, monkeypatch):
+    monkeypatch.delenv(DEVICE_ENV, raising=False)
+    root, overlay, panel, state = desktop
+    state.begin_session()
+    overlay.set_running(True)
+    assert not overlay.runtime_button.winfo_manager()
+    state.translation_runtime = TranslationRuntime("Vulkan1", "Intel(R) Iris(R) Xe Graphics", 33, 33)
+    state.set_status("Listening... Example")
+    overlay.set_running(True)
+    root.update()
+    assert overlay.runtime_button.cget("text") == "GPU"
+    assert overlay.runtime_button.winfo_ismapped()
+    overlay.runtime_button.invoke()
+    root.update()
+    assert panel.nav.active == "Diagnostics"
+    display = panel.diagnostics.translation
+    assert "Intel" in display.heading.cget("text")
+    assert "33/33" in display.details.cget("text")
+    assert display.picker.instate(["disabled"])
+    canvas = panel.nav.pages["Diagnostics"].canvas
+    canvas.yview_moveto(1)
+    overlay.runtime_button.invoke()
+    root.update()
+    assert canvas.yview()[0] == 0
+    for language in ("zh", "ru", "en"):
+        state.ui_language = language
+        for width in [520, *map(panel.ui.px, (390, 485, 520, 760))]:
+            root.geometry(f"{width}x260+-14000+40")
+            overlay.render()
+            root.update()
+            for button in (overlay.runtime_button, overlay.more_button, overlay.settings_button):
+                assert button.winfo_ismapped() and button.winfo_width() >= panel.ui.px(23)
+            clock = overlay.time_label
+            assert not clock.winfo_ismapped() or clock.winfo_width() >= clock.winfo_reqwidth()
+            assert bool(clock.winfo_ismapped()) == (width >= panel.ui.px(330))
+    state.translation_runtime = TranslationRuntime("", reason=Reason.DISCONNECTED)
+    overlay.set_running(True)
+    assert overlay.runtime_button.cget("text") == "…"
+    state.translation_runtime = TranslationRuntime("cpu", reason=Reason.DISCONNECTED)
+    overlay.set_running(True)
+    assert overlay.runtime_button.cget("text") == "CPU"
+    assert "Switched to CPU" in display.details.cget("text")
+    state.set_status("Stopped")
+    overlay.set_running(False)
+    assert not overlay.runtime_button.winfo_manager()
+    assert display.picker.instate(["readonly"])
+    display.picker.current(1)
+    display._select(None)
+    assert state.translation_mode == "shared"
+    state.ui_language = "zh"
+    overlay.render()
+    assert "核显" in display.picker.get()
 
 
 @pytest.mark.parametrize("desktop", [96, 144, 192], indirect=True)

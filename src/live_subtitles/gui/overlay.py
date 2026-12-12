@@ -9,6 +9,7 @@ from typing import Any, Callable
 from . import artwork
 from . import settings_theme as theme
 from .guidance import SessionClock, Stage, Tooltips, issue_action
+from .runtime_view import runtime_label
 from .i18n import translate
 from .settings_panel import MicrophonePanelCallbacks, ModelPanelCallbacks, SettingsPanel
 from .workarea import window_placement
@@ -294,6 +295,9 @@ class SubtitleOverlay:
         self.hints.bind(self.start_stop_button, shortcut="F8")
         self.actions = tk.Frame(self.control_bar, background=theme.BAR)
         self.actions.pack(side="right", padx=(px(4), px(10)))
+        self.runtime_button = ui.button(self.actions, "", lambda: self._show_page("Diagnostics"),
+                                        kind="quiet", base=theme.BAR, small=True)
+        self.hints.bind(self.runtime_button, lambda: runtime_label(state.translation_runtime, state.ui_language))
         self.recent_button = self._control_button("Recent captions", self.show_recent, "history")
         self.pin_button = self._control_button("Pinned", self.toggle_topmost, "pin")
         self.settings_button = self._control_button("Settings", self.toggle_settings_panel, "settings")
@@ -380,10 +384,16 @@ class SubtitleOverlay:
 
     def _size_tools(self, width: int) -> None:
         px = self.ui.px
-        wide, short, tiny = width >= px(715), width < px(485), width < px(390)
-        sizes = wide, short, tiny, self.state.stopping, self.closing
+        # Leave room for long Russian actions, an hour-long clock and the device badge.
+        wide, short, tiny = width >= px(715), width < px(540), width < px(450)
+        clock_fits = width >= px(330)
+        sizes = wide, short, tiny, clock_fits, self.state.stopping, self.closing
         if sizes != self._tool_sizes:
             self._tool_sizes = sizes
+            if clock_fits:
+                self.time_label.pack(side="left", padx=(px(8), 0), after=self.status)
+            else:
+                self.time_label.pack_forget()
             for button in (self.recent_button, self.settings_button):
                 button.configure(compound="left" if wide else "none")
             for button in (self.pin_button, self.recent_button, self.settings_button, self.more_button):
@@ -418,6 +428,8 @@ class SubtitleOverlay:
         panel = self._existing_settings_panel() or self._create_settings_panel(page)
         panel.select_page(page)
         panel.show()
+        if page == "Diagnostics" and panel.diagnostics:
+            panel.diagnostics.reveal()
         if find:
             panel.find()
 
@@ -731,6 +743,15 @@ class SubtitleOverlay:
         elif self.issue_button.winfo_manager():
             self.issue_button.pack_forget()
         self.clock.update(state)
+        runtime = state.translation_runtime
+        if runtime is None or not self.running or self.closing:
+            self.runtime_button.pack_forget()
+        else:
+            text = "GPU" if runtime.accelerated else "CPU" if runtime.device == "cpu" else "…"
+            style = ui.button_style("tinted" if runtime.accelerated else "quiet", theme.BAR, small=True)
+            self.runtime_button.configure(text=text, style=style)
+            if not self.runtime_button.winfo_manager():
+                self.runtime_button.pack(side="left", before=self.recent_button, padx=(0, ui.px(4)))
         if state.preparing:
             self.status.configure(text=tr("Preparing..."), foreground=theme.AMBER)
         elif state.stopping:
@@ -754,7 +775,8 @@ class SubtitleOverlay:
 
     def set_running(self, running: bool, *, closing: bool = False) -> None:
         snapshot = (running, closing, self.state.status, self.state.preparing, self.state.stopping,
-                    self.state.latest_error, self.state.srt_error, self.state.srt_path, self.state.ui_language)
+                    self.state.latest_error, self.state.srt_error, self.state.srt_path, self.state.ui_language,
+                    self.state.translation_runtime)
         self.running = running
         self.closing = closing
         if snapshot == self._session_controls:

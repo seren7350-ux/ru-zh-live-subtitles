@@ -1,10 +1,10 @@
-# 0.8.0 运行架构
+# 0.9.1 运行架构
 
 Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
 
 ## 一句话如何成为两行字幕
 
-工作进程先加载翻译模型，再分配识别模型常驻内存，减少两者加载时的内存峰值。加速组件通过 SHA-256 校验，翻译服务优先选择支持 Vulkan 且至少有 3 GiB 可用显存的 NVIDIA 显卡。探测或启动失败时改用 CPU。CPU 模式直接翻译确认后的俄文。[后端选择与回退](../src/live_subtitles/translation/hy_mt.py) · [性能与质量实测](reading-080.md)
+工作进程先加载翻译模型，再分配识别模型常驻内存，减少两者加载时的内存峰值。独立的[设备策略](../src/live_subtitles/translation/devices.py)校验插件并探测 Vulkan 设备，依据共享内存属性、空闲显存和用户选择确定候选。[服务进程](../src/live_subtitles/translation/llama_server.py)管理 HTTP 连接、Windows 作业和启动状态。只有服务就绪，同时确认对应设备分配了模型缓冲区且有模型层加载到 GPU，才向界面报告 GPU。校验、探测或启动失败时退回 CPU。[翻译与重试](../src/live_subtitles/translation/hy_mt.py) · [实测记录](acceleration-091.md)
 
 设置窗口中的“刷新”和开始会话前的检查都会重新枚举输入设备。PortAudio v19 在初始化时建立设备表，Tk 进程不持有采集流，可以在空闲时重新初始化。刷新时用设备名和音频接口匹配原先的选择；原编号被其他设备占用时，按旧编号启动会录错麦克风，因此工作进程在加载模型前还会核对一次。选择“系统默认”时由采集进程解析默认输入。[PortAudio 源码](https://github.com/PortAudio/portaudio/blob/v19.7.0/src/common/pa_front.c#L183-L239) · [设备枚举](../src/live_subtitles/audio/recording.py) · [选择逻辑](../src/live_subtitles/gui/microphone_selector.py)
 
@@ -36,6 +36,6 @@ Silero 的启停迟滞和尾部刷新沿用 Whisper-Streaming 的 VADIterator。
 
 ## 故障与资源
 
-连续 10 秒没有采集回调会结束本次监听。持续收到静音块属于正常采集。翻译 HTTP 超时或响应截断时释放子进程，下一段重新启动服务。字符或短片段异常循环时至多重试一次。原文已先独立发送。GUI 的退出有分阶段超时，保留异常退出码、诊断栈和最近一次会话统计。[采集生命周期](../src/live_subtitles/realtime/live_vad.py) · [退出状态](../src/live_subtitles/gui/shutdown.py)
+连续 10 秒没有采集回调会结束本次监听。持续收到静音块属于正常采集。翻译线程在队列空闲时每秒检查一次子进程。空闲退出后标识变为中断，下次请求再启动。确认句在 GPU 上遇到通信故障时立即改用 CPU 重试一次。预译失败由确认句触发恢复。单句 HTTP 4xx 不引发整场回退。字符或短片段异常循环时至多重试一次。原文已先独立发送。GUI 的退出有分阶段超时，保留异常退出码、诊断栈和最近一次会话统计。[采集生命周期](../src/live_subtitles/realtime/live_vad.py) · [退出状态](../src/live_subtitles/gui/shutdown.py)
 
 进程退出摘要只传计数、时延和模型加载指标。GUI 的近期历史有长度上限，尚未显示的译文按序单独保留，显示后从等待队列移除。两种语言独立计时。停止监听后窗口继续排空显示队列；主动清屏、新开会话或关闭窗口会结束此前的显示，已经归档的字幕仍可读取。若译文长期以高于可读速度的速率到达，等待时间和队列长度会增长。诊断中的 displayed_subtitles 和 render_latencies 在实际提交绘制后计入。[验收方法](development.md) · [阅读时间评测](classroom-reading-061.md)

@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Callable
 
-from .. import __version__
-from ..installed_assets import InstalledAssetsReport, display_path
+from ..installed_assets import InstalledAssetsReport
 from .i18n import LANGUAGES, LANGUAGE_NAMES, translate, translate_widgets
 from .microphone_selector import MICROPHONE_FAILURE, MicrophoneSelectorSnapshot
 from .workarea import window_placement
@@ -15,6 +14,8 @@ from .state import DEFAULT_CHINESE_COLOR, SubtitleViewState
 from . import settings_theme as theme
 from .settings_controls import NumericScale, SwitchMotion
 from .settings_pages import Navigation
+from .settings_form import SettingsForm
+from .diagnostics_page import DiagnosticsPage
 from .recent import RecentCaptions
 from .guidance import Tooltips
 from . import artwork
@@ -93,13 +94,13 @@ class SettingsPanel:
         self.last_geometry: str | None = None
         self.reader: RecentCaptions | None = None
         self._checks: dict[str, Any] = {}
-        self._notice_timer = None
-        self._dump_threads = on_dump_threads
+        self.diagnostics: DiagnosticsPage | None = None
         self._mic_signature: tuple | None = None
         self._picker_width = 0
         self._microphone_snapshot: MicrophoneSelectorSnapshot | None = None
         self._current_controls: tuple | None = None
         self.ui = ui = theme.install(ttk_module, root, tk_module)
+        self.form = SettingsForm(ui)
         self.hints = Tooltips(ui, state)
         ui.language(state.ui_language)
         ui.fields()
@@ -141,7 +142,7 @@ class SettingsPanel:
             "General": self._input,
             "More": partial(self._window_page, on_toggle_topmost, on_toggle_borderless,
                             on_toggle_toolbar, on_position),
-            "Diagnostics": partial(self._diagnostics, on_clear, on_exit, on_open_logs),
+            "Diagnostics": partial(self._diagnostics, on_clear, on_exit, on_open_logs, on_dump_threads),
             "Shortcuts": self._shortcuts,
         }
         self.input_reset_button = None
@@ -160,54 +161,16 @@ class SettingsPanel:
     def tr(self, text):
         return translate(text, self.state_model.ui_language)
 
-    def _label(self, parent, text, *, tone=theme.TEXT, base=theme.CARD, font=None, wrap=True,
-               pady=(0, 0), pack=True, image=None):
-        label = self.tk.Label(parent, text=self.tr(text), anchor="w", justify="left", font=font or self.ui.body,
-                              background=base, foreground=tone, borderwidth=0, padx=0, pady=0,
-                              image=image, compound="left")
-        if wrap:
-            # Use the actual available content width, including both insets.
-            label.configure(wraplength=self.ui.px(400))
-            def wrap(event):
-                if event.width > self.ui.px(72) and int(label.cget("wraplength")) != event.width:
-                    label.configure(wraplength=event.width)
-            label.bind("<Configure>", wrap)
-        if pack:
-            label.pack(fill="x", pady=tuple(self.ui.px(v) for v in pady))
-        return label
-
-    def _section(self, parent, title, *, first=False):
-        self._label(parent, title, base=theme.SURFACE, font=self.ui.font(13, True), tone=theme.MUTED,
-                    pady=(0 if first else 19, 7))
-        return self.ui.card(parent)
-
-    def _row(self, parent, label="", *, pad=6, pack=True):
-        row = self.tk.Frame(parent, background=theme.CARD, pady=self.ui.px(pad))
-        if pack:
-            row.pack(fill="x")
-        if label:
-            self._label(row, label, pack=False, wrap=False).pack(side="left")
-        return row
-
-    def _divider(self, parent):
-        self.tk.Frame(parent, height=1, background=theme.LINE).pack(fill="x")
-
-    def _button(self, parent, text, command, *, glyph="", kind="regular", side="left"):
-        button = self.ui.button(parent, text, command, kind=kind, base=theme.CARD,
-                                small=True, glyph=glyph)
-        button.pack(side=side, padx=(0, self.ui.px(6)) if side == "left" else 0)
-        return button
-
     def _check(self, parent, text, name, command):
         variable = self.tk.BooleanVar(self.window, value=bool(getattr(self.state_model, name)))
         self._checks[name] = variable
-        row = self._row(parent, pad=5)
+        row = self.form.row(parent, pad=5)
         motion = SwitchMotion(variable, command)
         check = self.ttk.Checkbutton(row, text=self.tr(text), variable=variable, command=motion.invoke,
                                      style="Live.TCheckbutton", takefocus=True)
         motion.control = check
         check.pack(side="right")
-        label = self._label(row, text, pack=False)
+        label = self.form.label(row, text, pack=False)
         label.pack(side="left", fill="x", expand=True, padx=(0, self.ui.px(8)))
         label.bind("<ButtonRelease-1>", lambda _e: check.invoke())
         check.bind("<Return>", lambda _e: self.ui._invoke(check))
@@ -225,42 +188,42 @@ class SettingsPanel:
 
     def _appearance(self, toggle_russian, chinese, russian, opacity, text_opacity, toggle_outline):
         state, parent = self.state_model, self.pages["Appearance"]
-        self.visibility_note = self._label(parent, "", base=theme.SURFACE, tone=theme.AMBER,
+        self.visibility_note = self.form.label(parent, "", base=theme.SURFACE, tone=theme.AMBER,
                                            font=self.ui.small, pack=False)
-        language = self._section(parent, "Language & size", first=True)
+        language = self.form.section(parent, "Language & size", first=True)
         self.chinese_scale = self._scale(language, "Chinese size", "pt", 16, 72,
                                          state.chinese_font_size, chinese)
-        self._divider(language)
+        self.form.divider(language)
         self.russian_button = self._check(language, "Show Russian", "show_russian", toggle_russian)
         self.source_options = self.tk.Frame(language, background=theme.CARD)
-        self._divider(self.source_options)
+        self.form.divider(self.source_options)
         self.russian_scale = self._scale(self.source_options, "Russian size", "pt", 10, 48,
                                          state.russian_font_size, russian)
-        surface = self._section(parent, "Background & text")
+        surface = self.form.section(parent, "Background & text")
         self.opacity_scale = self._scale(surface, "Background opacity", "%", 0, 100,
                                          state.opacity * 100, lambda v: opacity(v / 100))
-        self._divider(surface)
+        self.form.divider(surface)
         self.text_opacity_scale = self._scale(surface, "Text opacity", "%", 0, 100,
                                               state.text_opacity * 100,
                                               lambda v: text_opacity(v / 100) if text_opacity else None)
-        self._divider(surface)
+        self.form.divider(surface)
         self._swatches: list[tuple[Any, str | None]] = []
         self._colors(surface)
-        self._divider(surface)
+        self.form.divider(surface)
         self.outline_button = self._check(surface, "Text outline", "text_outline", toggle_outline or self.sync)
         self.outline_options = self.tk.Frame(surface, background=theme.CARD)
-        self._divider(self.outline_options)
+        self.form.divider(self.outline_options)
         self._check(self.outline_options, "Automatically choose outline color", "auto_outline_color",
                     self._set_auto_outline)
         self.manual_options = self.tk.Frame(self.outline_options, background=theme.CARD)
-        self._divider(self.manual_options)
-        row = self._row(self.manual_options, "Manual outline color")
-        self.outline_color = self._button(row, "", partial(self._choose_color, "Manual outline color",
+        self.form.divider(self.manual_options)
+        row = self.form.row(self.manual_options, "Manual outline color")
+        self.outline_color = self.form.button(row, "", partial(self._choose_color, "Manual outline color",
                                                            "outline_color"), side="right")
 
     def _colors(self, parent):
-        row = self._row(parent, pad=6)
-        label = self._label(row, "Text color", pack=False, wrap=False)
+        row = self.form.row(parent, pad=6)
+        label = self.form.label(row, "Text color", pack=False, wrap=False)
         label.pack(side="left")
         palette = self.tk.Frame(row, background=theme.CARD)
         palette.pack(side="right")
@@ -328,9 +291,9 @@ class SettingsPanel:
         self.microphone_refresh_button: Any | None = None
         self.microphone_status: Any | None = None
         if self.microphone:
-            audio = self._section(parent, "Microphone input", first=True)
-            row = self._row(audio)
-            self.microphone_refresh_button = self._button(
+            audio = self.form.section(parent, "Microphone input", first=True)
+            row = self.form.row(audio)
+            self.microphone_refresh_button = self.form.button(
                 row, "Refresh", self._refresh_microphones, glyph="refresh", side="right")
             self.microphone_combobox = self.ttk.Combobox(
                 row, state="readonly", style="Live.TCombobox", font=ui.body,
@@ -339,33 +302,33 @@ class SettingsPanel:
             self.microphone_combobox.bind("<<ComboboxSelected>>", self._on_microphone_selected)
             self.microphone_combobox.bind("<Configure>", self._resize_picker)
             self.microphone_combobox.bind("<MouseWheel>", self.nav._wheel)
-            self.microphone_status = self._label(audio, "", tone=theme.MUTED, font=ui.small, pady=(2, 8))
+            self.microphone_status = self.form.label(audio, "", tone=theme.MUTED, font=ui.small, pady=(2, 8))
             # Device enumeration is explicit. Never poll PortAudio on updates.
             self._refresh_microphones(initial=True)
-        session = self._section(parent, "Session", first=not self.microphone)
-        self.progress_status = self._label(session, "", font=ui.strong, pady=(8, 4))
-        self.input_error = self._label(session, "", tone=theme.ERROR, font=ui.small, pack=False)
-        self.input_model_status = self._label(session, "", tone=theme.MUTED, font=ui.small, pady=(0, 8))
+        session = self.form.section(parent, "Session", first=not self.microphone)
+        self.progress_status = self.form.label(session, "", font=ui.strong, pady=(8, 4))
+        self.input_error = self.form.label(session, "", tone=theme.ERROR, font=ui.small, pack=False)
+        self.input_model_status = self.form.label(session, "", tone=theme.MUTED, font=ui.small, pady=(0, 8))
         self.input_model_help = None
         if self.models:
             self.input_model_help = ui.button(session, "Model setup help", self.models.open_instructions,
                                               kind="link", base=theme.CARD, small=True)
-            self._divider(session)
+            self.form.divider(session)
             self._check(session, "Start automatically", "auto_start", self._set_auto_start)
         if self.microphone:
-            self._label(parent, "F8 to start or stop. Audio is processed on this computer.",
+            self.form.label(parent, "F8 to start or stop. Audio is processed on this computer.",
                         base=theme.SURFACE, tone=theme.MUTED, font=ui.small, pady=(14, 0))
 
     def _window_page(self, topmost, borderless, toolbar, position):
         parent = self.pages["More"]
-        behavior = self._section(parent, "Window behavior", first=True)
+        behavior = self.form.section(parent, "Window behavior", first=True)
         self.pin_button = self._check(behavior, "Always on top", "topmost", topmost)
-        self._divider(behavior)
+        self.form.divider(behavior)
         self.border_button = self._check(behavior, "Borderless window", "borderless", borderless)
-        self._divider(behavior)
+        self.form.divider(behavior)
         self.toolbar_button = self._check(behavior, "Show toolbar", "toolbar_visible", toolbar or self.sync)
-        self._divider(behavior)
-        row = self._row(behavior)
+        self.form.divider(behavior)
+        row = self.form.row(behavior)
         for preset, icon in (("top", "up"), ("bottom", "down")):
             self.ui.button(row, f"Move to {preset}", partial(position, preset),
                            small=True, glyph=icon, base=theme.CARD).pack(
@@ -373,68 +336,23 @@ class SettingsPanel:
         self.subtitles_button: Any | None = None
         self.subtitles_status: Any | None = None
         if self._open_subtitles:
-            files = self._section(parent, "Subtitle files")
-            self.subtitles_status = self._label(files, "", pady=(7, 3))
-            self._label(files, "Russian originals are saved in the russian subfolder.", font=self.ui.small,
+            files = self.form.section(parent, "Subtitle files")
+            self.subtitles_status = self.form.label(files, "", pady=(7, 3))
+            self.form.label(files, "Russian originals are saved in the russian subfolder.", font=self.ui.small,
                         tone=theme.MUTED, pady=(0, 6))
-            self.subtitles_button = self._button(self._row(files), "Open subtitles folder",
+            self.subtitles_button = self.form.button(self.form.row(files), "Open subtitles folder",
                                                  self._open_subtitles, glyph="folder")
 
-    def _diagnostics(self, clear, exit_app, logs):
-        parent = self.pages["Diagnostics"]
-        self.model_status: Any | None = None
-        self.model_recheck_button: Any | None = None
-        self.diagnostics_error = self._label(parent, "", base=theme.SURFACE, tone=theme.ERROR,
-                                             font=self.ui.small, pack=False)
-        self.model_heading = self._label(parent, "Model assets" if self.models else "Session",
-                                         font=self.ui.font(13, True), tone=theme.MUTED,
-                                         base=theme.SURFACE, pady=(0, 7))
-        models = self.ui.card(parent)
-        if self.models:
-            self.model_status = self._label(models, "", pady=(7, 3))
-            self.model_recheck_button = self._button(self._row(models), "Recheck model assets",
-                                                      self._recheck_models, glyph="refresh")
-            self._divider(models)
-            self._button(self._row(models, pad=4), "Open model folder", self.models.open_folder,
-                         kind="link", glyph="folder")
-            self._button(self._row(models, pad=3), "Open model setup instructions",
-                         self.models.open_instructions, kind="link")
-        else:
-            self._label(models, "Demo mode · no microphone or models required.", pady=(8, 8))
-        if logs or self._dump_threads:
-            support = self._section(parent, "Troubleshooting")
-            if logs:
-                self._button(self._row(support, pad=4), "Open logs folder", logs, glyph="folder")
-            if self._dump_threads:
-                self._button(self._row(support, pad=4), "Save thread diagnostics", self._save_diagnostics)
-        self.notice = self._label(parent, "", base=theme.SURFACE, tone=theme.GREEN,
-                                  font=self.ui.small, pack=False)
-        self.about = self._label(parent, f"Russian–Chinese Live Subtitles  {__version__}",
-                                 base=theme.SURFACE, tone=theme.MUTED, font=self.ui.small, pady=(18, 9))
-        # Keep recovery actions accessible when the entire overlay is transparent.
-        row = self.tk.Frame(parent, background=theme.SURFACE)
-        row.pack(fill="x")
-        for text, action in (("Clear display", clear), ("Exit application", exit_app)):
-            self.ui.button(row, text, action, kind="quiet", small=True).pack(side="left")
-
-    def _save_diagnostics(self):
-        if self._dump_threads:
-            self._dump_threads()
-            self._feedback("Diagnostics saved to the logs folder.")
-
-    def _feedback(self, text):
-        if self._notice_timer is not None:
-            self.window.after_cancel(self._notice_timer)
-        self.notice.configure(text=self.tr(text))
-        self.notice.pack(fill="x", pady=(self.ui.px(10), 0), before=self.about)
-        def hide():
-            self._notice_timer = None
-            self.notice.pack_forget()
-        self._notice_timer = self.window.after(3000, hide)
+    def _diagnostics(self, clear, exit_app, logs, dump_threads):
+        self.diagnostics = DiagnosticsPage(
+            self.form, self.nav.pages["Diagnostics"], self.state_model,
+            models=self.models, recheck=self._recheck_models, clear=clear, exit_app=exit_app,
+            logs=logs, dump_threads=dump_threads,
+        )
 
     def _shortcuts(self):
         parent = self.pages["Shortcuts"]
-        self._label(parent, "Shortcuts work while either window is active.", font=self.ui.small,
+        self.form.label(parent, "Shortcuts work while either window is active.", font=self.ui.small,
                     base=theme.SURFACE, tone=theme.MUTED, pady=(0, 13))
         for group in (
             (("Start or stop", "F8"), ("Find in recent captions", "Ctrl + F"),
@@ -446,12 +364,12 @@ class SettingsPanel:
             card = self.ui.card(parent, pady=(0, self.ui.px(13)))
             for index, (text, key) in enumerate(group):
                 if index:
-                    self._divider(card)
-                row = self._row(card, pad=7)
-                self._label(row, key, font=self.ui.font(13, True), tone=theme.ACCENT,
+                    self.form.divider(card)
+                row = self.form.row(card, pad=7)
+                self.form.label(row, key, font=self.ui.font(13, True), tone=theme.ACCENT,
                             pack=False, wrap=False).pack(side="right", padx=(self.ui.px(8), 0))
-                self._label(row, text)
-        self._label(parent, "Drag to move. Double-click to toggle controls. Right-click for settings.",
+                self.form.label(row, text)
+        self.form.label(parent, "Drag to move. Double-click to toggle controls. Right-click for settings.",
                     font=self.ui.small, tone=theme.MUTED, base=theme.SURFACE)
 
     def select_page(self, name):
@@ -587,44 +505,29 @@ class SettingsPanel:
     def _recheck_models(self) -> None:
         if self.models is not None:
             report = self.models.recheck()
-            self._sync_model_controls()
-            if report.ready:
-                self._feedback("Model check complete.")
+            self._sync_model_controls(self.is_running())
+            if report.ready and self.diagnostics:
+                self.diagnostics.feedback("Model check complete.")
 
-    def _sync_model_controls(self) -> None:
+    def _sync_model_controls(self, running: bool) -> None:
         has_input = "General" not in self._pending_pages
-        has_details = "Diagnostics" not in self._pending_pages
-        if not (has_input or has_details):
+        if not (has_input or self.diagnostics):
             return
-        if self.models is None:
-            if has_input:
-                self.input_model_status.configure(text=self.tr("Demo mode · no microphone or models required."))
-            return
-        report = self.models.snapshot()
-        if has_details and self.model_status is not None:
-            if report.ready:
-                status = self.tr("Models ready for offline use.")
-            else:
-                missing = ", ".join(item.model_id for item in report.missing_models)
-                status = (f"{self.tr('Model setup required')} · {missing}\n"
-                          f"{display_path(report.model_root)}")
-            self.model_status.config(text=status, foreground=theme.GREEN if report.ready else theme.ERROR)
+        report = self.models.snapshot() if self.models else None
+        if self.diagnostics:
+            self.diagnostics.sync(report, running)
         if not has_input:
+            return
+        if report is None:
+            self.input_model_status.configure(text=self.tr("Demo mode · no microphone or models required."))
             return
         ready = "Offline model files found." if self.state_model.preparing else "Models ready for offline use."
         self.input_model_status.configure(
             text=self.tr(ready if report.ready else "Model files need attention before starting."),
             foreground=theme.MUTED if report.ready else theme.ERROR)
         if self.input_model_help is not None:
-            self._display(self.input_model_help, not report.ready, anchor="w", pady=self.ui.px(5),
+            self.form.display(self.input_model_help, not report.ready, anchor="w", pady=self.ui.px(5),
                           after=self.input_model_status)
-
-    @staticmethod
-    def _display(widget, visible, **options):
-        if visible and not widget.winfo_manager():
-            widget.pack(**options)
-        elif not visible and widget.winfo_manager():
-            widget.pack_forget()
 
     def _sync_visibility_note(self):
         state = self.state_model
@@ -634,7 +537,7 @@ class SettingsPanel:
                 else "Background and controls are hidden. Right-click the captions for settings.")
         self.visibility_note.configure(text=self.tr(text) if hidden else "")
         # Adding the warning above the slider would move it under the pointer.
-        self._display(self.visibility_note, hidden, fill="x", pady=(self.ui.px(8), 0))
+        self.form.display(self.visibility_note, hidden, fill="x", pady=(self.ui.px(8), 0))
 
     def exists(self) -> bool:
         try:
@@ -673,22 +576,20 @@ class SettingsPanel:
             self._sync_appearance(localized)
         if "General" not in self._pending_pages:
             self._sync_input()
-        if "Diagnostics" not in self._pending_pages:
-            self._sync_diagnostics()
         if "More" not in self._pending_pages and self.subtitles_status is not None:
             text = state.srt_error or ("Subtitles are saved automatically (SRT)." if state.srt_path
                                        else "SRT recording starts with the next session.")
             self.subtitles_status.config(text=self.tr(text), foreground=theme.ERROR if state.srt_error else theme.TEXT)
         theme.session_action(self.ui, self.start_stop_button, state, running, theme.SIDEBAR)
-        self._sync_model_controls()
+        self._sync_model_controls(running)
         self.refresh_reader()
 
     def _sync_appearance(self, localized):
         state = self.state_model
         self._sync_visibility_note()
-        self._display(self.source_options, state.show_russian, fill="x")
-        self._display(self.outline_options, state.text_outline, fill="x")
-        self._display(self.manual_options, not state.auto_outline_color, fill="x")
+        self.form.display(self.source_options, state.show_russian, fill="x")
+        self.form.display(self.outline_options, state.text_outline, fill="x")
+        self.form.display(self.manual_options, not state.auto_outline_color, fill="x")
         colors = (state.text_color, state.outline_color)
         if self._current_controls != colors:
             self._update_colors()
@@ -714,19 +615,11 @@ class SettingsPanel:
                                        theme.GREEN if state.listening else theme.TEXT)
         missing = state.latest_error.startswith("Model setup required:")
         self.input_error.configure(text=self.tr(state.latest_error) if not missing and not repeated else "")
-        self._display(self.input_error, bool(state.latest_error and not missing and not repeated), fill="x",
+        self.form.display(self.input_error, bool(state.latest_error and not missing and not repeated), fill="x",
                       pady=(0, self.ui.px(6)), after=self.progress_status)
         if self.input_reset_button is not None:
             self.input_reset_button.configure(
                 state="normal" if self._can_change_microphone() else "disabled")
-
-    def _sync_diagnostics(self):
-        state = self.state_model
-        missing = state.latest_error.startswith("Model setup required:")
-        self.diagnostics_error.configure(text=self.tr("Reinstall the missing files and check again." if missing
-                                                       else state.latest_error or state.srt_error))
-        self._display(self.diagnostics_error, bool(state.latest_error or state.srt_error),
-                      fill="x", pady=(0, self.ui.px(10)), before=self.model_heading)
 
     def show(self) -> None:
         if not self.exists():

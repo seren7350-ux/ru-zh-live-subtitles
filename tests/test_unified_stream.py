@@ -170,6 +170,28 @@ def test_pause_does_not_advance_or_split_live_asr():
     assert recognizer.samples == 63 * 512
 
 
+def test_no_shadow_decode_on_cpu_and_resume_after_gpu_recovery():
+    tails = []
+
+    class Recognizer:
+        def reset(self):
+            pass
+
+        def accept(self, data):
+            return SimpleNamespace(words=[])
+
+        def preview_end(self, data):
+            tails.append(len(data))
+            return SimpleNamespace(words=[])
+
+    segmenter = NativeSegmenter(Recognizer(), on_pause=lambda _: None, can_pretranslate=lambda: active)
+    block = np.zeros(512, dtype=np.float32)
+    for i, probability in enumerate([.95]*40 + [.01]*6 + [.95]*10 + [.01]*6):
+        active = i >= 46
+        assert not segmenter.process(block, probability, .032*i)
+        assert len(tails) == int(i >= 57)
+
+
 def test_single_block_pauses_do_not_decode_extra_tails():
     calls = []
 

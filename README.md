@@ -2,11 +2,11 @@
 
 ## 中文
 
-在 Windows 10/11 x64 上离线识别俄语，边听边显示中文。**0.9.0 桌面版**将实时阅读、字幕回顾与设置分开，保留现有的本地识别、翻译和归档流程。[界面与本机验收](docs/desktop-090.md)
+在 Windows 10/11 x64 上离线识别俄语，边听边显示中文。**0.9.1 桌面版**在工具栏显示翻译实际使用的设备。点击 **GPU** 或 **CPU**，查看显卡型号、模型层数或回退原因。[显卡适配与实测](docs/acceleration-091.md) · [桌面界面](docs/desktop-090.md)
 
-![俄中实时字幕窗口](docs/design/desktop-090/live.png)
+![俄中实时字幕与翻译设备](docs/design/desktop-091/live.png)
 
-首次安装时，将[`RuZhSubtitles-0.9.0-Setup-x64.exe`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.9.0/RuZhSubtitles-0.9.0-Setup-x64.exe) 和 [v0.6.0 的五个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) `deps-*.zip` 放进同一文件夹，直接运行 EXE。安装程序自动校验并解压。安装后从开始菜单打开 Russian–Chinese Live Subtitles。
+首次安装时，将[`RuZhSubtitles-0.9.1-Setup-x64.exe`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.9.1/RuZhSubtitles-0.9.1-Setup-x64.exe) 和 [v0.6.0 的五个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) `deps-*.zip` 放进同一文件夹，直接运行 EXE。安装程序自动校验并解压。安装后从开始菜单打开 Russian–Chinese Live Subtitles。
 
 **更新时先只下载新版 Setup，安装到原目录。** 安装程序逐个校验已有依赖并原地复用。如果缺少某个组件或文件损坏，安装程序会列出需要补齐的 ZIP 文件名。个人设置、诊断日志和字幕单独保存。
 
@@ -24,15 +24,15 @@
 
 在应用窗口内按 **F8** 开始、取消准备或停止会话，按 **Ctrl+/** 查看快捷键，按 **Ctrl+Q** 退出。
 
-语音通过 Silero VAD 6.2.1 和 GigaAM-v4 RNNT FP32 的 640 ms 原生流式编码器处理。独立的 llama.cpp 进程使用 Hy-MT3-1.8B Q8_0 生成中文。安装版优先使用支持 Vulkan 且至少有 3 GiB 可用显存的 NVIDIA 显卡。加速不可用时自动使用 CPU，也可设置 `RU_ZH_TRANSLATION_DEVICE=cpu` 强制使用 CPU。安装后的模型位于程序的 `assets` 子目录。用户项目的自定义俄中术语表可以通过 `live-overlay --glossary FILE.json` 指定。
+语音通过 Silero VAD 6.2.1 和 GigaAM-v4 RNNT FP32 的 640 ms 原生流式编码器处理。独立的 llama.cpp 进程使用 Hy-MT3-1.8B Q8_0 生成中文。语音检测与识别使用 CPU。翻译默认选择至少有 3 GiB 可用显存的兼容 Vulkan 独显，不限制品牌。没有满足条件的独显或无法确认模型加载时使用 CPU。停止会话后可在“诊断与关于 → 翻译设备”选择共享显存 GPU（核显）或仅使用 CPU。安装后的模型位于程序的 `assets` 子目录。用户项目的自定义俄中术语表可以通过 `live-overlay --glossary FILE.json` 指定。
 
 ## Русский
 
-**Версия 0.9.0 для Windows 10/11 x64** позволяет искать и копировать недавние субтитры, не прерывая перевод. При первом запуске приложение выбирает русский, китайский или английский язык интерфейса по языку Windows.
+**Версия 0.9.1 для Windows 10/11 x64** позволяет искать и копировать недавние субтитры, не прерывая перевод. При первом запуске приложение выбирает русский, китайский или английский язык интерфейса по языку Windows.
 
-Для первой установки положите [`RuZhSubtitles-0.9.0-Setup-x64.exe`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.9.0/RuZhSubtitles-0.9.0-Setup-x64.exe) и [пять архивов](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) `deps-*.zip` из выпуска v0.6.0 в одну папку и запустите EXE. Установщик сам проверит и распакует файлы. Откройте приложение из меню «Пуск». Для обновления в прежней папке достаточно запустить новый Setup. Если компонент изменился или повреждён, установщик укажет имя нужного архива. Программа работает без сети.
+Для первой установки положите [`RuZhSubtitles-0.9.1-Setup-x64.exe`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.9.1/RuZhSubtitles-0.9.1-Setup-x64.exe) и [пять архивов](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) `deps-*.zip` из выпуска v0.6.0 в одну папку и запустите EXE. Установщик сам проверит и распакует файлы. Откройте приложение из меню «Пуск». Для обновления в прежней папке достаточно запустить новый Setup. Если компонент изменился или повреждён, установщик укажет имя нужного архива. Программа работает без сети.
 
-Для ускорения перевода программа автоматически выбирает видеокарту NVIDIA с поддержкой Vulkan и хотя бы 3 ГиБ свободной видеопамяти. Если ускорение недоступно, перевод выполняется на процессоре. Этот режим можно выбрать вручную с помощью переменной окружения `RU_ZH_TRANSLATION_DEVICE=cpu`.
+Нажмите **GPU** или **CPU** на панели, чтобы увидеть устройство перевода, число слоёв на видеокарте или причину перехода на процессор. В автоматическом режиме приложение ищет совместимую дискретную видеокарту Vulkan с 3 ГиБ свободной памяти или более, независимо от производителя. Если такой карты нет, используется CPU. После остановки сеанса в разделе «Диагностика» можно выбрать GPU с общей памятью или только CPU. Обнаружение и распознавание речи выполняются на CPU.
 
 ### Возможности
 
@@ -66,6 +66,7 @@ F8 — начать или остановить сеанс; Ctrl+Q — выйт�
 
 源码入口为 `python -m live_subtitles`，Windows 项目目录也可运行 `start.cmd`。源码模式读取 `output/unified-assets`。安装程序和源码使用相同的资源布局。离线校验命令为 `ru-zh-subtitles.exe verify-install --audio sample.wav --report result.json`，输入格式为单声道 16 kHz PCM16。
 
+- [0.9.1 翻译设备、兼容性与回放验证](docs/acceleration-091.md) · [0.9.0 桌面界面](docs/desktop-090.md)
 - [0.8.0 字幕稳定性与延迟实测](docs/reading-080.md) · [GPU 配置与 0.7.0 基线](docs/low-latency.md) · [运行架构](docs/architecture.md) · [课堂回放与构建步骤](docs/development.md)
 - [0.6.0 课堂验收与已知限制](docs/classroom-060.md)
 - [0.6.2 滚动闪烁复现与 Windows 逐帧验收](docs/rendering-062.md)

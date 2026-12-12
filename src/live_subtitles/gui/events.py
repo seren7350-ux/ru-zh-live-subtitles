@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..translation.devices import TranslationRuntime
+
+
+@dataclass(frozen=True)
+class TranslationRuntimeEvent:
+    runtime: TranslationRuntime
+    created_at: float
+
 
 @dataclass(frozen=True)
 class PreparingEvent:
@@ -108,6 +116,7 @@ class StoppedEvent:
 
 GuiEvent = (
     PreparingEvent
+    | TranslationRuntimeEvent
     | ModelsReadyEvent
     | ListeningEvent
     | RussianPreview

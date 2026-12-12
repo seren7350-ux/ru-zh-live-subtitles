@@ -1,7 +1,7 @@
 """Project worker events onto GUI state without Tk, file I/O, or workers."""
 
 from .events import (
-    GuiEvent, PreparingEvent, ModelsReadyEvent, ListeningEvent, SubtitleEvent,
+    GuiEvent, PreparingEvent, ModelsReadyEvent, ListeningEvent, SubtitleEvent, TranslationRuntimeEvent,
     RussianConfirmed, RussianPreview, SegmentErrorEvent, SessionFinishedEvent, StoppedEvent, FatalErrorEvent,
 )
 from .session_progress import SessionProgress
@@ -26,12 +26,14 @@ def apply_session_event(
     added = False
     if isinstance(event, PreparingEvent):
         progress.preparing(state, event.message, closing)
-    elif isinstance(event, (ModelsReadyEvent, ListeningEvent)):
+    elif isinstance(event, TranslationRuntimeEvent):
+        if not (closing or state.stopping or fatal_message) and (state.preparing or state.listening):
+            state.translation_runtime = event.runtime
+    elif isinstance(event, ModelsReadyEvent):
+        progress.preparing(state, "Models ready", closing)
+    elif isinstance(event, ListeningEvent):
         if not state.stopping and not closing:
-            state.set_status(
-                f"Listening... {event.device_name}"
-                if isinstance(event, ListeningEvent) else "Models ready"
-            )
+            state.set_status(f"Listening... {event.device_name}")
     elif isinstance(event, RussianPreview):
         state.preview = event.text
     elif isinstance(event, RussianConfirmed):

@@ -1,4 +1,6 @@
 import json
+
+import pytest
 import math
 
 from live_subtitles.preferences import Preferences, validated
@@ -25,10 +27,18 @@ def test_invalid_preferences_never_execute_or_accept_nonfinite_values(tmp_path):
     store = Preferences(tmp_path / "preferences.json")
     assert store.load() == {}
     store.path.write_text('{"version":2,"preferences":{}}')
-    import pytest
     with pytest.raises(ValueError):
         store.load()
     assert json.loads(store.path.read_text())["version"] == 2
+
+
+def test_malformed_preferences_cannot_crash_startup_or_overwrite_original(tmp_path):
+    store = Preferences(tmp_path / "preferences.json")
+    malformed = "[" * 10000 + "]" * 10000
+    store.path.write_text(malformed, encoding="utf-8")
+    with pytest.raises(ValueError):
+        store.load()
+    assert store.path.read_text(encoding="utf-8") == malformed
 
 
 def test_ui_language_is_validated_and_persisted(tmp_path):

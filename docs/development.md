@@ -1,4 +1,4 @@
-# 0.9.0 开发与验证
+# 0.9.1 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -16,6 +16,12 @@ Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函�
 在已激活的开发环境运行 `python -m live_subtitles overlay-demo --duration 0` 可查看演示字幕。该命令还会模拟一次翻译故障和长句滚动。演示不调用麦克风或模型，会按现有归档规则写入演示 SRT。使用 `live-overlay --no-auto-start` 可检查真实输入和模型设置。
 
 `tests/test_desktop_ui.py` 在同一个 Tcl 解释器里为每个用例创建独立窗口，在屏幕工作区外测试中、俄、英三种语言，模拟 96、144、192 DPI。输入、模型和剪贴板由测试替身隔离。该组用例覆盖回顾、选区、新会话、滑块、键盘、错误导航、窗口位置和滚动。真实多显示器间移动仍需在相应硬件上测试。
+
+## 翻译设备验收
+
+用 `RU_ZH_TRANSLATION_DEVICE` 分别选择 `auto`、`cpu` 和有硬件条件时的 `shared`。回放报告的 `translation_backends` 记录工具栏变化。传入 `--resources` 时每 250 毫秒采样，配合 `--kill-after 1` 检查两句之间的中断与恢复。结束后还原原来的环境变量。
+
+用已安装程序执行 `ru-zh-subtitles.exe verify-install --audio sample.wav --report result.json`，输入为单声道 16 kHz PCM16 WAV，报告文件须尚不存在。报告中的 `translation` 列出最后一次实际使用的设备、模型层数和 CPU 回退原因。省略音频时只检查文件，不加载模型。[实测条件](acceleration-091.md)
 
 ## Windows 麦克风刷新验收
 

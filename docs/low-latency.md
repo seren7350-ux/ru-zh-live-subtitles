@@ -2,7 +2,7 @@
 
 ## 本地运行
 
-保留 GigaAM-v4 640 ms FP32 和 Hy-MT3 1.8B Q8_0。识别仍由 CPU 负责，音频分块、静音确认、最长时长回切和术语表沿用原配置。翻译服务优先使用通过验证、报告至少 3 GiB 可用显存的 NVIDIA Vulkan 设备。未安装加速组件、校验失败、显存不足或服务启动失败时使用 CPU。运行时不联网。设置环境变量 `RU_ZH_TRANSLATION_DEVICE=cpu` 可强制使用原 CPU 翻译路径。
+保留 GigaAM-v4 640 ms FP32 和 Hy-MT3 1.8B Q8_0。识别仍由 CPU 负责，音频分块、静音确认、最长时长回切和术语表沿用原配置。0.9.1 默认选择可用显存至少为 3 GiB 的兼容 Vulkan 独显。探测、加载或确认失败时用 CPU。可以在停止会话后选择共享显存 GPU 或仅使用 CPU。详见[设备选择、环境变量和本机实测](acceleration-091.md)。以下性能对照保留原测试时的配置。
 
 加速组件来自 [llama.cpp b13007](https://github.com/ggml-org/llama.cpp/releases/tag/b13007) 的 `llama-b13007-bin-win-vulkan-x64.zip`。新建模型目录时，在原有 `packaging/stage_assets.py` 命令后加 `--vulkan-zip <压缩包路径>`。已有模型目录时可单独运行以下命令，参数为下载的 ZIP。两种方式都会校验压缩包，且不会覆盖已存在的 DLL。
 
@@ -12,7 +12,7 @@ python -c "from pathlib import Path; import sys; sys.path.insert(0,'packaging');
 
 可选 DLL 存放在与模型目录同级的 `accelerators` 下，避免 CPU 服务自动加载。构建脚本会校验 DLL 后将其带入应用安装包。五个依赖包的划分不变。已发布的安装包不会自动更新。
 
-GPU 翻译进程默认每秒执行一次 [Vulkan 保活操作](https://github.com/ggml-org/llama.cpp/blob/b13007/ggml/src/ggml-vulkan/ggml-vulkan.cpp#L15984-L16004)，减少相邻字幕之间的唤醒等待。这可能增加笔记本空闲功耗。设置 `GGML_VK_KEEPALIVE=0` 可关闭保活，仍使用 GPU。不修改系统电源设置。
+独显翻译进程默认每秒执行一次 [Vulkan 保活操作](https://github.com/ggml-org/llama.cpp/blob/b13007/ggml/src/ggml-vulkan/ggml-vulkan.cpp#L15984-L16004)，减少相邻字幕之间的唤醒等待。这可能增加笔记本空闲功耗。设置 `GGML_VK_KEEPALIVE=0` 可关闭保活，仍使用 GPU。不修改系统电源设置。
 
 ## 0.7.0 历史测量
 
