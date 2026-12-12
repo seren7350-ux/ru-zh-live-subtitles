@@ -24,7 +24,7 @@ a = Analysis([str(root/"packaging/entrypoint.py")], pathex=[str(root/"src")],
              binaries=[(str(portaudio/"libportaudio64bit.dll"), "_sounddevice_data/portaudio-binaries")],
              datas=notices, hiddenimports=["sounddevice", "onnxruntime", "sentencepiece", "tkinter"],
              excludes=["torch","torchaudio","onnx_asr","onnx","gigaam","transformers","huggingface_hub",
-                       "ctranslate2","scipy","sympy","pytest","matplotlib","pandas","IPython","pyarrow",
+                       "ctranslate2","scipy","sympy","pytest","psutil","matplotlib","pandas","IPython","pyarrow",
                        "jupyter","sklearn","cv2","onnxruntime.transformers","onnxruntime.tools",
                        "onnxruntime.quantization","onnxruntime.training"], noarchive=False)
 pyz = PYZ(a.pure)
