@@ -1,15 +1,21 @@
-# 0.8.0 开发与验证
+# 0.9.0 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
 ```powershell
 python -m pip install -e ".[dev,packaging]"
-python -m ruff check src tests packaging/build_offline.py packaging/stage_assets.py
+python -m ruff check src tests packaging/build_offline.py packaging/stage_assets.py packaging/windows_resources.py
 python -m mypy
 python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=76
 ```
 
 Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函数体执行检查。字幕事件、传输、状态、排队和归档等九个模块还要求所有函数提供参数及返回值类型。pytest 的覆盖率同时统计语句与分支。Windows CI 在三种 Python 版本上执行同样的源码检查。公开课堂回放和模型实测单独运行，使用分发包所需的真实资产。[CI 配置](../.github/workflows/tests.yml)
+
+## Windows 界面验收
+
+在已激活的开发环境运行 `python -m live_subtitles overlay-demo --duration 0` 可查看演示字幕。该命令还会模拟一次翻译故障和长句滚动。演示不调用麦克风或模型，会按现有归档规则写入演示 SRT。使用 `live-overlay --no-auto-start` 可检查真实输入和模型设置。
+
+`tests/test_desktop_ui.py` 在同一个 Tcl 解释器里为每个用例创建独立窗口，在屏幕工作区外测试中、俄、英三种语言，模拟 96、144、192 DPI。输入、模型和剪贴板由测试替身隔离。该组用例覆盖回顾、选区、新会话、滑块、键盘、错误导航、窗口位置和滚动。真实多显示器间移动仍需在相应硬件上测试。
 
 ## Windows 麦克风刷新验收
 
@@ -60,7 +66,9 @@ python benchmarks/audit_render_windows.py "$run/render-alpha" --verify --contras
 
 ## 本地离线包
 
-使用锁定模型准备 `output/unified-assets`。构建含 GPU 加速的发行版时，先按[加速组件准备步骤](low-latency.md)放置 `output/accelerators/ggml-vulkan.dll`，否则仅打包 CPU 版本。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。每次选择新的输出目录。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
+构建过程使用 `packaging/windows_resources.py` 从应用图标绘制代码生成十种 Windows 图标尺寸。资源管理器显示的版本来自 `pyproject.toml`。安装器使用 Inno Setup 7 自带的英语、简体中文和俄语语言文件。
+
+使用锁定模型准备 `output/unified-assets`。构建含 GPU 加速的发行版时，先按[加速组件准备步骤](low-latency.md)放置 `output/accelerators/ggml-vulkan.dll`，否则仅打包 CPU 版本。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。为每次发行选择新的 `--workpath`、`--distpath` 和 `--output`，避免增量打包带入旧模块。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
 
 ```powershell
 python -m PyInstaller --distpath dist/current --workpath build/current packaging/offline.spec

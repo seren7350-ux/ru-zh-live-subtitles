@@ -2,6 +2,7 @@ from pathlib import Path
 import importlib
 import json
 import os
+import struct
 import tomllib
 from zipfile import ZipFile
 import pytest
@@ -22,6 +23,25 @@ def test_offline_installer_has_one_entry_and_reuses_verified_packages():
     assert "PrepareToInstall" in script and "ArchiveExtraction=full" in script
     assert "ru-zh-subtitles-console" not in script.split("[Files]")[1]
     assert set(ROOT.glob("start*.cmd")) == {ROOT/"start.cmd"}
+
+
+def test_shell_icon_matches_ui_at_each_resolution(tmp_path, monkeypatch):
+    from live_subtitles.gui.artwork import app_icon
+
+    monkeypatch.syspath_prepend(str(ROOT / "packaging"))
+    resources = importlib.import_module("windows_resources")
+    icon = resources.write_icon(tmp_path / "subtitles.ico").read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", icon)
+    assert (reserved, kind) == (0, 1)
+    sizes = set()
+    for index in range(count):
+        width, height, _, _, planes, bpp, length, offset = struct.unpack_from(
+            "<BBBBHHII", icon, 6 + 16 * index)
+        size = width or 256
+        assert width == height and planes == 1 and bpp == 32
+        assert icon[offset:offset + length] == app_icon(size)
+        sizes.add(size)
+    assert {16, 20, 24, 32, 40, 48, 64, 128, 256} <= sizes
 
 
 def test_dependency_boundary_keeps_release_owned_files_in_setup(monkeypatch):

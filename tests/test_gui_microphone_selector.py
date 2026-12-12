@@ -52,6 +52,25 @@ def test_duplicate_names_remain_distinct_by_index() -> None:
     assert snapshot.choices[2].label.startswith("9 — Same name")
 
 
+def test_localized_menu_retains_device_identity_and_readable_audio_information():
+    devices = [replace(device(2, "USB", channels=4), host_api="Windows WASAPI"),
+               replace(device(10, "USB", default=True), host_api="MME")]
+    model = MicrophoneSelectorModel(enumerate_devices=lambda: devices)
+    snapshot = model.refresh()
+    assert snapshot.selected.name("zh") == "系统默认"
+    assert snapshot.detail("ru") == "USB · Моно · 48 kHz · MME"
+    assert snapshot.choices[1].menu_label("en") == "#2 · WASAPI · USB"
+    assert snapshot.choices[2].menu_label("en") == "#10 · MME · USB  (Default)"
+    assert model.select(2).detail("zh") == "USB · 4 声道 · 48 kHz · Windows WASAPI"
+    assert model.select(23).selected.name("zh") == "#23 · 不可用"
+    devices.pop()
+    model.select(None)
+    assert model.refresh().problem
+    with pytest.raises(AudioDeviceError, match="No default microphone"):
+        model.validate_selection()
+    assert not model.select(2).problem
+
+
 def test_refresh_reenumerates_and_preserves_selection_by_index_after_reorder() -> None:
     calls = 0
     inventories = [

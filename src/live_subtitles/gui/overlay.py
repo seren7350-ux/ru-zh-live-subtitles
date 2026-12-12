@@ -6,6 +6,9 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from . import artwork
+from . import settings_theme as theme
+from .guidance import SessionClock, Stage, Tooltips, issue_action
 from .i18n import translate
 from .settings_panel import MicrophonePanelCallbacks, ModelPanelCallbacks, SettingsPanel
 from .workarea import window_placement
@@ -17,9 +20,9 @@ from .windows_taskbar import WindowsTaskbar, bind_window_lifecycle
 
 
 STATUS_COLORS = {
-    "Preparing": "#f6c85f",
+    "Preparing": theme.AMBER,
     "Models ready": "#f6c85f",
-    "Listening": "#72d572",
+    "Listening": theme.GREEN,
     "Stopping": "#f6c85f",
     "Stopped": "#b0b0b0",
     "Fatal error": "#ff6b6b",
@@ -142,7 +145,7 @@ class OverlayRenderer:
         root: Any,
         *,
         status_widget: Any,
-        error_widget: Any,
+        error_widget: Any | None = None,
         russian_widget: Any | None = None,
         chinese_widget: Any | None = None,
         subtitle_view: SingleLineSubtitleView | None = None,
@@ -156,6 +159,7 @@ class OverlayRenderer:
         self.subtitle_view = subtitle_view
         self.error_widget = error_widget
         self._drag_offset = (0, 0)
+        self.stage: Stage | None = None
 
     def render(self, state: SubtitleViewState) -> None:
         status_prefix = state.status.split("...", 1)[0]
@@ -163,12 +167,18 @@ class OverlayRenderer:
             text=translate("Listening" if state.status.startswith("Listening...") else state.status, state.ui_language),
             foreground=STATUS_COLORS.get(status_prefix, "#b0b0b0"),
         )
-        self.error_widget.config(text=translate(state.latest_error or state.srt_error, state.ui_language))
+        if self.error_widget is not None:
+            self.error_widget.config(text=translate(state.latest_error or state.srt_error, state.ui_language))
         self.render_captions(state)
 
     def render_captions(self, state: SubtitleViewState) -> None:
         russian = state.russian_line if state.show_russian else ""
         chinese = state.chinese_line
+        if self.stage is not None:
+            self.stage.set_presence(bool(
+                state.toolbar_visible and state.opacity and state.text_opacity and
+                not russian and not chinese and not state.entries
+            ))
         if self.subtitle_view is not None:
             self.subtitle_view.render_lines(
                 russian, chinese, cue_ids=state.visible_ids,
@@ -249,7 +259,13 @@ class SubtitleOverlay:
         self._window_width = max(640, int(self.root.winfo_screenwidth() * 0.8))
         self._last_root_size = (1, 1)
 
-        self.root.title("Russian–Chinese Live Subtitles")
+        from tkinter import ttk
+        self.ui = ui = theme.install(ttk, root, tk)
+        ui.language(state.ui_language)
+        px = ui.px
+        self.hints = Tooltips(ui, state)
+        self.root.title(translate("Live Subtitles", state.ui_language))
+        self.root.iconphoto(True, *(ui.image(artwork.app_icon, size) for size in (16, 24, 32, 48, 64)))
         self.root.configure(background="#111318")
         self.root.protocol("WM_DELETE_WINDOW", on_exit)
         from .workarea import work_area, positioned
@@ -265,73 +281,64 @@ class SubtitleOverlay:
         if start_withdrawn:
             self.root.withdraw()
 
-        self.control_bar = tk.Frame(
-            root,
-            background="#292e38",
-            height=38,
-            padx=6,
-            pady=3,
-            highlightthickness=1,
-            highlightbackground="#343a46",
-        )
+        self.control_bar = tk.Frame(root, background=theme.BAR, height=px(49))
         self.control_bar.pack(fill="x", side="bottom")
         self._toolbar_packed = True
         self.control_bar.pack_propagate(False)
-        # Allocate actions before the expanding status. A long device/error
-        # label must never consume the space needed to stop or close the app.
-        self.actions = tk.Frame(self.control_bar, background="#292e38")
-        self.actions.pack(side="right")
-        self.status = tk.Label(
-            self.control_bar,
-            background="#292e38",
-            foreground="#b0b0b0",
-            anchor="w",
-            font=("Segoe UI", 9),
-        )
-        self.status.pack(side="left", fill="x", expand=True)
-        self.start_stop_button = self._control_button("Start", self._start_stop)
-        self.pin_button = self._control_button("Pinned", self.toggle_topmost)
-        self.settings_button = self._control_button("Settings", self.toggle_settings_panel)
-        self.more_button = self._control_button("More", self._show_more)
-        self.more_menu = tk.Menu(root, tearoff=False, background="#24272e",
-                                 foreground="#edf0f5", activebackground="#303e58",
-                                 activeforeground="#edf0f5", borderwidth=0)
-        self.more_menu.add_command(label="Clear display", command=self.on_clear)
+        tk.Frame(self.control_bar, background="#2b2e36", height=1).pack(side="top", fill="x")
+        # Reserve the primary action and the tools before wrapping or eliding
+        # device names. Stop and Settings must remain reachable at every width.
+        self.start_stop_button = ui.button(self.control_bar, "Start", self._start_stop, glyph="play",
+                                           base=theme.BAR, kind="primary")
+        self.start_stop_button.pack(side="left", padx=(px(12), px(10)))
+        self.hints.bind(self.start_stop_button, shortcut="F8")
+        self.actions = tk.Frame(self.control_bar, background=theme.BAR)
+        self.actions.pack(side="right", padx=(px(4), px(10)))
+        self.recent_button = self._control_button("Recent captions", self.show_recent, "history")
+        self.pin_button = self._control_button("Pinned", self.toggle_topmost, "pin")
+        self.settings_button = self._control_button("Settings", self.toggle_settings_panel, "settings")
+        self.more_button = self._control_button("More", self._show_more, "more")
+        self._tool_sizes: tuple | None = None
+        self._status_text = ""
+        self.control_bar.bind("<Configure>", self._fit_toolbar)
+        self.status = tk.Label(self.control_bar, background=theme.BAR, foreground=theme.MUTED,
+                               padx=0, pady=0, anchor="w", font=ui.small)
+        self.status.pack(side="left")
+        self.time_label = tk.Label(self.control_bar, background=theme.BAR, foreground=theme.MUTED,
+                                   padx=0, pady=0, font=ui.small)
+        self.time_label.pack(side="left", padx=(px(8), 0))
+        self.clock = SessionClock(self.time_label)
+        self.hints.bind(self.status, lambda: state.status)
+        self._device_text = ""
+        self.input_space = tk.Frame(self.control_bar, background=theme.BAR, height=px(40))
+        self.input_space.pack_propagate(False)
+        self.input_space.bind("<Configure>", self._fit_device)
+        self.input_button = ui.button(self.input_space, "Microphone", self.show_input,
+                                      kind="quiet", base=theme.BAR, glyph="mic", small=True)
+        self.input_button.pack(side="left")
+        self.hints.bind(self.input_button, self._device_name)
+        self.more_menu = tk.Menu(root, tearoff=False, background=theme.CARD,
+                                 foreground=theme.TEXT, activebackground=theme.SELECTED,
+                                 activeforeground=theme.TEXT, borderwidth=0, font=ui.body)
+        self.more_menu.add_command(label="Clear display", accelerator="Ctrl+L", command=self.on_clear)
         self.more_menu.add_separator()
-        self.more_menu.add_command(label="Exit application", accelerator="Ctrl+Q",
-                                   command=self.on_exit)
+        self.more_menu.add_command(label="Exit application", accelerator="Ctrl+Q", command=self.on_exit)
 
-        self.content = tk.Frame(
-            root,
-            background="#111318",
-            padx=24,
-            pady=0,
-            highlightthickness=1,
-            highlightbackground="#292e38",
-        )
+        self.content = tk.Frame(root, background=theme.INK, padx=25, pady=1, highlightthickness=0)
         self.content.pack(fill="both", expand=True)
-        self.error = tk.Label(
-            self.content,
-            background="#111318",
-            foreground="#ff8a80",
-            anchor="center",
-            font=("Segoe UI", 9),
-            wraplength=max(120, self._window_width - 60),
-        )
-        self.subtitle_view = SingleLineSubtitleView(
-            self.content,
-            tk_module=tk,
-            on_width_changed=self._set_error_wraplength,
-        )
+        self.issue_button = ui.button(self.content, "", self.open_issue, glyph="alert", kind="link",
+                                      small=True, base=theme.INK)
+        self.hints.bind(self.issue_button, lambda: issue_action(self.state)[0])
+        self.subtitle_view = SingleLineSubtitleView(self.content, tk_module=tk)
         self.subtitle_view.container.pack(fill="both", expand=True)
         self._request_caption_width(self._window_width)
         self.subtitle_view.set_background_opacity(state.opacity)
         self.renderer = OverlayRenderer(
             root,
             status_widget=self.status,
-            error_widget=self.error,
             subtitle_view=self.subtitle_view,
         )
+        self.renderer.stage = Stage(self.subtitle_view.container, ui)
         self.windows = WindowCoordinator(
             self.root, self.state,
             taskbar=WindowsTaskbar() if sys.platform == "win32" else None,
@@ -357,29 +364,77 @@ class SubtitleOverlay:
         finally:
             self.more_menu.grab_release()
 
-    def _control_button(
-        self, text: str, command: Callable[[], None], *, danger: bool = False
-    ) -> Any:
-        button = self.tk.Button(
-            self.actions,
-            text=text,
-            command=command,
-            background="#a83232" if danger else "#3a3f4b",
-            foreground="#ffffff",
-            activebackground="#505766",
-            activeforeground="#ffffff",
-            relief="flat",
-            padx=9,
-        )
-        button.pack(side="left", padx=2)
+    def _control_button(self, text: str, command: Callable[[], None], glyph: str) -> Any:
+        ui = self.ui
+        button = ui.button(self.actions, text, command, kind="tool", base=theme.BAR, glyph=glyph,
+                           icon_only=True)
+        button.pack(side="left", padx=ui.px(2))
+        if text == "Pinned":
+            self.hints.bind(button, lambda: "Unpin" if self.state.topmost else "Always on top")
+        else:
+            self.hints.bind(button, shortcut={"Recent captions": "Ctrl+F", "Settings": "Ctrl+,"}.get(text, ""))
         return button
+
+    def _fit_toolbar(self, event: Any) -> None:
+        self._size_tools(event.width)
+
+    def _size_tools(self, width: int) -> None:
+        px = self.ui.px
+        wide, short, tiny = width >= px(715), width < px(485), width < px(390)
+        sizes = wide, short, tiny, self.state.stopping, self.closing
+        if sizes != self._tool_sizes:
+            self._tool_sizes = sizes
+            for button in (self.recent_button, self.settings_button):
+                button.configure(compound="left" if wide else "none")
+            for button in (self.pin_button, self.recent_button, self.settings_button, self.more_button):
+                button.configure(padding=px(5 if tiny else 8))
+            if wide and self.microphone_callbacks is not None:
+                self.input_space.pack(side="left", fill="x", expand=True, padx=(px(14), 0))
+            else:
+                self.input_space.pack_forget()
+        if tiny:
+            self.start_stop_button.configure(compound="none", padding=px(8))
+        else:
+            self.start_stop_button.configure(compound="left", padding=(px(14), px(7)))
+        self.status.configure(text="●" if short else self._status_text)
+
+    def _device_name(self) -> str:
+        if self.state.status.startswith("Listening... "):
+            return self.state.status.removeprefix("Listening... ")
+        if self.microphone_callbacks is not None:
+            devices = self.microphone_callbacks.snapshot()
+            if 0 <= devices.selected_position < len(devices.choices):
+                return devices.selected.name(self.state.ui_language)
+        return translate("Microphone", self.state.ui_language)
+
+    def _fit_device(self, _event: Any = None) -> None:
+        room = self.input_space.winfo_width() - self.ui.px(48)
+        text = theme.fit_label(self.ui.small, self._device_text, room) if room >= self.ui.px(60) else ""
+        self.input_button.configure(text=text)
+
+    def _show_page(self, page: str, *, find: bool = False) -> None:
+        if self.closing or self.windows.transition_pending:
+            return
+        panel = self._existing_settings_panel() or self._create_settings_panel(page)
+        panel.select_page(page)
+        panel.show()
+        if find:
+            panel.find()
+
+    def show_recent(self) -> None:
+        self._show_page("Recent")
+
+    def show_input(self) -> None:
+        self._show_page("General")
+
+    def open_issue(self) -> None:
+        _, page = issue_action(self.state)
+        if page:
+            self._show_page(page)
 
     def _request_caption_width(self, width: int) -> None:
         padding = 2 * (int(self.content.cget("padx")) + int(self.content.cget("highlightthickness")))
         self.subtitle_view.canvas.configure(width=max(1, width - padding))
-
-    def _set_error_wraplength(self, wraplength: int) -> None:
-        self.error.configure(wraplength=max(120, int(wraplength)))
 
     def _bind_interactions_once(self) -> None:
         # A Toplevel bindtag naturally receives descendant events. Binding every
@@ -399,6 +454,9 @@ class SubtitleOverlay:
             ("<FocusOut>", self._on_root_focus_out),
         ):
             bind_window_lifecycle(self.root, sequence, callback)
+        self.root.bind("<Control-comma>", lambda _event: self._show_page("Appearance"))
+        self.root.bind("<Control-f>", lambda _event: self._show_page("Recent", find=True))
+        self.root.bind("<Control-slash>", lambda _event: self._show_page("Shortcuts"))
         self.root.bind("<Control-h>", lambda _event: self.toggle_toolbar())
         self.root.bind("<Control-q>", lambda _event: self.on_exit())
         self.root.bind("<Control-l>", lambda _event: self.on_clear())
@@ -427,6 +485,7 @@ class SubtitleOverlay:
                 self.root.after_idle(self._keep_in_workarea)
             self._focus_recovery_ready = True
             self.root.after_idle(self._sync_taskbar)
+            self.root.after_idle(lambda: theme.native_chrome(self.root))
             self.root.after_idle(self._sync_caption_window)
             self.root.after_idle(self._recover_controls)
 
@@ -461,6 +520,8 @@ class SubtitleOverlay:
         if panel is None:
             panel = self._create_settings_panel()
         if not panel.is_visible():
+            if self.state.opacity == 0 and hasattr(panel, "select_page"):
+                panel.select_page("Appearance")
             panel.show()
 
     def _sync_taskbar(self) -> None:
@@ -648,24 +709,48 @@ class SubtitleOverlay:
 
     def render(self) -> None:
         self.renderer.render(self.state)
-        if self.state.latest_error or self.state.srt_error:
-            if not self.error.winfo_manager():
-                self.error.pack(fill="x", side="bottom", before=self.subtitle_view.container)
-        elif self.error.winfo_manager():
-            self.error.pack_forget()
-        tr = lambda text: translate(text, self.state.ui_language)
-        self.pin_button.config(text=tr("Pinned" if self.state.topmost else "Unpinned"))
-        self.settings_button.config(text=tr("Settings"))
-        self.more_button.config(text=tr("More"))
-        self.start_stop_button.config(
-            text=tr(self.state.start_stop_label(self.running, closing=self.closing)),
-            state="disabled" if self.state.stopping or self.closing else "normal",
-            background="#303e58" if self.running else "#2365b9",
-            activebackground="#3c5174",
-        )
+        if self.renderer.stage is not None:
+            self._sync_controls()
         panel = self._existing_settings_panel()
-        if panel is not None:
+        if panel is not None and panel.is_visible():
             panel.sync()
+
+    def _sync_controls(self) -> None:
+        state, ui = self.state, self.ui
+        tr = lambda text: translate(text, state.ui_language)
+        ui.language(state.ui_language)
+        assert self.renderer.stage is not None
+        self.renderer.stage.update(state, demo=self.microphone_callbacks is None)
+        action, _ = issue_action(state)
+        if action:
+            prominent = self.renderer.stage.shown
+            symbol = ui.icon("forward", 15, theme.ACCENT) if prominent else ui.icon("alert", 16, theme.AMBER)
+            self.issue_button.configure(text=tr(action), image=symbol, compound="right" if prominent else "left")
+            if not self.issue_button.winfo_manager():
+                self.issue_button.pack(side="bottom", before=self.subtitle_view.container, pady=(0, ui.px(5)))
+        elif self.issue_button.winfo_manager():
+            self.issue_button.pack_forget()
+        self.clock.update(state)
+        if state.preparing:
+            self.status.configure(text=tr("Preparing..."), foreground=theme.AMBER)
+        elif state.stopping:
+            self.status.configure(text=tr("Stopping..."), foreground=theme.AMBER)
+        elif state.listening and self.microphone_callbacks is None:
+            self.status.configure(text=tr("Demo"), foreground=theme.ACCENT)
+        elif action and not self.running:
+            self.status.configure(text=tr("Needs attention"), foreground=theme.AMBER)
+        if self.microphone_callbacks is not None:
+            self._device_text = self._device_name()
+            self._fit_device()
+        self.pin_button.config(text=tr("Pinned" if state.topmost else "Unpinned"),
+                               style=ui.button_style("tinted" if state.topmost else "tool", theme.BAR),
+                               image=ui.icon("pin", 19, theme.ACCENT if state.topmost else theme.TEXT))
+        self.settings_button.config(text=tr("Settings"))
+        self.recent_button.config(text=tr("Recent captions"))
+        self.more_button.config(text=tr("More"))
+        theme.session_action(ui, self.start_stop_button, state, self.running, theme.BAR, closing=self.closing)
+        self._status_text = self.status.cget("text")
+        self._size_tools(self.control_bar.winfo_width())
 
     def set_running(self, running: bool, *, closing: bool = False) -> None:
         snapshot = (running, closing, self.state.status, self.state.preparing, self.state.stopping,
@@ -674,11 +759,13 @@ class SubtitleOverlay:
         self.closing = closing
         if snapshot == self._session_controls:
             self.renderer.render_captions(self.state)
+            if self.settings_panel is not None and self.state.settings_visible:
+                self.settings_panel.refresh_reader()
         else:
             self._session_controls = snapshot
             self.render()
 
-    def _create_settings_panel(self) -> SettingsPanel:
+    def _create_settings_panel(self, initial_page: str = "Appearance") -> SettingsPanel:
         panel = SettingsPanel(
             self.root,
             self.state,
@@ -699,14 +786,20 @@ class SubtitleOverlay:
             on_text_opacity=self.set_text_opacity,
             on_toggle_outline=self.toggle_text_outline,
             on_color_change=self.render,
+            on_language_change=self._change_language,
             on_toggle_toolbar=self.toggle_toolbar,
             on_hide=self._suppress_focus_recovery,
             on_restore_defaults=self.on_restore_defaults,
             on_open_logs=self.on_open_logs,
             on_dump_threads=self.on_dump_threads,
+            initial_page=initial_page,
         )
         self.settings_panel = panel
         return panel
+
+    def _change_language(self) -> None:
+        self.root.title(translate("Live Subtitles", self.state.ui_language))
+        self.render()
 
     def _existing_settings_panel(self) -> SettingsPanel | None:
         panel = self.settings_panel
@@ -725,6 +818,9 @@ class SubtitleOverlay:
         if panel is None:
             panel = self._create_settings_panel()
             panel.show()
+            return
+        if getattr(panel, "nav", None) is not None and panel.nav.active == "Recent":
+            self._show_page("Appearance")
             return
         if panel.is_visible():
             panel.hide()
@@ -765,6 +861,8 @@ class SubtitleOverlay:
         self.state.opacity = min(1.0, max(0.0, float(value)))
         self.root.attributes("-alpha", float(self.state.opacity))
         self.subtitle_view.set_background_opacity(self.state.opacity)
+        if self.renderer.stage is not None and was_visible != bool(self.state.opacity):
+            self.render()
         if was_visible and not self.state.opacity:
             panel = self._existing_settings_panel()
             if panel is not None and panel.is_visible():

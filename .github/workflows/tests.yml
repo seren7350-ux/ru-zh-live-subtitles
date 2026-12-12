@@ -16,6 +16,6 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: python -m pip install -e ".[dev]"
-      - run: python -m ruff check src tests packaging/build_offline.py packaging/stage_assets.py
+      - run: python -m ruff check src tests packaging/build_offline.py packaging/stage_assets.py packaging/windows_resources.py
       - run: python -m mypy
       - run: python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=76

@@ -12,6 +12,10 @@ from ..audio.recording import (
     resolve_input_device,
 )
 from .controller import sanitize_message
+from .i18n import translate
+
+
+MICROPHONE_FAILURE = "Unable to start with the selected microphone: "
 
 
 @dataclass(frozen=True)
@@ -21,6 +25,25 @@ class MicrophoneChoice:
     device_index: int | None
     label: str
     available: bool = True
+    device: AudioDevice | None = None
+
+    def name(self, language: str) -> str:
+        if not self.available:
+            return f"#{self.device_index} · {translate('Unavailable', language)}"
+        if self.device_index is None:
+            return translate(self.label, language)
+        return self.device.name if self.device else self.label
+
+    def menu_label(self, language: str) -> str:
+        if self.device is None:
+            return self.name(language)
+        # The same physical input can be offered by several Windows APIs.
+        # Preserve both distinguishing identifiers even in a narrow picker.
+        host = self.device.host_api.removeprefix("Windows ")
+        label = " · ".join(filter(None, (f"#{self.device_index}", host, self.device.name)))
+        if self.device.is_default:
+            label += f"  ({translate('Default', language)})"
+        return label
 
 
 @dataclass(frozen=True)
@@ -32,6 +55,26 @@ class MicrophoneSelectorSnapshot:
     selected_position: int
     status: str
     query_error_type: str | None = None
+    problem: bool = False
+
+    @property
+    def selected(self) -> MicrophoneChoice:
+        return self.choices[self.selected_position]
+
+    def detail(self, language: str) -> str:
+        if self.problem:
+            return translate(self.status, language)
+        device = self.selected.device
+        if self.selected_index is None:
+            device = next((c.device for c in self.choices if c.device and c.device.is_default), None)
+        if not device:
+            return translate(self.status, language)
+        channels = device.max_input_channels
+        layout = (translate("Mono", language) if channels == 1 else
+                  translate("Stereo", language) if channels == 2 else
+                  translate("{count} channels", language).format(count=channels))
+        rate = f"{device.default_sample_rate / 1000:g} kHz"
+        return " · ".join(filter(None, (device.name, layout, rate, device.host_api)))
 
 
 def format_device_label(device: AudioDevice) -> str:
@@ -118,14 +161,14 @@ class MicrophoneSelectorModel:
         """Resolve the current choice immediately before starting a session."""
 
         snapshot = self.refresh()
-        if self._query_error or not snapshot.choices[snapshot.selected_position].available:
+        if snapshot.problem:
             raise AudioDeviceError(snapshot.status)
         return resolve_input_device(self._devices, self.selected_index)
 
     def snapshot(self) -> MicrophoneSelectorSnapshot:
         choices = [MicrophoneChoice(None, "System default")]
         choices.extend(
-            MicrophoneChoice(device.index, format_device_label(device))
+            MicrophoneChoice(device.index, format_device_label(device), device=device)
             for device in self._devices
         )
 
@@ -150,16 +193,20 @@ class MicrophoneSelectorModel:
             )
             selected_position = len(choices) - 1
 
+        problem = True
         if self._query_error is not None:
             status = f"Unable to query microphone devices: {self._query_error}"
         elif not self._devices:
             status = "No microphone input devices are available."
+        elif self.selected_index is None and not any(d.is_default for d in self._devices):
+            status = "No default microphone. Choose an input above."
         elif self.selected_index is not None and not selected_available:
             status = (
                 "Selected microphone is no longer available. "
                 "Refresh and choose another device."
             )
         else:
+            problem = False
             selected_label = choices[selected_position].label
             status = f"Selected for next session: {selected_label}"
 
@@ -169,4 +216,5 @@ class MicrophoneSelectorModel:
             selected_position=selected_position,
             status=status,
             query_error_type=self._query_error_type,
+            problem=problem,
         )

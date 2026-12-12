@@ -252,11 +252,19 @@ class FakeTk:
 
 
 class FakeTtk:
+    Button = FakeWidget
+    Entry = FakeWidget
+    Spinbox = FakeWidget
+    Frame = FakeWidget
+
     class Style:
         def __init__(self, *args):
             pass
 
         def theme_use(self, *args):
+            pass
+
+        def theme_create(self, *args, **kwargs):
             pass
 
         def configure(self, *args, **kwargs):
@@ -392,6 +400,9 @@ def build_panel(
         tk_module=tk,
         ttk_module=FakeTtk,
     )
+    # Visit the lazily constructed controls tested by these widget doubles.
+    for page in ("General", "More", "Diagnostics", "Appearance"):
+        panel.select_page(page)
     return panel, root, tk, calls
 
 

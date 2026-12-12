@@ -1,14 +1,114 @@
 """Interface translations only. Subtitle content and diagnostic logs are untouched."""
+import ctypes
+import sys
+
+
 LANGUAGES = ("en", "zh", "ru")
 LANGUAGE_NAMES = ("English", "中文", "Русский")
 
+
+def preferred_language() -> str:
+    """Use the Windows display language on first run, never the keyboard layout."""
+    if sys.platform == "win32":
+        try:
+            primary = ctypes.WinDLL("kernel32").GetUserDefaultUILanguage() & 0x3ff
+            return {4: "zh", 25: "ru"}.get(primary, "en")
+        except (OSError, AttributeError):
+            pass
+    return "en"
+
+
 # English is the stable source string; values are Chinese and Russian.
 MESSAGES = {
+    "Live Subtitles": ("实时字幕", "Субтитры"),
+    "Press F8 to start live captions.": ("按 F8 开始实时翻译", "Нажмите F8, чтобы начать перевод."),
+    "Press F8 to start a new session.": ("按 F8 开始新会话", "Нажмите F8 для нового сеанса."),
+    "Waiting for Russian speech": ("等待俄语语音", "Ожидание русской речи"),
+    "Demo": ("演示", "Демо"),
+    "Unpin": ("取消置顶", "Не закреплять поверх окон"),
+    "Needs attention": ("需要处理", "Нужна проверка"),
+    "Check model files": ("检查模型文件", "Проверить файлы моделей"),
+    "Check microphone": ("检查麦克风", "Проверить микрофон"),
+    "No audio input": ("无法使用麦克风", "Нет аудиовхода"),
+    "Select an available microphone and try again.": (
+        "请选择可用的麦克风，再重新开始。", "Выберите доступный микрофон и повторите попытку."),
+    "Offline models unavailable": ("离线模型不可用", "Модели недоступны"),
+    "Reinstall the missing files and check again.": (
+        "请重新运行离线安装程序，然后再检查一次。", "Запустите установщик и повторите проверку."),
+    "Starting voice detection": ("准备语音检测", "Обнаружение речи"),
+    "Starting recognition": ("准备俄语识别", "Распознавание речи"),
+    "Starting translation": ("准备中文翻译", "Перевод на китайский"),
+    "Starting the microphone": ("正在连接麦克风", "Подключение микрофона"),
+    "Save error": ("保存出错", "Ошибка записи"),
+    "Check the output folder before restarting.": (
+        "请检查字幕文件夹，然后重新开始。", "Проверьте папку субтитров и начните заново."),
+    "Clear search": ("清除搜索", "Сбросить поиск"),
+    "Saved subtitles": ("已存字幕", "Файлы SRT"),
+    "Full session": ("完整记录", "Весь сеанс"),
+    "Default microphone": ("默认麦克风", "По умолчанию в системе"),
+    "Language": ("语言", "Язык"),
+    "Audio stays on this device.": ("音频仅在本机处理。", "Звук обрабатывается на этом устройстве."),
+    "The previous subtitle session is still shutting down.": (
+        "上次会话还在结束中，请稍后再试。", "Предыдущий сеанс ещё завершается. Повторите попытку позже."),
+    "Unable to change the microphone while a subtitle session is running.": (
+        "请先停止当前会话，再切换麦克风。", "Перед сменой микрофона завершите текущий сеанс."),
+    "demo input (microphone is not opened)": ("演示音频（未使用麦克风）", "Демонстрация без микрофона"),
+    "Translation is catching up": ("翻译正在追赶进度", "Перевод отстаёт"),
+    "View error details": ("查看错误详情", "Сведения об ошибке"),
+    "Captions could not be saved": ("字幕保存失败", "Субтитры не сохранены"),
+    "Open details below to resolve this issue.": (
+        "点按下方提示查看详情", "Нажмите на сообщение ниже, чтобы узнать подробности."),
+    "Russian → Chinese": ("俄语 → 中文", "Русский → китайский"),
+    "Recent captions": ("字幕回顾", "Недавние"),
+    "Recent captions · {count} / {limit}": (
+        "最近 {count} 条 · 最多保留 {limit} 条", "Недавние · {count} из {limit}"),
+    "Microphone": ("麦克风", "Микрофон"),
+    "Shortcuts": ("快捷键", "Клавиши"),
+    "Switch pages": ("切换设置页", "Переход по разделам"),
+    "Close settings": ("关闭设置", "Закрыть настройки"),
+    "Chinese size": ("中文字号", "Размер китайского"),
+    "Russian size": ("俄文字号", "Размер русского"),
+    "Background opacity": ("背景不透明度", "Непрозрачность фона"),
+    "Text opacity": ("文字不透明度", "Непрозрачность текста"),
+    "Custom color": ("自选颜色", "Свой цвет"),
+    "White": ("白色", "Белый"),
+    "Yellow": ("黄色", "Жёлтый"),
+    "Mint": ("薄荷绿", "Мятный"),
+    "Sky blue": ("天蓝色", "Голубой"),
+    "Pink": ("粉色", "Розовый"),
+    "Background and text are hidden. Settings stay available.": (
+        "背景和文字已隐藏。仍可在此调整不透明度。", "Фон и текст скрыты. Настройки по-прежнему доступны."),
+    "Text is hidden. Increase text opacity to see captions.": (
+        "文字已隐藏。调高文字不透明度即可看到字幕。", "Текст скрыт. Увеличьте его непрозрачность, чтобы увидеть субтитры."),
+    "Background and controls are hidden. Right-click the captions for settings.": (
+        "背景和工具栏已隐藏。右键点按字幕可打开设置。", "Фон и панель скрыты. Щёлкните по субтитрам правой кнопкой для настройки."),
+    "Russian originals are saved in the russian subfolder.": (
+        "完整俄文原稿另存于 russian 子文件夹。", "Оригинал на русском сохраняется отдельно в подпапке russian."),
+    "Troubleshooting": ("故障排查", "Устранение неполадок"),
+    "Diagnostics saved to the logs folder.": ("诊断已保存到日志文件夹。", "Диагностика сохранена в папке журналов."),
+    "Model check complete.": ("模型检查完成。", "Проверка моделей завершена."),
+    "Start or stop": ("开始或停止", "Начать или остановить"),
+    "Find in recent captions": ("查找近期字幕", "Поиск по субтитрам"),
+    "Find Russian or Chinese": ("搜索俄文或中文", "Поиск на двух языках"),
+    "Matches": ("匹配结果", "Совпадения"),
+    "Copy": ("复制", "Копировать"),
+    "Copied": ("已复制", "Скопировано"),
+    "Copy failed": ("复制失败", "Сбой копирования"),
+    "No matches": ("没有找到匹配的字幕", "Совпадений нет"),
+    "New captions available": ("有新字幕", "Есть новые субтитры"),
+    "Jump to latest": ("回到最新", "К последним"),
+    "Completed translations will appear here.": (
+        "翻译完成后，双语字幕会显示在这里。", "Здесь появятся субтитры с готовым переводом."),
+    "Toggle toolbar": ("显示或隐藏工具栏", "Показать или скрыть панель"),
+    "Shortcuts work while either window is active.": (
+        "字幕窗或设置窗处于前台时可用。", "Сочетания действуют в обоих окнах приложения."),
+    "Drag to move. Double-click to toggle controls. Right-click for settings.": (
+        "拖动字幕可移动窗口，双击可显示或隐藏工具栏，右键点按可打开设置。", "Перетащите окно за субтитры. Двойной щелчок меняет видимость панели, правый открывает настройки."),
     "Translation is catching up. Russian captions continue.": ("翻译正在追赶进度，俄文字幕继续更新。", "Перевод отстаёт. Русские субтитры продолжают обновляться."),
     "SRT saving failed for Russian captions.": ("俄文字幕写入失败。请检查字幕文件夹后重新开始。", "Не удалось сохранить русские субтитры. Проверьте папку и начните сеанс заново."),
     "SRT saving failed for bilingual captions.": ("双语字幕写入失败。请检查字幕文件夹后重新开始。", "Не удалось сохранить двуязычные субтитры. Проверьте папку и начните сеанс заново."),
     "Subtitle settings": ("字幕设置", "Настройки субтитров"),
-    "Subtitles": ("字幕", "Субтитры"),
+    "Subtitles": ("字幕", "Оформление"),
     "Input": ("输入", "Ввод"),
     "Window & files": ("窗口与保存", "Окно и файлы"),
     "Diagnostics": ("诊断与关于", "Диагностика"),
@@ -23,9 +123,9 @@ MESSAGES = {
     "Text outline": ("文字描边", "Обводка текста"),
     "Text color": ("文字颜色", "Цвет текста"),
     "Manual outline color": ("手动描边颜色", "Ручной цвет обводки"),
-    "Automatically choose outline color": ("自动选择描边颜色", "Автоматический выбор цвета обводки"),
+    "Automatically choose outline color": ("自动匹配描边颜色", "Автоподбор цвета обводки"),
     "Default color": ("默认颜色", "Цвет по умолчанию"),
-    "Microphone input": ("麦克风输入", "Микрофон"),
+    "Microphone input": ("输入设备", "Устройство ввода"),
     "No microphone audio blocks for 10 seconds. Check the input device and start the session again.": (
         "已连续 10 秒没有收到麦克风数据。请检查输入设备，然后重新开始会话。",
         "От микрофона 10 секунд не поступали данные. Проверьте устройство ввода и запустите сеанс снова."),
@@ -43,6 +143,15 @@ MESSAGES = {
     "Preparing voice detection (VAD)": ("正在加载语音检测模型", "Загрузка модели обнаружения речи"),
     "Demo: preparing without models": ("演示：无需加载模型", "Демонстрация: без загрузки моделей"),
     "System default": ("系统默认", "По умолчанию"),
+    "Default": ("默认", "Основной"),
+    "Offline model files found.": ("已找到离线模型文件。", "Файлы моделей найдены."),
+    "No default microphone. Choose an input above.": (
+        "未设置默认麦克风。请在上方选择一个输入设备。", "Нет микрофона по умолчанию. Выберите устройство выше."),
+    "Unavailable": ("不可用", "Недоступно"),
+    "Could not start": ("未能启动", "Не удалось запустить"),
+    "Mono": ("单声道", "Моно"),
+    "Stereo": ("立体声", "Стерео"),
+    "{count} channels": ("{count} 声道", "Каналов · {count}"),
     "No microphone input devices are available.": ("没有可用的麦克风输入设备。", "Нет доступных микрофонов."),
     "Selected microphone is no longer available. Refresh and choose another device.": (
         "所选麦克风已不可用，请刷新并选择其他设备。",
@@ -69,8 +178,8 @@ MESSAGES = {
     "Subtitle files": ("字幕文件", "Файлы субтитров"),
     "Open subtitles folder": ("打开字幕目录", "Открыть папку субтитров"),
     "Position": ("快速移动", "Положение"),
-    "Move to top": ("移到顶部", "Переместить вверх"),
-    "Move to bottom": ("移到底部", "Переместить вниз"),
+    "Move to top": ("移到顶部", "К верхнему краю"),
+    "Move to bottom": ("移到底部", "К нижнему краю"),
     "Reset this page": ("重置当前页", "Сбросить эту страницу"),
     "Reset only this page? Interface language and other pages are kept.": (
         "仅重置当前页？界面语言和其他页面的设置将保留。",

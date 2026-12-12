@@ -1,5 +1,8 @@
 # Always-on-top subtitle overlay
 
+This document records the original design. For the current desktop app see
+[Settings and shortcuts](application-settings.md) and [0.9.0](desktop-090.md).
+
 ## Scope
 
 The Tkinter overlay presents the existing ordered Russian/Chinese subtitle

@@ -1,128 +1,216 @@
-"""Compact, keyboard-accessible settings pages with local vertical scrolling."""
+"""Modeless companion window. Persistent navigation, local page scrolling."""
 from __future__ import annotations
 
 from typing import Any
 
+from . import artwork
 from . import settings_theme as theme
+from .workarea import fit_rectangle, work_area
 
 
-def create_settings_pages(window: Any, root: Any, tk: Any, ttk: Any) -> dict[str, Any]:
-    from .dpi import scale_factor
-    factor = scale_factor(root)
-    shell = tk.Frame(window, background=theme.SIDEBAR)
-    shell.pack(fill="both", expand=True)
-    navigation = tk.Frame(shell, background=theme.SIDEBAR, padx=10, pady=20)
-    navigation.pack(side="left", fill="y")
-    content = tk.Frame(shell, background=theme.SURFACE)
-    content.pack(side="left", fill="both", expand=True)
-    buttons: dict[str, Any] = {}
-    containers: dict[str, Any] = {}
-    def select(title: str) -> None:
-        for name, container in containers.items():
-            if name == title:
-                container.pack(fill="both", expand=True)
-            else:
-                container.pack_forget()
-            buttons[name].configure(
-                background=theme.SELECTED if name == title else theme.SIDEBAR,
-                foreground=theme.ACCENT if name == title else theme.MUTED,
-            )
-    pages = {}
-    scrollers: list[tuple[Any, Any, Any]] = []
-    for title, label in (("Appearance", "Subtitles"), ("General", "Input"),
-                         ("More", "Window & files"), ("Diagnostics", "Diagnostics")):
-        button = tk.Button(navigation, text=label, anchor="w", width=16,
-                           relief="flat", borderwidth=0, padx=12, pady=10,
-                           activebackground=theme.SELECTED, activeforeground=theme.ACCENT,
-                           command=lambda name=title: select(name))
-        button.pack(side="bottom" if title == "Diagnostics" else "top", fill="x", pady=3)
-        buttons[title] = button
-        page = tk.Frame(content, background=theme.SURFACE)
-        containers[title] = page
-        canvas = tk.Canvas(page, background=theme.SURFACE, highlightthickness=0,
-                           width=380, height=380, yscrollincrement=round(16 * factor))
-        scroll = ttk.Scrollbar(page, orient="vertical", command=canvas.yview, style="Settings.Vertical.TScrollbar")
-        canvas.pack(side="left", fill="both", expand=True)
-        def update_scrollbar(first: Any, last: Any, s: Any = scroll, c: Any = canvas) -> None:
-            s.set(first, last)
-            overflowing = float(first) > 0.0001 or float(last) < 0.9999
-            if overflowing and not s.winfo_manager():
-                s.pack(side="right", fill="y", before=c)
-            elif not overflowing and s.winfo_manager():
-                s.pack_forget()
-        canvas.configure(yscrollcommand=update_scrollbar)
-        body = tk.Frame(canvas, background=theme.SURFACE, padx=24, pady=18)
-        tk.Label(body, text=label, anchor="w", background=theme.SURFACE,
-                 foreground=theme.TEXT, font=("Segoe UI", 16, "bold")).pack(fill="x", pady=(0, 14))
-        item = canvas.create_window(0, 0, anchor="nw", window=body)
-        body.bind("<Configure>", lambda _e, c=canvas: c.configure(scrollregion=c.bbox("all")))
-        def resize(event: Any, c: Any = canvas, i: Any = item, b: Any = body) -> None:
-            c.itemconfigure(i, width=event.width)
-            def wrap_labels(widget: Any) -> None:
-                for child in widget.winfo_children():
-                    if child.winfo_class() == "Label":
-                        # The body reserves 24 px on BOTH sides. Wrapping to
-                        # canvas width minus one inset clips diagnostic text.
-                        child.configure(wraplength=max(80, event.width - 48))
-                    wrap_labels(child)
-            wrap_labels(b)
-        canvas.bind("<Configure>", resize)
-        # Bind locally, never bind_all: scrolling settings must not affect the
-        # subtitle view or another settings page.
-        def wheel(event: Any, c: Any = canvas) -> str:
-            bounds = c.bbox("all")
-            if not bounds or bounds[3] - bounds[1] <= c.winfo_height():
-                return "break"
-            # Windows reports multiples of WHEEL_DELTA (120), sometimes
-            # coalescing several notches into one event. Preserve that amount.
-            delta = event.delta
-            if delta:
-                steps = max(1, round(abs(delta) / 120)) * 3
-                c.yview_scroll(-steps if delta > 0 else steps, "units")
-            return "break"
-        scrollers.append((body, canvas, wheel))
-        pages[title] = body
-    select("Appearance")
-    def route_wheel(event: Any) -> str | None:
-        for body, canvas, wheel in scrollers:
-            widget = event.widget
-            while widget is not None:
-                if widget in (body, canvas):
-                    return wheel(event)
-                widget = getattr(widget, "master", None)
-        return None
-    def reveal_focus(event: Any) -> None:
-        for body, canvas, _wheel in scrollers:
-            widget = event.widget
-            parent = widget
-            while parent is not None and parent is not body:
-                parent = getattr(parent, "master", None)
-            if parent is not None:
-                y = widget.winfo_rooty() - parent.winfo_rooty()
-                top = canvas.canvasy(0)
-                bottom = top + canvas.winfo_height()
-                if y < top or y + widget.winfo_height() > bottom:
-                    canvas.yview_moveto(max(0, y - 12) / max(1, parent.winfo_height()))
-                break
-    window.bind("<MouseWheel>", route_wheel)
-    window.bind("<FocusIn>", reveal_focus)
-    from .workarea import work_area, fit_rectangle
-    x = getattr(root, "winfo_x", lambda: 0)()
-    y = getattr(root, "winfo_y", lambda: 0)()
-    wanted_width, wanted_height = round(720 * factor), round(560 * factor)
-    area = work_area((x, y, wanted_width, wanted_height),
+PAGES = {
+    "Recent": ("Recent captions", "history", "#008c80"),
+    "Appearance": ("Subtitles", "captions", "#1172e0"),
+    "General": ("Microphone", "mic", "#e03d57"),
+    "More": ("Window & files", "window", "#8653de"),
+    "Diagnostics": ("Diagnostics", "activity", "#626d82"),
+    "Shortcuts": ("Shortcuts", "keyboard", "#626d82"),
+}
+
+
+def place_panel(window, root, px):
+    x, y = root.winfo_x(), root.winfo_y()
+    width, height = px(760), px(582)
+    area = work_area((x, y, root.winfo_width(), root.winfo_height()),
                      (root.winfo_screenwidth(), root.winfo_screenheight()))
-    # Leave room for the framed dialog's title bar and borders.
-    left, top, width, height = area
-    # Prefer the space above the subtitle on first open. Subsequent shows use
-    # SettingsPanel.last_geometry, so dragging settings remains respected.
-    gap = round(16 * factor)
-    if y - wanted_height - gap >= top + 32:
-        y -= wanted_height + gap
-    else:
-        y = top + 32
-    x, y, width, height = fit_rectangle((x, y, wanted_width, wanted_height),
-                                       (left + 8, top + 32, width - 16, height - 48))
+    left, top, aw, ah = area
+    # Center on the subtitle and leave its real display visible when possible.
+    x += (root.winfo_width() - width) // 2
+    above, below = y - top, top + ah - y - root.winfo_height()
+    gap = px(14)
+    y = y - height - px(40) - gap if above >= below else y + root.winfo_height() + gap
+    x, y, width, height = fit_rectangle(
+        (x, y, width, height), (left + px(8), top + px(4), aw - px(16), ah - px(48)))
     window.geometry(f"{width}x{height}+{x}+{y}")
-    window.minsize(min(width, round(520 * factor)), min(height, round(320 * factor)))
-    return pages
+    window.minsize(min(width, px(546)), min(height, px(320)))
+
+
+class Page:
+    def __init__(self, parent, ui, title, *, scrollable):
+        px, tk = ui.px, ui.tk
+        self.container = tk.Frame(parent, background=theme.SURFACE)
+        self.header = tk.Frame(self.container, background=theme.SURFACE)
+        self.header.pack(fill="x", padx=px(26), pady=(px(21), px(15)))
+        self.heading = tk.Label(self.header, text=ui.tr(title), font=ui.title, anchor="w", padx=0, pady=0,
+                                background=theme.SURFACE, foreground=theme.TEXT)
+        self.heading.pack(side="left")
+        self.canvas = None
+        if not scrollable:
+            self.body = tk.Frame(self.container, background=theme.SURFACE)
+            self.body.pack(fill="both", expand=True, padx=px(26), pady=(0, px(22)))
+            return
+
+        canvas = self.canvas = tk.Canvas(self.container, background=theme.SURFACE,
+                                         highlightthickness=0, borderwidth=0, width=px(480), height=px(360))
+        scroll = ui.ttk.Scrollbar(self.container, orient="vertical", command=canvas.yview,
+                                  style="Live.Vertical.TScrollbar")
+        canvas.pack(side="left", fill="both", expand=True)
+
+        def update_scrollbar(first, last):
+            scroll.set(first, last)
+            overflowing = float(first) > 0.0001 or float(last) < 0.9999
+            if overflowing and not scroll.winfo_manager():
+                scroll.pack(side="right", fill="y", before=canvas)
+            elif not overflowing and scroll.winfo_manager():
+                scroll.pack_forget()
+        canvas.configure(yscrollcommand=update_scrollbar)
+        self.body = tk.Frame(canvas, background=theme.SURFACE, padx=px(26))
+        item = canvas.create_window(0, 0, anchor="nw", window=self.body)
+        self.body.bind("<Configure>", lambda _e: canvas.configure(
+            scrollregion=(0, 0, self.body.winfo_width(), self.body.winfo_height() + px(22))))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(item, width=e.width))
+        self._wheel_pixels = 0.0
+
+    def wheel(self, delta, px):
+        if self.canvas is None:
+            return
+        first, last = self.canvas.yview()
+        if last - first >= 0.9999:
+            return
+        self._wheel_pixels -= delta * px(48) / 120
+        pixels = round(self._wheel_pixels)
+        self._wheel_pixels -= pixels
+        height = self.body.winfo_height() + px(22)
+        self.canvas.yview_moveto(first + pixels / max(1, height))
+
+    def reveal(self, widget, px):
+        if self.canvas is None:
+            return
+        y = widget.winfo_rooty() - self.body.winfo_rooty()
+        top = self.canvas.canvasy(0)
+        bottom = top + self.canvas.winfo_height()
+        if y < top or y + widget.winfo_height() > bottom:
+            self.canvas.yview_moveto(max(0, y - px(12)) / max(1, self.body.winfo_height() + px(22)))
+
+
+class Navigation:
+    """Only the selected page is mapped. Never install application-wide bindings."""
+
+    def __init__(self, window, root, ui, select_page):
+        self.ui, self.window = ui, window
+        tk, px = ui.tk, ui.px
+        self.select_page = select_page
+        self.active = ""
+        self.buttons: dict[str, Any] = {}
+        self.pages: dict[str, Page] = {}
+        self.small = False
+        self.narrow = False
+        self.rail = tk.Frame(window, background=theme.SIDEBAR, width=px(194))
+        self.rail.pack(side="left", fill="y")
+        self.rail.pack_propagate(False)
+        tk.Frame(window, background="#101115", width=1).pack(side="left", fill="y")
+        self.content = tk.Frame(window, background=theme.SURFACE)
+        self.content.pack(side="left", fill="both", expand=True)
+
+        self.brand = tk.Frame(self.rail, background=theme.SIDEBAR)
+        self.brand.pack(fill="x", padx=px(12), pady=(px(19), px(22)))
+        self.mark = tk.Label(self.brand, image=ui.image(artwork.app_icon, px(40)), padx=0, pady=0,
+                             background=theme.SIDEBAR)
+        self.mark.pack(side="left", padx=(0, px(8)))
+        for text, font, tone in (("Live Subtitles", ui.font(15, True), theme.TEXT),
+                                 ("Russian → Chinese", ui.font(11), theme.MUTED)):
+            tk.Label(self.brand, text=ui.tr(text), font=font, anchor="w", background=theme.SIDEBAR,
+                     foreground=tone, padx=0, pady=0).pack(anchor="w")
+        self.list = tk.Frame(self.rail, background=theme.SIDEBAR)
+        self.list.pack(fill="x", padx=px(10))
+        self.bottom = tk.Frame(self.rail, background=theme.SIDEBAR)
+        self.bottom.pack(side="bottom", fill="x", padx=px(16), pady=(0, px(17)))
+        for i, (name, (label, icon, color)) in enumerate(PAGES.items()):
+            button = ui.button(self.list, label, lambda key=name: select_page(key), kind="nav",
+                               base=theme.SIDEBAR, image=ui.icon(icon, 23, "#ffffff", color))
+            button.pack(fill="x", pady=px(1))
+            self.buttons[name] = button
+            self.pages[name] = Page(self.content, ui, label, scrollable=name != "Recent")
+            button.bind("<Up>", lambda _e: self.step(-1))
+            button.bind("<Down>", lambda _e: self.step(1))
+            window.bind(f"<Control-Key-{i + 1}>", lambda _e, key=name: self.activate(key))
+        window.bind("<Control-Tab>", lambda _e: self.step(1))
+        window.bind("<Control-Shift-Tab>", lambda _e: self.step(-1))
+        window.bind("<MouseWheel>", self._wheel)
+        window.bind("<FocusIn>", self._reveal)
+        self.rail.bind("<Configure>", self._resize)
+        self.content.bind("<Configure>", self._resize)
+        place_panel(window, root, px)
+
+    def _resize(self, _event):
+        px = self.ui.px
+        height, width = self.window.winfo_height(), self.window.winfo_width()
+        small, narrow = height < px(465), width < px(670)
+        if (small, narrow) == (self.small, self.narrow):
+            return
+        self.small, self.narrow = small, narrow
+        self.rail.configure(width=px(168 if narrow else 194))
+        if small:
+            self.brand.pack_forget()
+            self.list.pack_configure(pady=(px(4), 0))
+        else:
+            self.mark.pack_configure(padx=(0, px(5 if narrow else 8)))
+            self.mark.configure(image=self.ui.image(artwork.app_icon, px(32 if narrow else 40)))
+            self.brand.pack(fill="x", padx=px(6 if narrow else 12), pady=(px(19), px(22)),
+                            before=self.list)
+            self.list.pack_configure(pady=0)
+        for name, button in self.buttons.items():
+            button.configure(padding=(px(6 if narrow else 10), px(3 if small else 8)))
+        self.bottom.pack_configure(pady=(0, px(8 if small else 17)))
+        for page in self.pages.values():
+            page.header.pack_configure(padx=px(16 if narrow else 26),
+                                       pady=(px(14), px(12)) if small else (px(21), px(15)))
+            if page.canvas is not None:
+                page.body.configure(padx=px(16 if narrow else 26))
+            else:
+                page.body.pack_configure(padx=px(16 if narrow else 26))
+
+    def step(self, delta):
+        order = tuple(self.pages)
+        return self.activate(order[(order.index(self.active) + delta) % len(order)])
+
+    def activate(self, name):
+        """Keep keyboard focus and selection together across page shortcuts."""
+        self.select_page(name)
+        self.buttons[name].focus_set()
+        return "break"
+
+    def select(self, name):
+        if self.active == name:
+            return
+        move_focus = False
+        if self.active:
+            previous = self.pages[self.active]
+            move_focus = hasattr(self.window, "focus_get") and self._owns(previous.container, self.window.focus_get())
+            previous.container.pack_forget()
+            self.buttons[self.active].configure(style=self.ui.button_style("nav", theme.SIDEBAR))
+        self.active = name
+        self.buttons[name].configure(style=self.ui.button_style("current", theme.SIDEBAR))
+        self.pages[name].container.pack(fill="both", expand=True)
+        if move_focus:
+            self.buttons[name].focus_set()
+
+    @staticmethod
+    def _owns(parent, widget):
+        while widget is not None:
+            if widget is parent:
+                return True
+            widget = getattr(widget, "master", None)
+        return False
+
+    def _wheel(self, event):
+        page = self.pages[self.active]
+        if page.canvas is not None and self._owns(page.container, event.widget):
+            page.wheel(event.delta, self.ui.px)
+            return "break"
+        return None
+
+    def _reveal(self, event):
+        page = self.pages[self.active]
+        if page.canvas is not None and self._owns(page.body, event.widget):
+            page.reveal(event.widget, self.ui.px)

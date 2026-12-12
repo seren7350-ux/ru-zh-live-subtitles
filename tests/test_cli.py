@@ -1,11 +1,14 @@
 import subprocess
 import sys
+import tomllib
+from pathlib import Path
 import pytest
 from live_subtitles import cli
 
 
 def test_python_module_help_and_version():
-    for option, text in (("--help", "verify-install"), ("--version", "0.8.0")):
+    metadata = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text("utf8"))
+    for option, text in (("--help", "verify-install"), ("--version", metadata["project"]["version"])):
         result = subprocess.run([sys.executable, "-m", "live_subtitles", option], capture_output=True, text=True)
         assert result.returncode == 0 and text in result.stdout
 

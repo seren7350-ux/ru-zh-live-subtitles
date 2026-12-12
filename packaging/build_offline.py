@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from stage_assets import digest as sha256, is_llama_runtime_file
+from windows_resources import write_icon
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -178,6 +179,7 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
             dest = "{app}" if len(rel.parts) == 1 else "{app}\\" + str(rel.parent)
             directives.append(f'Source: {inno(str(path))}; DestDir: "{dest}"; DestName: {inno(rel.name)}; Flags: ignoreversion')
         (work / "application.iss").write_text("\n".join(directives) + "\n", encoding="utf-8-sig")
+        write_icon(work / "subtitles.ico")
         subprocess.run([str(iscc.resolve(strict=True)), "/Q", f"/O{delivery}", f"/DAppVersion={version}",
                         f"/DPackageDir={work}", str(HERE / "offline.iss")], check=True)
         if old is None:

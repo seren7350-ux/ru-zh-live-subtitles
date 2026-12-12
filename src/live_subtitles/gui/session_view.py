@@ -44,6 +44,7 @@ def apply_session_event(
             received_at=event.created_at,
             russian_latency_seconds=event.russian_latency_seconds,
             chinese_latency_seconds=event.chinese_latency_seconds,
+            start_seconds=event.start_seconds,
         ))
     elif isinstance(event, SegmentErrorEvent):
         state.set_segment_error(

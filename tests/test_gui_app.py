@@ -431,6 +431,30 @@ def test_invalid_microphone_blocks_start_before_preparing_or_process_creation(
     assert gui.overlay.running_states[-1] == (False, False)
 
 
+def test_input_recovery_retires_only_the_resolved_start_warning(monkeypatch):
+    monkeypatch.setattr(app, "SubtitleOverlay", FakeOverlay)
+    devices = [AudioDevice(42, "USB", 1, 48000, True)]
+    selector = MicrophoneSelectorModel(99, enumerate_devices=lambda: devices)
+    gui = app.GuiRuntime(FakeRoot(), SubtitleViewState(), FakeController(), ui_poll_ms=50,
+                         microphone_selector=selector)
+    gui.start()
+    assert gui.state.latest_error.startswith("Unable to start with the selected microphone")
+    gui.refresh_microphones()
+    assert gui.state.latest_error
+    gui.select_microphone(42)
+    assert not gui.state.latest_error
+    devices.clear()
+    gui.start()
+    assert gui.state.latest_error
+    devices.append(AudioDevice(7, "USB", 1, 48000, True))
+    gui.refresh_microphones()
+    assert selector.selected_index == 7 and not gui.state.latest_error
+    gui.state.latest_error = "Fatal engine failure"
+    gui.select_microphone(None)
+    gui.refresh_microphones()
+    assert gui.state.latest_error == "Fatal engine failure"
+
+
 def test_device_change_is_rejected_while_running_and_applies_after_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

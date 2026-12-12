@@ -28,7 +28,8 @@ from .events import (
     StoppedEvent,
     SubtitleEvent,
 )
-from .microphone_selector import MicrophoneSelectorModel, MicrophoneSelectorSnapshot
+from .microphone_selector import MICROPHONE_FAILURE, MicrophoneSelectorModel, MicrophoneSelectorSnapshot
+from .i18n import preferred_language
 from .overlay import ModelPanelCallbacks, MicrophonePanelCallbacks, SubtitleOverlay
 from .process_controller import (
     LiveProcessOverlayController,
@@ -271,7 +272,7 @@ class GuiRuntime:
             raise ValueError(f"Unknown settings page: {page}")
         if page == "General" and not self.can_change_microphone():
             return
-        if self.preferences is None:
+        if self.preferences is None and self.microphone_selector is not None:
             self.preferences = Preferences()
         defaults = SubtitleViewState()
         overlay = self.overlay
@@ -294,13 +295,6 @@ class GuiRuntime:
             self.state.auto_start = defaults.auto_start
             if self.microphone_selector is not None:
                 self.select_microphone(None)
-        panel = overlay.settings_panel
-        if panel is not None and page == "Appearance":
-            for scale, value in ((panel.opacity_scale, defaults.opacity * 100),
-                                 (panel.text_opacity_scale, defaults.text_opacity * 100),
-                                 (panel.chinese_scale, defaults.chinese_font_size),
-                                 (panel.russian_scale, defaults.russian_font_size)):
-                scale.set(value)
         overlay.render()
         # Frame changes finish at idle; save after their geometry reconciliation.
         self.root.after_idle(self.save_preferences)
@@ -319,6 +313,7 @@ class GuiRuntime:
         if not self.can_change_microphone():
             return self.microphone_selector.snapshot()
         snapshot = self.microphone_selector.refresh()
+        self._resolve_input_warning(snapshot)
         if snapshot.query_error_type is not None:
             self._logger.warning(
                 "Input device enumeration failed; type=%s",
@@ -334,12 +329,17 @@ class GuiRuntime:
         if not self.controller.set_device_index(device_index):
             return self.microphone_selector.snapshot()
         snapshot = self.microphone_selector.select(device_index)
+        self._resolve_input_warning(snapshot)
         self._logger.info(
             "Input device selection changed; mode=%s; index=%s",
             "default" if device_index is None else "explicit",
             "none" if device_index is None else device_index,
         )
         return snapshot
+
+    def _resolve_input_warning(self, snapshot: MicrophoneSelectorSnapshot) -> None:
+        if not snapshot.problem and self.state.latest_error.startswith(MICROPHONE_FAILURE):
+            self.state.latest_error = ""
 
     @staticmethod
     def _model_setup_message(report: InstalledAssetsReport) -> str:
@@ -446,7 +446,7 @@ class GuiRuntime:
                 )
                 self.state.set_status("Ready")
                 self.state.latest_error = (
-                    f"Unable to start with the selected microphone: {sanitize_message(exc)}"
+                    f"{MICROPHONE_FAILURE}{sanitize_message(exc)}"
                 )
                 self.overlay.set_running(False)
                 self.overlay.render()
@@ -762,6 +762,7 @@ def _run_tk(
 def _overlay_demo(args: argparse.Namespace) -> int:
     args.auto_start = True
     state = _state_from_args(args)
+    state.ui_language = preferred_language()
     controller = DemoOverlayController(duration=args.duration)
     return _run_tk(state, controller, args)
 
@@ -782,7 +783,7 @@ def _live_overlay(args: argparse.Namespace) -> int:
             setattr(args, key, saved[key])
     state = _state_from_args(args)
     state.toolbar_visible = getattr(args, "toolbar_visible", True)
-    state.ui_language = saved.get("ui_language", "en")
+    state.ui_language = saved.get("ui_language") or preferred_language()
     selector = MicrophoneSelectorModel(args.device)
     if "device" not in explicit and saved.get("microphone_name"):
         if not selector.restore_name(saved["microphone_name"]):

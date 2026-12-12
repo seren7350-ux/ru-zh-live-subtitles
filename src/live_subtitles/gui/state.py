@@ -29,6 +29,7 @@ class SubtitleEntry:
     chinese_latency_seconds: float | None
     succeeded: bool = True
     error: str | None = None
+    start_seconds: float | None = None
 
 
 class SubtitleViewState:
@@ -98,6 +99,8 @@ class SubtitleViewState:
         self.srt_path = ""
         self.srt_error = ""
         self._entries: deque[SubtitleEntry] = deque(maxlen=history_lines)
+        self.revision = 0
+        self.cleared_at = 0
         self._last_translation = 0
         self._last_source = 0
         self._source = ""
@@ -184,6 +187,7 @@ class SubtitleViewState:
         if entry.index > self._last_source:
             self.confirm_source(entry.index, entry.russian_text)
         self._entries.append(entry)
+        self.revision += 1
         self.reading.pending.append(entry)
         self.latest_error = ""
         return True
@@ -199,6 +203,8 @@ class SubtitleViewState:
 
     def clear(self) -> None:
         self._entries.clear()
+        self.revision += 1
+        self.cleared_at = self.revision
         self.reading = ReadingQueue()
         self._source = self.preview = ""
         self.latest_error = ""
