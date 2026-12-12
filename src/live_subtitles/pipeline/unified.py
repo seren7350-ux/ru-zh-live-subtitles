@@ -24,28 +24,35 @@ class UnifiedPipeline:
             missing = ", ".join(e.model_id for e in report.missing_models)
             raise RuntimeError(f"Offline installation is incomplete or damaged: {missing}")
         started = time.perf_counter()
-        if on_progress:
-            on_progress("speech recognition (ASR)")
-        self.recognizer.prepare()
-        asr_ready = time.perf_counter()
+        # Release the GPU upload buffers before allocating the resident FP32 encoder.
         if on_progress:
             on_progress("Chinese translation")
         self.translator = HyTranslator(self.directory / "llama" / "llama-server.exe",
                                       self.directory / "mt" / "Hy-MT3-1.8B-Q8_0.gguf",
                                       glossary=self._glossary)
         self.translator.prepare()
+        mt_ready = time.perf_counter()
+        try:
+            if on_progress:
+                on_progress("speech recognition (ASR)")
+            self.recognizer.prepare()
+        except BaseException:
+            self.close()
+            raise
         finished = time.perf_counter()
-        self.prepare_metrics = PipelinePrepareMetrics(asr_ready-started, finished-asr_ready, finished-started)
+        self.prepare_metrics = PipelinePrepareMetrics(finished-mt_ready, mt_ready-started, finished-started)
         return self.prepare_metrics
 
-    def segmenter(self, **settings):
+    def segmenter(self, *, on_pause=None, **settings):
+        if self.translator and self.translator.actual_device != "cpu":
+            settings["on_pause"] = on_pause
         return NativeSegmenter(self.recognizer, **settings)
 
-    def translate_text(self, text):
+    def translate_text(self, text, *, on_prefix=None):
         if self.translator is None:
             raise PipelineTranslationError("Translation model has not been prepared.")
         try:
-            translated = self.translator.translate(text)
+            translated = self.translator.translate(text, on_prefix=on_prefix)
         except (OSError, RuntimeError, ValueError, KeyError) as exc:
             raise PipelineTranslationError(str(exc)) from exc
         return translated, self.translator.last_metrics

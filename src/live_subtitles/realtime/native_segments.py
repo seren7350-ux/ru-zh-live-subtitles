@@ -9,8 +9,12 @@ from .upstream_segments import UpstreamSegmenter
 
 
 class NativeSegmenter:
-    def __init__(self, recognizer, *, on_preview=None, **settings):
+    def __init__(self, recognizer, *, on_preview=None, on_pause=None, **settings):
         self.on_preview = on_preview
+        self.on_pause = on_pause
+        self.candidate_at = 0
+        self.candidate = ""
+        self.paused = False
         self.preview = ""
         self.recognizer = recognizer
         self.endpoint = UpstreamSegmenter(**settings)
@@ -27,6 +31,7 @@ class NativeSegmenter:
 
     def _open(self, start, pieces):
         self.start = start
+        self.candidate_at = 0
         self.recognizer.reset()
         self.pending = list(pieces)
         self.samples = sum(map(len, self.pending))
@@ -66,10 +71,52 @@ class NativeSegmenter:
         if not text and self.preview and self.on_preview:
             self.on_preview("")
         self.preview = ""
+        self.paused = False
         if not text:
+            if self.on_pause:
+                self.on_pause("")
             self.empty_transcripts += 1
             return ()
         return (result,)
+
+    def _pause(self, probability):
+        vad = self.endpoint.endpoint
+        if not vad.temp_end and (self.paused or probability >= .98 or self.start is None):
+            if self.candidate_at:
+                self.on_pause("")
+            self.candidate_at = 0
+            self.paused = False
+            return
+        if self.paused:
+            # Ignore brief gaps between words. Surface the latest prefix only
+            # after seven more 32 ms blocks, while the VAD is still silent.
+            if self.candidate and vad.current_sample - vad.temp_end == 7 * 512:
+                self.on_pause(self.candidate)
+            return
+        if self.start is None or vad.current_sample - self.start < 16000:
+            return
+        # Start work as confidence falls. Only a real VAD pause permits display.
+        self.paused = bool(vad.temp_end)
+        if self.candidate_at:
+            if not self.paused or vad.current_sample - self.candidate_at <= 5 * 512:
+                return
+            self.on_pause("")
+        elif not self.paused and probability >= .90:
+            return
+        self.candidate_at = vad.current_sample
+        tail = np.concatenate(self.pending) if self.pending else np.empty(0, np.float32)
+        try:
+            extra = self.recognizer.preview_end(tail).words or []
+        except Exception:
+            # An optional tail decode must never terminate live recognition.
+            from ..diagnostic_logging import diagnostic_logger
+            diagnostic_logger().warning("Disabling pause previews after a failed tail decode.")
+            self.on_pause = None
+            return
+        text = " ".join(word.text for word in self.words + extra).strip()
+        self.candidate = text if text.endswith((".", "!", "?", "…")) else ""
+        if self.candidate:
+            self.on_pause(self.candidate, visible=False)
 
     def process(self, samples, probability, started_at, *, valid_samples=None):
         ready = self.endpoint.process(samples, probability, started_at, valid_samples=valid_samples)
@@ -92,6 +139,8 @@ class NativeSegmenter:
             self.samples = 0
         elif self.samples >= 10240:
             self._decode()
+        if self.on_pause:
+            self._pause(probability)
         return ()
 
     def flush(self):

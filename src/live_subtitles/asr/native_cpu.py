@@ -4,7 +4,8 @@ The cache layout and packet/blank handling follow GigaAM e9bbf2e's onnx_utils,
 streaming and decoding modules. The NumPy STFT follows onnx-asr 0.12.0.
 The mel filters and window come from the checkpoint's own feature extractor.
 """
-from dataclasses import dataclass, field
+from copy import copy
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 import time
@@ -57,7 +58,7 @@ class NativeCpuRecognizer:
     sample_rate = 16000
     word_timestamps = True
 
-    def __init__(self, directory: Path, *, features=None, threads=4):
+    def __init__(self, directory: Path, *, features=None, threads=2):
         self.directory = directory
         self.features = features or directory / "features.npz"
         self.threads = threads
@@ -145,7 +146,9 @@ class NativeCpuRecognizer:
         count = total if final else total//self.packet*self.packet
         if count:
             physical = ((count+self.packet-1)//self.packet)*self.packet
-            features = np.pad(self.pending[:, :, :count], ((0,0),(0,0),(0,physical-count)))
+            features = self.pending[:, :, :count]
+            if physical > count:
+                features = np.pad(features, ((0,0),(0,0),(0,physical-count)))
             self.pending = self.pending[:, :, count:].copy()
             signal, length, *self.front = self.frontend(features, np.array([count], np.int64), *self.front)
             encoded, valid, self.position, self.valid, *self.caches = self.encoder(
@@ -164,3 +167,11 @@ class NativeCpuRecognizer:
         if self.finished:
             return TranscriptionResult("", [])
         return self._advance(True)
+
+    def preview_end(self, audio):
+        # ORT returns new cache tensors. Only the decoder's two lists mutate in place.
+        draft = copy(self)
+        draft.state = replace(self.state, tokens=self.state.tokens.copy(), frames=self.state.frames.copy())
+        if audio.size:
+            draft._features(audio)
+        return draft.finish()

@@ -1,4 +1,7 @@
 from http.client import IncompleteRead
+import hashlib
+import io
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -8,6 +11,7 @@ from live_subtitles.pipeline.unified import UnifiedPipeline
 from live_subtitles.realtime.confirmed_speech import ConfirmedSpeech
 from live_subtitles.realtime.segment_processor import SegmentProcessor
 from live_subtitles.translation.hy_mt import HyTranslator
+from live_subtitles.translation import hy_mt
 
 
 def completion(text, reason="stop"):
@@ -94,3 +98,76 @@ def test_timeout_discards_stalled_server_before_processing_another_cue(translato
     with pytest.raises(TimeoutError):
         translator.translate("Следующая фраза.")
     close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_stream_emits_one_prefix_and_requires_a_valid_finish(translator, monkeypatch, complete):
+    translator._url = "http://127.0.0.1:1"
+    chunks = [{"delta": {"content": word}} for word in ("这是", "一个测试", "的完整翻译。")]
+    if complete:
+        chunks.append({"delta": {}, "finish_reason": "stop"})
+    body = "".join("data: " + json.dumps({"choices": [chunk]}) + "\n\n" for chunk in chunks)
+    stream = io.BytesIO((body + "data: [DONE]\n").encode())
+    monkeypatch.setattr(translator._http, "open", Mock(return_value=stream))
+    preview = []
+    if complete:
+        assert translator.translate("Тест.", on_prefix=preview.append) == "这是一个测试的完整翻译。"
+    else:
+        with pytest.raises(RuntimeError, match="finish"):
+            translator.translate("Тест.", on_prefix=preview.append)
+    assert preview == ["这是一个测试"]
+
+
+def test_gpu_startup_failure_removes_plugin_before_cpu_retry(monkeypatch):
+    model = HyTranslator(Path(__file__), Path(__file__))
+    devices = []
+
+    def probe(executable, env):
+        env["GGML_BACKEND_PATH"] = "test.dll"
+        return "Vulkan0"
+
+    def start(started, env, device):
+        devices.append(device)
+        if device == "Vulkan0":
+            raise RuntimeError("startup failed")
+        assert "GGML_BACKEND_PATH" not in env
+        return .1
+
+    monkeypatch.setattr("live_subtitles.translation.hy_mt._vulkan_device", probe)
+    monkeypatch.setattr(model, "_start", start)
+    assert model.prepare() == model.prepare() == .1
+    assert devices == ["Vulkan0", "cpu", "cpu"]
+
+
+def test_gpu_probe_requires_verified_plugin_and_available_discrete_memory(tmp_path, monkeypatch):
+    executable = tmp_path / "assets/llama/llama-server.exe"
+    plugin = tmp_path / "accelerators/ggml-vulkan.dll"
+    plugin.parent.mkdir()
+    plugin.write_bytes(b"test only")
+    probe = Mock(return_value=Mock(stdout=(
+        b"  Vulkan0: Intel Iris (8002 MiB, 7346 MiB free)\n"
+        b"  Vulkan1: NVIDIA GPU (4000 MiB, 900 MiB free)\n"
+        b"  Vulkan2: NVIDIA GPU (8000 MiB, 6000 MiB free)\n")))
+    monkeypatch.setattr(hy_mt.subprocess, "run", probe)
+    assert hy_mt._vulkan_device(executable, {}) is None
+    monkeypatch.setattr(hy_mt, "_VULKAN_SHA256", hashlib.sha256(plugin.read_bytes()).hexdigest())
+    assert hy_mt._vulkan_device(executable, {"RU_ZH_TRANSLATION_DEVICE": "cpu"}) is None
+    probe.assert_not_called()
+    env = {}
+    assert hy_mt._vulkan_device(executable, env) == "Vulkan2"
+    assert env["GGML_BACKEND_PATH"] == str(plugin)
+
+
+def test_translation_retries_confirmed_cue_on_cpu_after_gpu_disconnect(translator, monkeypatch):
+    translator.actual_device = "Vulkan0"
+    request = Mock(side_effect=[ConnectionResetError(), completion("测试。")])
+    monkeypatch.setattr(translator, "_request", request)
+
+    def prepare():
+        if translator._cpu_only:
+            translator.actual_device = "cpu"
+
+    monkeypatch.setattr(translator, "prepare", prepare)
+    assert translator.translate("Тест.") == "测试。"
+    assert translator.last_metrics.device == "cpu"
+    assert request.call_count == 2

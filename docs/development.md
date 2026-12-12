@@ -1,4 +1,4 @@
-# 0.6.3 开发与验证
+# 0.7.0 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -18,6 +18,8 @@ Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函�
 0.6.3 在本机使用实际 HyperX Cloud III 和 Realtek 端点，通过测试进程的 `PA_RECOMMENDED_INPUT_DEVICE` 覆盖 MME 默认设备，在同一 Tk 窗口中来回切换四次。每次直接查询仍返回旧默认，点击刷新后四次均显示新默认，从按钮调用到控件更新为 27–33 ms。HyperX 的 WASAPI 端点通过 16 kHz 单声道格式协商。此次自动化验证用设备表回放覆盖拔出、编号重用及重插。原始记录在本地 `output/validation-063/windows-microphone.json`。
 
 ## 课堂评测
+
+[低延迟实测](low-latency.md) 另列短音频回放、可选 Vulkan 加速、CPU 回退及各项计时口径。
 
 固定录音为 `dangrebenkin/long_audio_youtube_lectures` 的 `a25340ff06f52197571e93bed55435d57f4825ca`，回放前验证整个 parquet 的 SHA-256。数学课为 savvateev，语言学课为 zaliznyak。短句质量评测使用固定版本 FLEURS 的 24 条俄语音频和对齐中文参考。以下示例中的 `$lecture` 指向录音，`$run` 指向新的本地实验目录。回放器以真实时钟替代麦克风输入，保留 GUI、子进程、ONNX、llama.cpp、字幕动画和 SRT。[录音读取与校验](../benchmarks/replay_lecture.py)
 
@@ -58,7 +60,7 @@ python benchmarks/audit_render_windows.py "$run/render-alpha" --verify --contras
 
 ## 本地离线包
 
-使用锁定模型准备 `output/unified-assets`。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。每次选择新的输出目录。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
+使用锁定模型准备 `output/unified-assets`。构建含 GPU 加速的发行版时，先按[加速组件准备步骤](low-latency.md)放置 `output/accelerators/ggml-vulkan.dll`，否则仅打包 CPU 版本。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。每次选择新的输出目录。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
 
 ```powershell
 python -m PyInstaller --distpath dist/current --workpath build/current packaging/offline.spec
@@ -67,7 +69,7 @@ python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets o
 
 | 交付物 | 文件归属 |
 | --- | --- |
-| 版本化 Setup | 应用 EXE、PyInstaller 生成的 base_library.zip、术语表、资产清单、特征参数、流式配置、应用文档及所移植源码的许可 |
+| 版本化 Setup | 应用 EXE、可选 Vulkan 后端、PyInstaller 生成的 base_library.zip、术语表、资产清单、特征参数、流式配置、应用文档及所移植源码的许可 |
 | python-cpu | 固定 Python、Tcl/Tk、音频和 ONNX 等第三方原生运行库及对应许可 |
 | gigaam-v4-fp32 | 俄语识别 ONNX 权重、分词器及上游许可 |
 | hy-mt3-q8_0 | 中文翻译 GGUF 权重及上游许可 |

@@ -97,16 +97,6 @@ class LiveVadSession:
             )
         if join_timeout <= 0:
             raise LiveVadError("Worker join timeout must be greater than zero.")
-        # Construct once here to validate every segmenter option before opening a microphone.
-        UpstreamSegmenter(
-            threshold=threshold,
-            negative_threshold=negative_threshold,
-            min_silence_ms=min_silence_ms,
-            speech_pad_ms=speech_pad_ms,
-            pre_roll_ms=pre_roll_ms,
-            min_segment_ms=min_segment_ms,
-            max_segment_seconds=max_segment_seconds,
-        )
         self.device_index = device_index
         self.duration = duration
         self.queue_size = queue_size
@@ -117,6 +107,8 @@ class LiveVadSession:
         self.pre_roll_ms = pre_roll_ms
         self.min_segment_ms = min_segment_ms
         self.max_segment_seconds = max_segment_seconds
+        # Validate every option before opening a microphone.
+        self._new_segmenter(UpstreamSegmenter)
         self.output_dir = output_dir
         self._retain_segments = retain_segments or output_dir is not None
         self.segmenter_factory = segmenter_factory or UpstreamSegmenter
@@ -191,9 +183,8 @@ class LiveVadSession:
         if self.on_segment is not None:
             self.on_segment(self._detected_segments, segment)
 
-    def _worker(self) -> None:
-        diagnostic_logger().info("VAD worker started")
-        segmenter = self.segmenter_factory(
+    def _new_segmenter(self, factory: Callable[..., Any]) -> Any:
+        return factory(
             threshold=self.threshold,
             negative_threshold=self.negative_threshold,
             min_silence_ms=self.min_silence_ms,
@@ -202,20 +193,22 @@ class LiveVadSession:
             min_segment_ms=self.min_segment_ms,
             max_segment_seconds=self.max_segment_seconds,
         )
+
+    def _worker(self) -> None:
+        diagnostic_logger().info("VAD worker started")
+        segmenter = self._new_segmenter(self.segmenter_factory)
         expected_sequence = 0
-        clean_stop = False
         try:
             self.vad.reset()
             while True:
                 item = self._audio_queue.get()
                 try:
                     if item is _STOP:
-                        clean_stop = True
                         break
                     if not isinstance(item, AudioBlock):
                         raise LiveVadError("Audio queue contained an unexpected object.")
                     if item.sequence != expected_sequence:
-                        self._sequence_gaps += abs(item.sequence - expected_sequence) or 1
+                        self._sequence_gaps += abs(item.sequence - expected_sequence)
                         raise LiveVadError(
                             f"Audio block sequence gap: expected {expected_sequence}, got {item.sequence}."
                         )
@@ -237,9 +230,8 @@ class LiveVadSession:
                         self._emit_segment(segment)
                 finally:
                     self._audio_queue.task_done()
-            if clean_stop:
-                for segment in segmenter.flush():
-                    self._emit_segment(segment)
+            for segment in segmenter.flush():
+                self._emit_segment(segment)
         except Exception as exc:
             diagnostic_logger().exception("VAD worker failed; processed_blocks=%d", self._processed_blocks)
             self._worker_error = f"VAD worker failed ({type(exc).__name__}): {exc}"
@@ -397,7 +389,7 @@ class LiveVadSession:
             detected_segments=self._detected_segments,
             forced_segments=self._forced_segments,
             ignored_short_segments=self._ignored_short_segments,
-                empty_transcripts=self._empty_transcripts,
+            empty_transcripts=self._empty_transcripts,
             saved_segments=len(output_paths),
             save_failures=len(save_errors),
             audio_seconds=self._processed_blocks * CHUNK_SAMPLES / SAMPLE_RATE,

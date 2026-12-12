@@ -5,6 +5,8 @@ import ctypes as c
 from ctypes import wintypes as w
 from typing import NamedTuple
 
+from .win32 import load_library
+
 
 class _StartupInput(c.Structure):
     _fields_ = [("version", w.UINT), ("debug_callback", c.c_void_p),
@@ -26,15 +28,6 @@ class _Blend(c.Structure):
     _fields_ = [(name, w.BYTE) for name in ("operation", "flags", "opacity", "per_pixel_alpha")]
 
 
-def _load(dll, signatures):
-    library = c.WinDLL(dll, use_last_error=True)
-    for name, result, arguments in signatures:
-        function = getattr(library, name)
-        function.restype = result
-        function.argtypes = arguments
-    return library
-
-
 def _check(status):
     if status:
         raise OSError(f"GDI+ caption drawing failed (status {status}).")
@@ -52,18 +45,18 @@ class CaptionBitmap:
 
     def __init__(self):
         ptr, out, status = c.c_void_p, c.POINTER(c.c_void_p), c.c_int
-        self.gdi = _load("gdi32", (
+        self.gdi = load_library("gdi32", (
             ("CreateCompatibleDC", w.HDC, (w.HDC,)),
             ("DeleteDC", w.BOOL, (w.HDC,)),
             ("CreateDIBSection", w.HBITMAP, (w.HDC, c.POINTER(_BitmapHeader), w.UINT, out, w.HANDLE, w.DWORD)),
             ("SelectObject", w.HANDLE, (w.HDC, w.HANDLE)),
             ("DeleteObject", w.BOOL, (w.HANDLE,)),
         ))
-        self.user = _load("user32", (
+        self.user = load_library("user32", (
             ("UpdateLayeredWindow", w.BOOL, (w.HWND, w.HDC, c.POINTER(w.POINT), c.POINTER(w.SIZE),
                                              w.HDC, c.POINTER(w.POINT), w.DWORD, c.POINTER(_Blend), w.DWORD)),
         ))
-        self.plus = _load("gdiplus", (
+        self.plus = load_library("gdiplus", (
             ("GdiplusStartup", status, (c.POINTER(c.c_size_t), c.POINTER(_StartupInput), ptr)),
             ("GdiplusShutdown", None, (c.c_size_t,)),
             ("GdipCreateBitmapFromScan0", status, (c.c_int, c.c_int, c.c_int, c.c_int, ptr, out)),

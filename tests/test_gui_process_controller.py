@@ -297,11 +297,10 @@ def test_worker_resolves_gui_selection_in_its_own_inventory(monkeypatch) -> None
         process_controller._build_session(controller.config, Mock(), Mock(), Mock())
     current = selected
     session = Mock()
-    monkeypatch.setattr(process_controller, "UnifiedPipeline", Mock(return_value=SimpleNamespace(directory=Path("."))))
-    monkeypatch.setattr(process_controller, "SileroOnnxVad", Mock())
     monkeypatch.setattr(process_controller, "LiveTerminalSession", session)
     process_controller._build_session(controller.config, Mock(), Mock(), Mock())
     assert session.call_args.kwargs["device_index"] == 1
+    assert session.call_args.kwargs["glossary"] == controller.config.glossary
 
 
 def test_restart_passes_latest_device_index_to_new_child_process() -> None:

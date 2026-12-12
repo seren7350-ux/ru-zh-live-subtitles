@@ -51,6 +51,30 @@ def test_duplicate_index_is_ignored() -> None:
     assert len(state.entries) == 1
 
 
+def test_chinese_preview_respects_hold_and_never_enters_history() -> None:
+    state = SubtitleViewState()
+    state.add_subtitle(entry(1))
+    state.preview_translation(2, "提前", 1.)
+    assert not state.draft
+    state.reading.advance(1.)
+    state.preview_translation(2, "提前", 1.5)
+    assert state.chinese_line == "zh-1"
+    state.preview_translation(2, "提前", 4.)
+    assert state.chinese_line == "提前…" and state.visible_ids[1] == 2
+    assert state.entries == (entry(1),) and not state.reading.pending
+    state.preview_translation(2, "", 4.1)
+    assert state.chinese_line == "zh-1"
+    state.confirm_source(2, "ru-2")
+    state.preview_translation(2, "过时", 4.2)
+    assert not state.draft
+    state.add_subtitle(entry(2))
+    state.reading.advance(4.3)
+    assert state.chinese_line == "zh-2"
+    state.preview_translation(3, "新预览", 10.)
+    state.clear()
+    assert not state.chinese_line
+
+
 def test_clear_removes_only_in_memory_text_and_error() -> None:
     state = SubtitleViewState()
     state.add_subtitle(entry(1))

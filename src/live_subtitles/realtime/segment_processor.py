@@ -12,6 +12,7 @@ from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
 from ..pipeline.base import PipelineTranslationError
 if TYPE_CHECKING:
     from ..pipeline.unified import UnifiedPipeline
+    from ..translation.base import TranslationMetrics
 from .metrics import TimingAccumulator
 from .confirmed_speech import ConfirmedSpeech
 from .vad_model import SAMPLE_RATE
@@ -36,6 +37,14 @@ class QueuedSegment:
     segment: ConfirmedSpeech
     emitted_at: float
     queued_at: float
+
+
+@dataclass
+class _Draft:
+    index: int
+    source: str
+    visible: bool
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -109,6 +118,7 @@ class SegmentProcessor:
         fatal_event: threading.Event | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
         on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
+        on_draft: Callable[[int, str], None] | None = None,
         on_skipped: Callable[[int], None] | None = None,
         retain_results: bool = True,
         clock: Callable[[], float] = time.perf_counter,
@@ -133,6 +143,9 @@ class SegmentProcessor:
         self._thread: threading.Thread | None = None
         self._worker_exited = threading.Event()
         self.on_confirmed = on_confirmed
+        self.on_draft = on_draft
+        self._draft: _Draft | None = None
+        self._cached: tuple[int, str, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
         self._accepting = False
         self._fatal_error: str | None = None
@@ -171,12 +184,53 @@ class SegmentProcessor:
         )
         self._thread.start()
 
+    def preview(self, source: str, *, visible: bool = True) -> None:
+        """One replaceable pause, never a queue entry or a retained result."""
+        with self._available:
+            if not self._accepting or not self.on_draft:
+                return
+            draft = self._draft
+            if draft and source == draft.source:
+                draft.visible = visible
+                if visible and draft.text:
+                    self.on_draft(draft.index, draft.text)
+                return
+            if draft and draft.visible:
+                self.on_draft(draft.index, "")
+            self._draft = None
+            translator = self.pipeline.translator
+            if source and not self._pending and translator and translator.actual_device != "cpu":
+                self._draft = _Draft(self._enqueued + 1, source, visible)
+                self._available.notify()
+
+    def _translate_draft(self, draft: _Draft) -> None:
+        index, source = draft.index, draft.source
+        self._active_sensitive_text = (source,)
+
+        def display(text: str) -> None:
+            with self._available:
+                draft.text = text
+                if self._draft is draft and self.on_draft and draft.visible:
+                    self.on_draft(index, text)
+
+        try:
+            text, metrics = self.pipeline.translate_text(source, on_prefix=display)
+        except PipelineTranslationError:
+            display("")
+            return
+        self._cached = index, source, text, metrics
+        display(text)
+
     def enqueue(self, vad_index: int, segment: ConfirmedSpeech) -> None:
         """Put one complete immutable segment without blocking the VAD worker."""
 
         if not self._accepting:
             raise SegmentProcessorError("Segment worker is not accepting speech segments.")
         emitted_at = self._clock()
+        with self._available:
+            draft, self._draft = self._draft, None
+            if draft and draft.visible and self.on_draft and (draft.index, draft.source) != (vad_index, segment.russian_text):
+                self.on_draft(draft.index, "")
         if self.on_confirmed is not None:
             self.on_confirmed(vad_index, segment)
         item = QueuedSegment(vad_index, segment, emitted_at, self._clock())
@@ -201,118 +255,66 @@ class SegmentProcessor:
             if self.on_skipped is not None:
                 self.on_skipped(skipped)
 
-    def _result_for_error(
-        self,
-        item: QueuedSegment,
-        processing_started: float,
-        stage: str,
-        error: Exception,
-        *,
-        russian_text: str = "",
-        russian_ready_at: float | None = None,
-        asr_seconds: float | None = None,
-    ) -> LiveSubtitleResult:
-        finished = self._clock()
-        duration = item.segment.duration_seconds
-        processing = max(0.0, finished - processing_started)
-        return LiveSubtitleResult(
-            index=item.index,
-            segment_start_at=item.segment.started_at,
-            segment_end_at=item.segment.ended_at,
-            emitted_at=item.emitted_at,
-            queued_at=item.queued_at,
-            processing_started_at=processing_started,
-            russian_ready_at=russian_ready_at,
-            chinese_ready_at=None,
-            audio_duration_seconds=duration,
-            queue_wait_seconds=max(0.0, processing_started - item.queued_at),
-            asr_seconds=asr_seconds,
-            translation_seconds=None,
-            processing_seconds=processing,
-            rtf=processing / duration if duration > 0 else None,
-            vad_release_latency_seconds=max(0.0, item.emitted_at - item.segment.ended_at),
-            russian_latency_seconds=(
-                max(0.0, russian_ready_at - item.segment.ended_at)
-                if russian_ready_at is not None
-                else None
-            ),
-            chinese_latency_seconds=None,
-            russian_text=russian_text,
-            chinese_text="",
-            succeeded=False,
-            error_stage=stage,
-            error=sanitize_diagnostic_text(error, sensitive_text=(russian_text,)),
-            start_seconds=item.segment.start_sample / SAMPLE_RATE,
-            end_seconds=item.segment.end_sample / SAMPLE_RATE,
-        )
-
     def _process(self, item: QueuedSegment) -> LiveSubtitleResult:
         processing_started = self._clock()
-        russian_text = item.segment.russian_text
-        asr_seconds = item.segment.asr_seconds
-        russian_ready = item.emitted_at
+        segment = item.segment
+        russian_text = segment.russian_text
+        error: str | None
         self._active_sensitive_text = (russian_text,)
         diagnostic_logger().info("Translation stage started; segment=%d", item.index)
+        cached, self._cached = self._cached, None
         try:
-            chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
+            if cached and cached[:2] == (item.index, russian_text):
+                chinese_text, translation_metrics = cached[2:]
+            else:
+                chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
         except PipelineTranslationError as exc:
             diagnostic_logger().exception(
                 "Translation stage failed; segment=%d", item.index,
                 extra={"sensitive_text": (russian_text,)},
             )
-            result = self._result_for_error(
-                item,
-                processing_started,
-                "translation",
-                exc,
-                russian_text=russian_text,
-                russian_ready_at=russian_ready,
-                asr_seconds=asr_seconds,
-            )
+            finished = self._clock()
+            error = sanitize_diagnostic_text(exc, sensitive_text=(russian_text,))
+            chinese_text = ""
+            translation_seconds = None
         else:
             self._active_sensitive_text = (russian_text, chinese_text)
-            chinese_ready = self._clock()
+            finished = self._clock()
+            error = None
             translation_seconds = float(translation_metrics.translation_seconds)
             diagnostic_logger().info(
                 "Translation stage finished; segment=%d; elapsed_seconds=%.3f",
                 item.index, translation_seconds,
             )
-            duration = item.segment.duration_seconds
-            processing = max(0.0, chinese_ready - processing_started)
-            result = LiveSubtitleResult(
-                index=item.index,
-                segment_start_at=item.segment.started_at,
-                segment_end_at=item.segment.ended_at,
-                emitted_at=item.emitted_at,
-                queued_at=item.queued_at,
-                processing_started_at=processing_started,
-                russian_ready_at=russian_ready,
-                chinese_ready_at=chinese_ready,
-                audio_duration_seconds=duration,
-                queue_wait_seconds=max(0.0, processing_started - item.queued_at),
-                asr_seconds=asr_seconds,
-                translation_seconds=translation_seconds,
-                processing_seconds=processing,
-                rtf=processing / duration if duration > 0 else None,
-                vad_release_latency_seconds=max(
-                    0.0, item.emitted_at - item.segment.ended_at
-                ),
-                russian_latency_seconds=max(
-                    0.0, russian_ready - item.segment.ended_at
-                ),
-                chinese_latency_seconds=max(
-                    0.0, chinese_ready - item.segment.ended_at
-                ),
-                russian_text=russian_text,
-                chinese_text=chinese_text,
-                succeeded=True,
-                error_stage=None,
-                error=None,
-                start_seconds=item.segment.start_sample / SAMPLE_RATE,
-                end_seconds=item.segment.end_sample / SAMPLE_RATE,
-            )
-        assert result is not None
-        return result
+        processing = max(0.0, finished - processing_started)
+        duration = segment.duration_seconds
+        source_latency = max(0.0, item.emitted_at - segment.ended_at)
+        return LiveSubtitleResult(
+            index=item.index,
+            segment_start_at=segment.started_at,
+            segment_end_at=segment.ended_at,
+            emitted_at=item.emitted_at,
+            queued_at=item.queued_at,
+            processing_started_at=processing_started,
+            russian_ready_at=item.emitted_at,
+            chinese_ready_at=finished if error is None else None,
+            audio_duration_seconds=duration,
+            queue_wait_seconds=max(0.0, processing_started - item.queued_at),
+            asr_seconds=segment.asr_seconds,
+            translation_seconds=translation_seconds,
+            processing_seconds=processing,
+            rtf=processing / duration if duration > 0 else None,
+            vad_release_latency_seconds=source_latency,
+            russian_latency_seconds=source_latency,
+            chinese_latency_seconds=max(0.0, finished - segment.ended_at) if error is None else None,
+            russian_text=russian_text,
+            chinese_text=chinese_text,
+            succeeded=error is None,
+            error_stage="translation" if error is not None else None,
+            error=error,
+            start_seconds=segment.start_sample / SAMPLE_RATE,
+            end_seconds=segment.end_sample / SAMPLE_RATE,
+        )
 
     def _record_result(self, result: LiveSubtitleResult) -> None:
         self._results.append(result)
@@ -332,17 +334,27 @@ class SegmentProcessor:
             self.on_result(result)
 
     def _worker(self) -> None:
-        result: LiveSubtitleResult | None = None
         diagnostic_logger().info("Subtitle processing worker started")
+        previous: _Draft | None = None
+
+        def ready() -> bool:
+            return (bool(self._pending) or not self._accepting
+                    or self._draft is not None and self._draft is not previous)
+
         try:
             while True:
-                result = None
                 self._active_sensitive_text = ()
                 with self._available:
-                    self._available.wait_for(lambda: bool(self._pending) or not self._accepting)
-                    if not self._pending:
+                    self._available.wait_for(ready)
+                    item = self._pending.popleft() if self._pending else None
+                    if item is None and not self._accepting:
                         return
-                    item = self._pending.popleft()
+                    draft = self._draft
+                if item is None:
+                    assert draft is not None
+                    previous = draft
+                    self._translate_draft(draft)
+                    continue
                 self._dequeued += 1
                 result = self._process(item)
                 self._record_result(result)
@@ -373,6 +385,7 @@ class SegmentProcessor:
 
         with self._available:
             self._accepting = False
+            self._draft = None
             self._available.notify()
         thread = self._thread
         if thread is None:

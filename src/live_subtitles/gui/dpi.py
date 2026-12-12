@@ -3,18 +3,15 @@ import ctypes
 import sys
 
 from ..diagnostic_logging import diagnostic_logger
+from .win32 import bind
 
 
 def configure_dpi() -> None:
     if sys.platform != "win32":
         return
     api = ctypes.WinDLL("shcore", use_last_error=True)
-    get = api.GetProcessDpiAwareness
-    get.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_int))
-    get.restype = ctypes.c_long
-    set_awareness = api.SetProcessDpiAwareness
-    set_awareness.argtypes = (ctypes.c_int,)
-    set_awareness.restype = ctypes.c_long
+    get = bind(api, "GetProcessDpiAwareness", ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int))
+    set_awareness = bind(api, "SetProcessDpiAwareness", ctypes.c_long, ctypes.c_int)
     current = ctypes.c_int()
     if get(None, ctypes.byref(current)) != 0:
         diagnostic_logger().warning("Could not read process DPI awareness")

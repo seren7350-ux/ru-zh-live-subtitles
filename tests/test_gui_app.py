@@ -1031,13 +1031,19 @@ def test_srt_write_failure_keeps_completed_cues_and_retries_only_in_new_session(
 
 
 def test_preview_source_archive_and_delayed_translation_progress_independently(runtime):
+    from live_subtitles.gui.events import ChinesePreview, ListeningEvent
+
     gui, _, controller = runtime
     gui.start()
     bilingual = Path(gui.state.srt_path)
     source = bilingual.parent / "russian" / bilingual.name
     controller.events.put(RussianPreview("Раз", 0))
+    controller.events.put(ListeningEvent("microphone", 0))
+    controller.events.put(ChinesePreview(1, "预览", 0))
     gui.poll()
     assert gui.state.russian_line == "Раз" and not source.read_bytes()
+    assert gui.state.chinese_line == "预览…" and not bilingual.read_bytes()
+    assert not gui.state.entries and not gui.controller.metrics.displayed_subtitles
     for index, text in enumerate(("Раз.", "Два.", "Три."), 1):
         controller.events.put(RussianConfirmed(index, text, index, index + .5, index))
     controller.events.put(RussianPreview("Четыре", 4))

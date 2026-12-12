@@ -168,7 +168,7 @@ class OverlayRenderer:
 
     def render_captions(self, state: SubtitleViewState) -> None:
         russian = state.russian_line if state.show_russian else ""
-        chinese = state.reading.current.chinese_text if state.reading.current else ""
+        chinese = state.chinese_line
         if self.subtitle_view is not None:
             self.subtitle_view.render_lines(
                 russian, chinese, cue_ids=state.visible_ids,
@@ -656,14 +656,8 @@ class SubtitleOverlay:
         self.pin_button.config(text=tr("Pinned" if self.state.topmost else "Unpinned"))
         self.settings_button.config(text=tr("Settings"))
         self.more_button.config(text=tr("More"))
-        if self.state.stopping or self.closing:
-            primary_text = "Stopping"
-        elif self.state.preparing:
-            primary_text = "Cancel"
-        else:
-            primary_text = "Stop" if self.running else "Start"
         self.start_stop_button.config(
-            text=tr(primary_text),
+            text=tr(self.state.start_stop_label(self.running, closing=self.closing)),
             state="disabled" if self.state.stopping or self.closing else "normal",
             background="#303e58" if self.running else "#2365b9",
             activebackground="#3c5174",

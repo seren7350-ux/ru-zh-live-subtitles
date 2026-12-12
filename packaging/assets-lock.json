@@ -37,5 +37,7 @@
       "47eb7462c2d71f8e920fbcf443b6539c8dee8a272cea0f1f3a3f2083365d71ce"
     ]
   },
-  "llama_archive_sha256": "ccabb7900ef842f72679b64845596c9fe67f17e6a3881c820bee56c58991ad26"
+  "llama_archive_sha256": "ccabb7900ef842f72679b64845596c9fe67f17e6a3881c820bee56c58991ad26",
+  "vulkan_archive_sha256": "ee8d80dd6574c042df8693a0c2a4e872eae0fa4b11f7650fe1e3d6b8782d3db0",
+  "vulkan_backend_sha256": "4df64a5f260cf98879faacd521078a29e834537048e01784d6a91fbfc101a741"
 }

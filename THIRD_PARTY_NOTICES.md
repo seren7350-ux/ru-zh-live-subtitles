@@ -9,7 +9,7 @@
 | 最长段切分 | [LiveTranslate vad_processor.py](https://github.com/TheDeathDragon/LiveTranslate/blob/190ef027f38e577b0d2ecd06058ff6cbd236496b/vad_processor.py)，MIT。保留置信度平滑、谷点搜索、回切和剩余音频续接。 |
 | 增量字幕断句 | WhisperLiveKit，Apache-2.0。将已发布词中最后一个含标点的边界适配为当前俄文行，保留声学确认原文。[固定版 audio_processor.py](https://github.com/QuentinFuxa/WhisperLiveKit/blob/474284dedb3f068e33ecf3245abf1fd2cefe9923/whisperlivekit/audio_processor.py) · [许可](src/live_subtitles/vendor/WhisperLiveKit-LICENSE.txt) |
 | Hy-MT3-1.8B GGUF Q8_0 | [腾讯官方权重及许可证](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/02969629feae5b30a9c084179517a5de188f8862)，Apache-2.0。 |
-| llama.cpp Windows x64 CPU | [b13007](https://github.com/ggml-org/llama.cpp/releases/tag/b13007)，MIT。保留 LLVM OpenMP 许可证。 |
+| llama.cpp Windows x64 CPU 和可选 Vulkan 后端 | [b13007](https://github.com/ggml-org/llama.cpp/releases/tag/b13007)，MIT。保留 LLVM OpenMP 许可证。 |
 
 模型和本地推理服务的完整许可随安装保存在 assets/licenses 及 assets/llama。移植代码及 Python 依赖的许可随运行时交付。评测使用的讲课录音及 FLEURS 录音独立于安装包。历史版本的许可记录可在对应的 Git 提交中核对。
 

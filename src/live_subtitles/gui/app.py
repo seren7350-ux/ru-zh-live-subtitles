@@ -44,14 +44,13 @@ if TYPE_CHECKING:
     from .single_instance import InstanceLease
 
 
-
-
-def _bounded_float(minimum: float, maximum: float, label: str) -> Callable[[str], float]:
+def _bounded(convert: type[int] | type[float], minimum: float, maximum: float, label: str) -> Callable[[str], float]:
     def parse(value: str) -> float:
         try:
-            number = float(value)
+            number = convert(value)
         except ValueError as exc:
-            raise argparse.ArgumentTypeError(f"{label} must be a number.") from exc
+            expected = "an integer" if convert is int else "a number"
+            raise argparse.ArgumentTypeError(f"{label} must be {expected}.") from exc
         if not minimum <= number <= maximum:
             raise argparse.ArgumentTypeError(
                 f"{label} must be between {minimum:g} and {maximum:g}."
@@ -61,55 +60,28 @@ def _bounded_float(minimum: float, maximum: float, label: str) -> Callable[[str]
     return parse
 
 
-def _bounded_int(minimum: int, maximum: int, label: str) -> Callable[[str], int]:
-    def parse(value: str) -> int:
-        try:
-            number = int(value)
-        except ValueError as exc:
-            raise argparse.ArgumentTypeError(f"{label} must be an integer.") from exc
-        if not minimum <= number <= maximum:
-            raise argparse.ArgumentTypeError(
-                f"{label} must be between {minimum} and {maximum}."
-            )
-        return number
-
-    return parse
-
-
 def _add_gui_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--background-opacity", "--opacity", dest="opacity",
-        type=_bounded_float(0.0, 1.0, "Background opacity"), default=0.88,
+        type=_bounded(float, 0, 1, "Background opacity"), default=0.88,
     )
     parser.add_argument(
-        "--text-opacity", type=_bounded_float(0.0, 1.0, "Text opacity"), default=1.0,
+        "--text-opacity", type=_bounded(float, 0, 1, "Text opacity"), default=1.0,
     )
     parser.add_argument("--text-outline", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument(
-        "--history-lines", type=_bounded_int(1, 100, "History lines"), default=20,
+        "--history-lines", type=_bounded(int, 1, 100, "History lines"), default=20,
         help="number of recent captions retained in memory; only the latest is displayed",
     )
     parser.add_argument(
         "--srt-dir", type=Path,
         help="folder for automatically saved bilingual SRT sessions (default: ~/ru-zh-live-subtitles/subtitles)",
     )
-    parser.add_argument(
-        "--show-russian", action=argparse.BooleanOptionalAction, default=True
-    )
-    parser.add_argument(
-        "--borderless", action=argparse.BooleanOptionalAction, default=True
-    )
-    parser.add_argument("--topmost", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument(
-        "--chinese-font-size",
-        type=_bounded_int(16, 72, "Chinese font size"),
-        default=34,
-    )
-    parser.add_argument(
-        "--russian-font-size",
-        type=_bounded_int(10, 48, "Russian font size"),
-        default=20,
-    )
+    for option in ("--show-russian", "--borderless", "--topmost"):
+        parser.add_argument(option, action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--chinese-font-size", type=_bounded(int, 16, 72, "Chinese font size"), default=34)
+    parser.add_argument("--russian-font-size", type=_bounded(int, 10, 48, "Russian font size"), default=20)
+    parser.add_argument("--ui-poll-ms", type=_bounded(int, 20, 250, "UI poll interval"), default=20)
 
 
 def add_gui_subcommands(subparsers: Any) -> None:
@@ -118,12 +90,9 @@ def add_gui_subcommands(subparsers: Any) -> None:
         help="show a model-free, microphone-free bilingual overlay demo",
     )
     demo.add_argument(
-        "--duration", type=_bounded_float(0.0, 3_600, "Duration"), default=30.0
+        "--duration", type=_bounded(float, 0, 3_600, "Duration"), default=30.0
     )
     _add_gui_arguments(demo)
-    demo.add_argument(
-        "--ui-poll-ms", type=_bounded_int(20, 250, "UI poll interval"), default=50
-    )
     demo.set_defaults(handler=_overlay_demo)
 
     live = subparsers.add_parser(
@@ -133,21 +102,21 @@ def add_gui_subcommands(subparsers: Any) -> None:
     )
     live.add_argument("--device", type=int, help="input device number")
     live.add_argument(
-        "--duration", type=_bounded_float(0.0, 3_600, "Duration"), default=0.0
+        "--duration", type=_bounded(float, 0, 3_600, "Duration"), default=0.0
     )
     live.add_argument("--glossary", type=Path, help="Local Russian-to-Chinese JSON phrase glossary")
     live.add_argument(
         "--segment-queue-size",
-        type=_bounded_int(1, 32, "Segment queue size"),
+        type=_bounded(int, 1, 32, "Segment queue size"),
         default=8,
     )
     live.add_argument(
-        "--audio-queue-size", type=_bounded_int(16, 2_000, "Audio queue size"), default=320
+        "--audio-queue-size", type=_bounded(int, 16, 2_000, "Audio queue size"), default=320
     )
-    live.add_argument("--vad-threshold", type=_bounded_float(0.0, 1.0, "VAD threshold"), default=0.5)
+    live.add_argument("--vad-threshold", type=_bounded(float, 0, 1, "VAD threshold"), default=0.5)
     live.add_argument(
         "--negative-threshold",
-        type=_bounded_float(0.0, 1.0, "Negative VAD threshold"),
+        type=_bounded(float, 0, 1, "Negative VAD threshold"),
         default=0.35,
     )
     live.add_argument("--min-silence-ms", type=int, default=600)
@@ -156,9 +125,6 @@ def add_gui_subcommands(subparsers: Any) -> None:
     live.add_argument("--min-segment-ms", type=int, default=300)
     live.add_argument("--max-segment-seconds", type=float, default=15.0)
     _add_gui_arguments(live)
-    live.add_argument(
-        "--ui-poll-ms", type=_bounded_int(20, 250, "UI poll interval"), default=50
-    )
     live.add_argument(
         "--auto-start", action=argparse.BooleanOptionalAction, default=True
     )
@@ -278,7 +244,7 @@ class GuiRuntime:
             self._logger.exception("Unable to request stop after Tk callback failure")
 
     def _caption_texts(self) -> tuple[str, ...]:
-        return (self.state.russian_line,) + tuple(
+        return (self.state.russian_line, self.state.draft) + tuple(
             text for entry in self.state.entries
             for text in (entry.russian_text, entry.chinese_text) if text
         )

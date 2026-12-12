@@ -52,8 +52,8 @@ class SileroOnnxVad:
         self.outputs: tuple[OnnxValueMetadata, ...] = ()
         self.load_seconds = 0.0
         self.session_creation_count = 0
-        self._state = np.zeros(STATE_SHAPE, dtype=np.float32)
-        self._context = np.zeros((1, CONTEXT_SAMPLES), dtype=np.float32)
+        self._rate = np.asarray(SAMPLE_RATE, dtype=np.int64)
+        self.reset()
 
     @staticmethod
     def _metadata(values: list[Any]) -> tuple[OnnxValueMetadata, ...]:
@@ -125,7 +125,7 @@ class SileroOnnxVad:
         """Reset recurrent state and 16 kHz context without recreating the session."""
 
         self._state = np.zeros(STATE_SHAPE, dtype=np.float32)
-        self._context = np.zeros((1, CONTEXT_SAMPLES), dtype=np.float32)
+        self._input = np.zeros((1, CONTEXT_SAMPLES + CHUNK_SAMPLES), dtype=np.float32)
 
     @staticmethod
     def _validate_chunk(chunk: np.ndarray) -> np.ndarray:
@@ -149,17 +149,14 @@ class SileroOnnxVad:
         """Return one probability while carrying state/context into the next chunk."""
 
         samples = self._validate_chunk(chunk)
-        self.prepare()
+        if self._session is None:
+            self.prepare()
         assert self._session is not None
-        model_input = np.concatenate((self._context, samples.reshape(1, -1)), axis=1)
+        self._input[0, CONTEXT_SAMPLES:] = samples
         try:
             output, state = self._session.run(
                 ["output", "stateN"],
-                {
-                    "input": model_input,
-                    "state": self._state,
-                    "sr": np.asarray(SAMPLE_RATE, dtype=np.int64),
-                },
+                {"input": self._input, "state": self._state, "sr": self._rate},
             )
         except Exception as exc:
             raise VadInferenceError(f"Silero ONNX inference failed: {exc}") from exc
@@ -173,6 +170,6 @@ class SileroOnnxVad:
             raise VadInferenceError(
                 f"Silero ONNX returned invalid recurrent state shape {next_state.shape}."
             )
-        self._state = next_state.copy()
-        self._context = model_input[:, -CONTEXT_SAMPLES:].copy()
+        self._state = next_state
+        self._input[0, :CONTEXT_SAMPLES] = samples[-CONTEXT_SAMPLES:]
         return probability

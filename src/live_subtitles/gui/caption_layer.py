@@ -7,37 +7,22 @@ from ctypes import wintypes
 from typing import Any, Callable, Sequence
 
 from .caption_bitmap import CaptionBitmap
+from .win32 import bind, checked_window_long, window_api
 
 
 class _WindowOwner:
     """Tk override-redirect windows need an explicit native owner on Windows."""
 
     def __init__(self) -> None:
-        api = ctypes.WinDLL("user32", use_last_error=True)
+        api = window_api()
         self.ancestor = api.GetAncestor
-        self.ancestor.argtypes = (wintypes.HWND, wintypes.UINT)
-        self.ancestor.restype = wintypes.HWND
         self.get_style = api.GetWindowLongW
-        self.get_style.argtypes = (wintypes.HWND, ctypes.c_int)
-        self.get_style.restype = wintypes.LONG
         self.is_visible = api.IsWindowVisible
-        self.is_visible.argtypes = (wintypes.HWND,)
-        self.is_visible.restype = wintypes.BOOL
         self.get_owner = api.GetWindow
-        self.get_owner.argtypes = (wintypes.HWND, wintypes.UINT)
-        self.get_owner.restype = wintypes.HWND
         self.set_style = api.SetWindowLongW
-        self.set_style.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.LONG)
-        self.set_style.restype = wintypes.LONG
-        self.set_owner = api.SetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else api.SetWindowLongW
-        self.set_owner.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
-        self.set_owner.restype = ctypes.c_ssize_t
+        setter = "SetWindowLongPtrW" if ctypes.sizeof(ctypes.c_void_p) == 8 else "SetWindowLongW"
+        self.set_owner = bind(api, setter, ctypes.c_ssize_t, wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
         self.set_position = api.SetWindowPos
-        self.set_position.argtypes = (
-            wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-            ctypes.c_int, ctypes.c_int, wintypes.UINT,
-        )
-        self.set_position.restype = wintypes.BOOL
 
     def wrapper(self, widget: Any) -> int:
         content = widget.winfo_id()
@@ -57,21 +42,15 @@ class _WindowOwner:
         # Tk can reset native ownership/styles during mapping without replacing
         # either handle; inspect the actual state rather than caching identities.
         if style != wanted:
-            ctypes.set_last_error(0)
-            if not self.set_style(hwnd, -20, wanted) and ctypes.get_last_error():
-                raise ctypes.WinError(ctypes.get_last_error())
+            checked_window_long(self.set_style, hwnd, -20, wanted)
         if self.get_owner(hwnd, 4) != owner:  # GW_OWNER
-            ctypes.set_last_error(0)
-            if not self.set_owner(hwnd, -8, owner) and ctypes.get_last_error():
-                raise ctypes.WinError(ctypes.get_last_error())
+            checked_window_long(self.set_owner, hwnd, -8, owner)
 
     def layered_handle(self, window: Any) -> int:
         hwnd = self.wrapper(window)
         style = self.get_style(hwnd, -20)
         if not style & 0x80000:  # WS_EX_LAYERED
-            ctypes.set_last_error(0)
-            if not self.set_style(hwnd, -20, style | 0x80000) and ctypes.get_last_error():
-                raise ctypes.WinError(ctypes.get_last_error())
+            checked_window_long(self.set_style, hwnd, -20, style | 0x80000)
         return hwnd
 
     def visible(self, window: Any) -> bool:

@@ -7,6 +7,8 @@ from ctypes import wintypes
 from types import SimpleNamespace
 from typing import Any, Callable
 
+from .win32 import checked_window_long, window_api
+
 
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
@@ -79,26 +81,15 @@ class WindowsTaskbar:
     """Used only on Windows, on the Tk thread and on the main window."""
 
     def __init__(self) -> None:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
         hwnd = wintypes.HWND
-        for name, result, arguments in (
-            ("GetAncestor", hwnd, (hwnd, wintypes.UINT)),
-            ("GetWindow", hwnd, (hwnd, wintypes.UINT)),
+        self._user32 = window_api(
             ("GetForegroundWindow", hwnd, ()),
             ("IsWindow", wintypes.BOOL, (hwnd,)),
-            ("GetWindowLongW", wintypes.LONG, (hwnd, ctypes.c_int)),
-            ("SetWindowLongW", wintypes.LONG, (hwnd, ctypes.c_int, wintypes.LONG)),
-            ("IsWindowVisible", wintypes.BOOL, (hwnd,)),
             ("IsIconic", wintypes.BOOL, (hwnd,)),
             ("ShowWindow", wintypes.BOOL, (hwnd, ctypes.c_int)),
-            ("SetWindowPos", wintypes.BOOL, (hwnd, hwnd, *([ctypes.c_int] * 4), wintypes.UINT)),
             ("SetForegroundWindow", wintypes.BOOL, (hwnd,)),
             ("FlashWindowEx", wintypes.BOOL, (ctypes.POINTER(_FlashInfo),)),
-        ):
-            function = getattr(user32, name)
-            function.argtypes = arguments
-            function.restype = result
-        self._user32 = user32
+        )
 
     def wrapper(self, root: Any) -> int:
         # winfo_id is Tk's content HWND. Its shell-facing wrapper can change
@@ -142,18 +133,12 @@ class WindowsTaskbar:
 
     def ensure_button(self, root: Any) -> None:
         hwnd = self.wrapper(root)
-        ctypes.set_last_error(0)
-        window_style = self._user32.GetWindowLongW(hwnd, GWL_STYLE)
-        if not window_style and ctypes.get_last_error():
-            raise ctypes.WinError(ctypes.get_last_error())
+        window_style = checked_window_long(self._user32.GetWindowLongW, hwnd, GWL_STYLE)
         # Explorer only minimizes an active taskbar window when its native
         # styles advertise that capability. Tk removes these for an override-
         # redirect window; restoring them does not add a caption or frame.
         wanted_window_style = window_style | WS_MINIMIZEBOX | WS_SYSMENU
-        ctypes.set_last_error(0)
-        style = self._user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        if not style and ctypes.get_last_error():
-            raise ctypes.WinError(ctypes.get_last_error())
+        style = checked_window_long(self._user32.GetWindowLongW, hwnd, GWL_EXSTYLE)
         wanted = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
         if wanted == style and wanted_window_style == window_style:
             return
@@ -169,10 +154,7 @@ class WindowsTaskbar:
                 (GWL_EXSTYLE, style, wanted),
             ):
                 if new_style != previous_style:
-                    ctypes.set_last_error(0)
-                    previous = self._user32.SetWindowLongW(hwnd, index, new_style)
-                    if not previous and ctypes.get_last_error():
-                        raise ctypes.WinError(ctypes.get_last_error())
+                    checked_window_long(self._user32.SetWindowLongW, hwnd, index, new_style)
         finally:
             self._position(hwnd, SWP_FRAMECHANGED | (SWP_SHOWWINDOW if remap else 0))
 

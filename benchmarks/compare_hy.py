@@ -1,4 +1,4 @@
-"""Score the two official GGUFs with deterministic CPU-only inference on identical inputs."""
+"""Score GGUF translation on identical inputs with the installed backend."""
 import argparse
 import ctypes
 from ctypes import wintypes
@@ -39,6 +39,9 @@ def main():
     try:
         start=time.perf_counter()
         translator.prepare()
+        report["device"] = translator.actual_device
+        if translator.actual_device != "cpu":
+            report["threads"] = 1
         report["setup_seconds"]=time.perf_counter()-start
         for name, samples in corpora.items():
             rows=[]

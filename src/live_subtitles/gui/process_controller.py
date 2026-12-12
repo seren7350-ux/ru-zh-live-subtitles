@@ -17,15 +17,15 @@ from ..diagnostic_logging import (
     diagnostic_logger,
     sanitize_diagnostic_text,
 )
-from ..pipeline.unified import UnifiedPipeline
 from ..realtime.live_subtitles import LiveTerminalSession
-from ..realtime.vad_model import SAMPLE_RATE, SileroOnnxVad
+from ..realtime.vad_model import SAMPLE_RATE
 from ..realtime.confirmed_speech import ConfirmedSpeech
 from ..realtime.segment_processor import LiveSubtitleResult
 from .transport import (CompactLiveResult, CompactVadResult, LiveWorkerSummary, ParentProcessEventQueue,
                         ProcessEventTransport, ProcessStopSignal)
 from .controller import GuiMetrics, sanitize_message
 from .events import (
+    ChinesePreview,
     FatalErrorEvent,
     GuiEvent,
     ListeningEvent,
@@ -93,7 +93,7 @@ def _build_session(
         current = select_input_device(device_index)
         if not current.same_endpoint_name(config.selected_device):
             raise AudioDeviceError("Selected microphone is no longer available. Refresh and choose another device.")
-    pipeline = UnifiedPipeline(glossary=config.glossary)
+
     def confirmed(index: int, segment: ConfirmedSpeech) -> None:
         emit(RussianConfirmed(index, segment.russian_text, segment.start_sample / SAMPLE_RATE,
                               segment.end_sample / SAMPLE_RATE, time.perf_counter()))
@@ -115,10 +115,10 @@ def _build_session(
         on_listening=on_listening,
         on_confirmed=confirmed,
         on_preview=lambda text: emit(RussianPreview(text, time.perf_counter())),
+        on_draft=lambda index, text: emit(ChinesePreview(index, text, time.perf_counter())),
         on_skipped=lambda index: emit(SegmentErrorEvent(index, "backlog", "Translation queue is full.", time.perf_counter())),
         retain_results=False,
-        pipeline=pipeline,
-        vad=SileroOnnxVad(pipeline.directory / "vad" / "silero_vad.onnx"),
+        glossary=config.glossary,
     )
 
 

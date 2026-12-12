@@ -14,6 +14,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from functools import lru_cache
 
+from .win32 import bind
+
 
 # Only the elected primary retains a mapping outside the short launch transaction.
 # The OS removes it when its final handle closes, including after a hard exit.
@@ -64,11 +66,6 @@ class _WindowsAPI:
         user = ctypes.WinDLL("user32", use_last_error=True)
         handle, dword, boolean = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
         pointer = ctypes.c_void_p
-
-        def bind(library, name, result, *arguments):
-            function = getattr(library, name)
-            function.restype, function.argtypes = result, arguments
-            return function
 
         self.create_mutex = bind(kernel, "CreateMutexW", handle, pointer, boolean, wintypes.LPCWSTR)
         self.wait = bind(kernel, "WaitForSingleObject", dword, handle, dword)

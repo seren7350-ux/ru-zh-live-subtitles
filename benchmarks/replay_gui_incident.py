@@ -16,18 +16,25 @@ import live_subtitles
 from live_subtitles.diagnostic_logging import configure_diagnostic_logging
 from live_subtitles.fault_diagnostics import close_fault_diagnostics, enable_fault_diagnostics
 from live_subtitles.gui import app, process_controller
-from live_subtitles.gui.events import ListeningEvent, RussianConfirmed, SubtitleEvent
+from live_subtitles.gui.events import ChinesePreview, ListeningEvent, RussianConfirmed, SubtitleEvent
 from live_subtitles.realtime.vad_model import SileroOnnxVad
 from replay_lecture import RecordedInput, read_lecture
 from soak_audio import working_set_mib
 
 
 def recorded_session(config, on_result, on_listening, emit):
-    pcm, _ = read_lecture(Path(os.environ["RU_ZH_TEST_LECTURE"]), "zaliznyak")
+    recording = Path(os.environ["RU_ZH_TEST_LECTURE"])
+    if recording.suffix.lower() == ".wav":
+        import soundfile as sf
+        pcm, rate = sf.read(recording, dtype="float32")
+        if rate != 16000 or pcm.ndim != 1:
+            raise ValueError("Replay requires mono 16 kHz audio.")
+    else:
+        pcm, _ = read_lecture(recording, "zaliznyak")
     seconds = int(os.environ["RU_ZH_TEST_SECONDS"])
     stall_after = int(os.environ.get("RU_ZH_TEST_STALL_AFTER", 0))
     sample_count = (stall_after or seconds) * 16000
-    if sample_count > len(pcm):
+    if sample_count > len(pcm) and recording.suffix.lower() != ".wav":
         import numpy as np
         math_audio, _ = read_lecture(Path(os.environ["RU_ZH_TEST_LECTURE"]), "savvateev")
         pcm = np.concatenate((pcm, math_audio))
@@ -35,20 +42,14 @@ def recorded_session(config, on_result, on_listening, emit):
     session = process_controller._build_session(config, on_result, on_listening, emit)
     kill_after = int(os.environ.get("RU_ZH_TEST_KILL_AFTER", 0))
     if kill_after:
-        translate = session.pipeline.translate_text
-        translated = 0
-
-        def kill_between_cues(text):
-            nonlocal translated
-            result = translate(text)
-            translated += 1
-            if translated == kill_after:
+        def kill_between_cues(result):
+            on_result(result)
+            if result.index == kill_after:
                 child = session.pipeline.translator._child
                 child.kill()
                 child.wait(timeout=10)
-            return result
 
-        session.pipeline.translate_text = kill_between_cues
+        session.processor.on_result = kill_between_cues
     session.vad_session._sd = source
     session.vad_session.vad = SileroOnnxVad(Path(os.environ["RU_ZH_TEST_VAD"]))
 
@@ -76,12 +77,13 @@ def recorded_worker(config, transport, stop):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("parquet", type=Path)
+    parser.add_argument("recording", type=Path, help="Pinned lecture parquet or mono 16 kHz WAV")
     parser.add_argument("vad", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--seconds", type=int, default=1320)
     parser.add_argument("--stall-after", type=int, help="Stop delivering audio at this second, leaving the device open.")
     parser.add_argument("--kill-after", type=int, help="Kill the local translation server after this many completed cues.")
+    parser.add_argument("--resources", action="store_true", help="Sample process-tree CPU and memory (requires psutil)")
     args = parser.parse_args()
     if not 1 <= args.seconds <= 86400:
         parser.error("Select a positive whole number of seconds up to one day.")
@@ -90,7 +92,7 @@ def main():
     if args.kill_after is not None and (args.kill_after <= 0 or args.stall_after is not None):
         parser.error("Use one positive fault injection at a time.")
     args.out.mkdir(parents=True, exist_ok=False)
-    os.environ["RU_ZH_TEST_LECTURE"] = str(args.parquet.resolve(strict=True))
+    os.environ["RU_ZH_TEST_LECTURE"] = str(args.recording.resolve(strict=True))
     os.environ["RU_ZH_TEST_VAD"] = str(args.vad.resolve(strict=True))
     os.environ["RU_ZH_TEST_SECONDS"] = str(args.seconds)
     os.environ["RU_ZH_TEST_STALL_AFTER"] = str(args.stall_after or 0)
@@ -113,16 +115,56 @@ def main():
         runtime.root.geometry("760x260+-16000+120")
         listening = None
         timing = {}
+        drafts = {}
+        withdrawn = 0
+        last_cpu = {}
+        replay_cpu = {}
+        peak_rss_by_pid = {}
+        peak_private_by_pid = {}
+        peak_rss = peak_private = 0
+        if args.resources:
+            import psutil
+            parent = psutil.Process()
+
+        def sample_resources():
+            nonlocal peak_rss, peak_private
+            rss = private = 0
+            for proc in [parent, *parent.children(recursive=True)]:
+                try:
+                    times = proc.cpu_times()
+                    mem = proc.memory_info()
+                except psutil.NoSuchProcess:
+                    continue
+                cpu = times.user + times.system
+                if listening is not None:
+                    replay_cpu[proc.pid] = replay_cpu.get(proc.pid, 0.) + cpu - last_cpu.get(proc.pid, cpu)
+                last_cpu[proc.pid] = cpu
+                peak_rss_by_pid[proc.pid] = max(peak_rss_by_pid.get(proc.pid, 0), mem.rss / 2**20)
+                peak_private_by_pid[proc.pid] = max(peak_private_by_pid.get(proc.pid, 0), mem.private / 2**20)
+                rss += mem.rss
+                private += mem.private
+            peak_rss = max(peak_rss, rss)
+            peak_private = max(peak_private, private)
         consume = runtime._consume_event
         render = runtime.overlay.renderer.render_captions
 
         def consume_event(event):
-            nonlocal listening
+            nonlocal listening, withdrawn
             if isinstance(event, ListeningEvent):
+                if args.resources:
+                    sample_resources()
                 listening = event.created_at
+            elif isinstance(event, ChinesePreview) and not event.text:
+                # A cancelled mid-sentence prediction might coincidentally share
+                # the final prefix. Never credit its earlier timestamp.
+                if drafts.pop(event.index, None):
+                    withdrawn += 1
             elif isinstance(event, (RussianConfirmed, SubtitleEvent)):
                 row = timing.setdefault(event.index, {})
                 row.update(start=event.start_seconds, end=event.end_seconds)
+                if listening is not None:
+                    key = "confirmed_ready" if isinstance(event, RussianConfirmed) else "translated_ready"
+                    row[key] = event.created_at - listening
             return consume(event)
 
         def render_overlay(state):
@@ -134,13 +176,27 @@ def main():
             if source and runtime.state.russian_line:
                 key = "preview" if runtime.state.preview else "source"
                 timing.setdefault(source, {}).setdefault(key, now)
-            if translation and runtime.state.visible_entries:
-                timing.setdefault(translation, {}).setdefault("translation", now)
+            if state.draft:
+                seen = drafts.setdefault(translation, [])
+                if not seen or seen[-1][1] != state.draft:
+                    seen.append((now, state.draft))
+            elif translation and state.visible_entries:
+                row = timing.setdefault(translation, {})
+                if "translation" not in row:
+                    row["translation"] = now
+                    seen = drafts.pop(translation, [])
+                    # Count only text that survives verbatim into the final cue.
+                    matches = [(t, s) for t, s in seen if state.chinese_line.startswith(s)]
+                    row["first_matching"] = min((t for t, s in matches), default=now)
+                    row["full_matching"] = min((t for t, s in matches if s == state.chinese_line), default=now)
+                    row["revised_drafts"] = len(seen) - len(matches)
 
         runtime._consume_event = consume_event
         runtime.overlay.renderer.render_captions = render_overlay
 
         def observe():
+            if args.resources:
+                sample_resources()
             controller = runtime.controller
             elapsed = time.perf_counter() - started
             process = controller._process
@@ -162,7 +218,7 @@ def main():
             if drained or elapsed > args.seconds + 240:
                 runtime.close()
             else:
-                runtime.root.after(5000, observe)
+                runtime.root.after(250 if args.resources else 5000, observe)
 
         runtime.root.after(1000, observe)
         code = original(runtime, auto_start=auto_start)
@@ -179,9 +235,16 @@ def main():
             "stall_after": args.stall_after,
             "kill_after": args.kill_after,
             "display_seconds_since_listening": timing,
+            "withdrawn_preview_count": withdrawn,
         }
         if controller.last_summary is not None:
             data["translation_model_loads"] = controller.last_summary.translation_model_load_count
+            data["translation_device"] = controller.last_summary.translation_device
+        if args.resources:
+            data.update(replay_tree_cpu_seconds=sum(replay_cpu.values()),
+                        cpu_seconds_by_pid=replay_cpu, peak_rss_mib_by_pid=peak_rss_by_pid,
+                        peak_private_mib_by_pid=peak_private_by_pid,
+                        peak_tree_rss_mib=peak_rss / 2**20, peak_tree_private_mib=peak_private / 2**20)
         if result is not None:
             data.update(
                 capture=asdict(result.vad.metrics),

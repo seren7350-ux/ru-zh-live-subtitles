@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from .. import __version__
 from ..installed_assets import InstalledAssetsReport, display_path
+from .i18n import LANGUAGES, LANGUAGE_NAMES, translate, translate_widgets
 from .microphone_selector import MicrophoneSelectorSnapshot
 from .workarea import window_placement
 from .commands import bind_start_stop
@@ -111,7 +112,6 @@ class SettingsPanel:
         self.microphone_status: Any | None = None
         self._microphone_snapshot: MicrophoneSelectorSnapshot | None = None
         if microphone is not None:
-
             self._label("Microphone input")
             microphone_row = tk_module.Frame(self._body, background=theme.SURFACE)
             microphone_row.pack(fill="x", pady=(2, 2))
@@ -130,16 +130,7 @@ class SettingsPanel:
                 **self._button_style(),
             )
             self.microphone_refresh_button.pack(side="left", padx=(6, 0))
-            self.microphone_status = tk_module.Label(
-                self._body,
-                text="",
-                anchor="w",
-                justify="left",
-                wraplength=360,
-                background=theme.SURFACE,
-                foreground=theme.MUTED,
-            )
-            self.microphone_status.pack(fill="x", pady=(0, 7))
+            self.microphone_status = self._status_label(pady=(0, 7))
             # Enumeration is deliberately limited to first creation and the
             # explicit Refresh button. Rendering and showing do not poll.
             self._refresh_microphones(initial=True)
@@ -153,7 +144,6 @@ class SettingsPanel:
         self.input_model_help = None
         if models is not None:
             self.input_model_help = self._button("Model setup help", models.open_instructions)
-        if models is not None:
             self._check("Start automatically", "auto_start", self._set_auto_start)
         self.start_stop_button = self._button("Start", on_start_stop)
         self._label("F8 to start or stop. Audio is processed on this computer.")
@@ -164,16 +154,7 @@ class SettingsPanel:
         self.model_recheck_button: Any | None = None
         if models is not None:
             self._label("Model assets")
-            self.model_status = tk_module.Label(
-                self._body,
-                text="",
-                anchor="w",
-                justify="left",
-                wraplength=360,
-                background=theme.SURFACE,
-                foreground=theme.MUTED,
-            )
-            self.model_status.pack(fill="x", pady=(1, 3))
+            self.model_status = self._status_label()
             self.model_recheck_button = self._button(
                 "Recheck model assets", self._recheck_models
             )
@@ -185,14 +166,13 @@ class SettingsPanel:
         self._appearance_heading = self._section("Language & size")
         self.russian_button = self._check("Show Russian", "show_russian", on_toggle_russian)
         self.chinese_scale = self._scale(
-            16, 72, 1, state.chinese_font_size,
+            16, 72, state.chinese_font_size,
             lambda value: on_chinese_font(int(float(value))), label="Chinese size (pt)")
         self.russian_scale = self._scale(
-            10, 48, 1, state.russian_font_size,
+            10, 48, state.russian_font_size,
             lambda value: on_russian_font(int(float(value))), label="Russian size (pt)")
         self._body = self.pages["More"]
         self._section("Interface language")
-        from .i18n import LANGUAGE_NAMES, LANGUAGES
         self.language_selector = ttk_module.Combobox(
             self._body, state="readonly", values=LANGUAGE_NAMES,
             style="Settings.TCombobox", width=16)
@@ -201,20 +181,14 @@ class SettingsPanel:
         self.language_selector.bind("<<ComboboxSelected>>", self._change_language)
         self._section("Window behavior")
         self.pin_button = self._check("Always on top", "topmost", on_toggle_topmost)
-        self._body = self.pages["More"]
         self.border_button = self._check("Borderless window", "borderless", on_toggle_borderless)
         self.toolbar_button = self._check("Show toolbar", "toolbar_visible", on_toggle_toolbar or (lambda: None))
-        self._body = self.pages["More"]
         self._section("Subtitle files")
         self.subtitles_button: Any | None = None
         self.subtitles_status: Any | None = None
         if on_open_subtitles is not None:
             self.subtitles_button = self._button("Open subtitles folder", on_open_subtitles)
-            self.subtitles_status = tk_module.Label(
-                self._body, anchor="w", justify="left", wraplength=360,
-                background=theme.SURFACE, foreground=theme.MUTED,
-            )
-            self.subtitles_status.pack(fill="x", pady=(1, 3))
+            self.subtitles_status = self._status_label()
 
         self._label("Position")
         position_row = tk_module.Frame(self._body, background=theme.SURFACE)
@@ -230,10 +204,10 @@ class SettingsPanel:
         self._body = self.pages["Appearance"]
         self._section("Background & text")
         self.opacity_scale = self._scale(
-            0, 100, 1, state.opacity * 100, lambda value: on_opacity(float(value) / 100), label="Background opacity (%)"
+            0, 100, state.opacity * 100, lambda value: on_opacity(float(value) / 100), label="Background opacity (%)"
         )
         self.text_opacity_scale = self._scale(
-            0, 100, 1, state.text_opacity * 100,
+            0, 100, state.text_opacity * 100,
             lambda value: on_text_opacity(float(value) / 100) if on_text_opacity else None,
             label="Text opacity (%)",
         )
@@ -268,7 +242,6 @@ class SettingsPanel:
 
     def _confirm_reset(self, page: str, callback: Callable[[str], None]) -> None:
         from tkinter import messagebox
-        from .i18n import translate
         if page == "General" and not self._can_change_microphone():
             return
         language = self.state_model.ui_language
@@ -290,7 +263,6 @@ class SettingsPanel:
         self.sync()
 
     def _change_language(self, _event=None) -> None:
-        from .i18n import LANGUAGES
         index = self.language_selector.current()
         if 0 <= index < len(LANGUAGES):
             self.state_model.ui_language = LANGUAGES[index]
@@ -340,7 +312,6 @@ class SettingsPanel:
         ):
             return
         snapshot = self.microphone.snapshot()
-        from .i18n import translate
         self._microphone_snapshot = snapshot
         can_change = self._can_change_microphone()
         self.microphone_combobox.config(
@@ -417,23 +388,24 @@ class SettingsPanel:
         heading.pack(fill="x", pady=(12, 4))
         return heading
 
+    def _control_row(self, text: str, pady: int) -> Any:
+        row = self.tk.Frame(self._body, background=theme.SURFACE)
+        row.pack(fill="x", pady=pady)
+        self.tk.Label(row, text=text, anchor="w", background=theme.SURFACE,
+                      foreground=theme.TEXT).pack(side="left")
+        return row
+
     def _check(self, text: str, name: str, command: Callable[[], None]) -> Any:
         variable = self.tk.BooleanVar(self.window, value=bool(getattr(self.state_model, name)))
         self._checks[name] = variable
-        row = self.tk.Frame(self._body, background=theme.SURFACE)
-        row.pack(fill="x", pady=7)
-        self.tk.Label(row, text=text, anchor="w", background=theme.SURFACE,
-                      foreground=theme.TEXT).pack(side="left")
+        row = self._control_row(text, pady=7)
         check = self.ttk.Checkbutton(row, text=text, variable=variable, command=command,
                                      style="Settings.TCheckbutton", takefocus=True)
         check.pack(side="right")
         return check
 
     def _color_control(self, label: str, name: str) -> Any:
-        row = self.tk.Frame(self._body, background=theme.SURFACE)
-        row.pack(fill="x", pady=4)
-        self.tk.Label(row, text=label, anchor="w", background=theme.SURFACE,
-                      foreground=theme.TEXT).pack(side="left")
+        row = self._control_row(label, pady=4)
         button = self.tk.Button(row, command=lambda: self._choose_color(label, name),
                                 **self._button_style())
         button.pack(side="right")
@@ -441,7 +413,6 @@ class SettingsPanel:
 
     def _choose_color(self, label: str, name: str) -> None:
         from tkinter.colorchooser import askcolor
-        from .i18n import translate
 
         current = getattr(self.state_model, name) or DEFAULT_CHINESE_COLOR
         _, color = askcolor(color=current, parent=self.window,
@@ -457,23 +428,26 @@ class SettingsPanel:
         self.state_model.auto_outline_color = self._checks["auto_outline_color"].get()
         self._on_color_change()
 
-    def _label(self, text: str) -> Any:
+    def _status_label(self, pady: tuple[int, int] = (1, 3)) -> Any:
+        return self._label("", foreground=theme.MUTED, wraplength=360, pady=pady)
+
+    def _label(self, text: str, *, foreground: str = theme.TEXT, wraplength: int = 300,
+               pady: tuple[int, int] = (7, 0)) -> Any:
         label = self.tk.Label(
             self._body,
             text=text,
             anchor="w",
             background=theme.SURFACE,
-            foreground=theme.TEXT,
-            justify="left", wraplength=300,
+            foreground=foreground,
+            justify="left", wraplength=wraplength,
         )
-        label.pack(fill="x", pady=(7, 0))
+        label.pack(fill="x", pady=pady)
         return label
 
     def _scale(
         self,
         minimum: float,
         maximum: float,
-        resolution: float,
         value: float,
         command: Callable[[str], None],
         *, label: str,
@@ -518,14 +492,8 @@ class SettingsPanel:
             self.input_error.pack_forget()
         running = self.is_running()
         stopping = self.state_model.stopping
-        if stopping:
-            primary_text = "Stopping"
-        elif self.state_model.preparing:
-            primary_text = "Cancel"
-        else:
-            primary_text = "Stop" if running else "Start"
         self.start_stop_button.config(
-            text=primary_text,
+            text=self.state_model.start_stop_label(running),
             state="disabled" if stopping else "normal",
             background="#2365d9", foreground=theme.TEXT,
         )
@@ -545,7 +513,6 @@ class SettingsPanel:
             self.subtitles_status.config(
                 text=text, foreground=theme.ERROR if error else theme.MUTED,
             )
-        from .i18n import translate, translate_widgets
         self.window.title(translate("Subtitle settings", self.state_model.ui_language))
         translate_widgets(self.window, self.state_model.ui_language)
 

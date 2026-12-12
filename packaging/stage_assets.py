@@ -20,10 +20,23 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def stage_vulkan(archive_path: Path, target: Path) -> None:
+    lock = json.loads(Path(__file__).with_name("assets-lock.json").read_text())
+    if digest(archive_path) != lock["vulkan_archive_sha256"]:
+        raise ValueError("Unrecognized llama.cpp Vulkan archive.")
+    # Keep it outside the auto-discovery directory so CPU fallback never loads Vulkan.
+    with zipfile.ZipFile(archive_path) as archive:
+        member, = (m for m in archive.infolist() if Path(m.filename).name == "ggml-vulkan.dll")
+        target.mkdir(parents=True, exist_ok=True)
+        with archive.open(member) as source, (target / "ggml-vulkan.dll").open("xb") as out:
+            shutil.copyfileobj(source, out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("asr", "mt", "vad", "llama_zip", "llama_license", "target"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--vulkan-zip", type=Path)
     args = parser.parse_args()
     lock = json.loads(Path(__file__).with_name("assets-lock.json").read_text())
     if digest(args.llama_zip) != lock["llama_archive_sha256"]:
@@ -64,6 +77,8 @@ def main():
     entries = [dict(path=p.relative_to(args.target).as_posix(), bytes=p.stat().st_size, sha256=digest(p))
                for p in sorted(args.target.rglob("*")) if p.is_file()]
     (args.target/"manifest.json").write_text(json.dumps(dict(format=1, files=entries), indent=2)+"\n", "utf8")
+    if args.vulkan_zip:
+        stage_vulkan(args.vulkan_zip, args.target.parent / "accelerators")
 
 
 if __name__ == "__main__":

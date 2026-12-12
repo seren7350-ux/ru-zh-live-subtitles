@@ -80,7 +80,8 @@ def inputs(dist: Path, assets: Path) -> dict[str, Path]:
     staged = {p.relative_to(assets).as_posix(): p for p in assets.rglob("*") if p.is_file()}
     if manifest["format"] != 1 or len(entries) != len(manifest["files"]) or staged.keys() != entries.keys() | {"manifest.json"}:
         raise ValueError("Staged assets differ from their manifest; run stage_assets.py.")
-    locked = json.loads((HERE / "assets-lock.json").read_text("utf8"))["files"]
+    lock = json.loads((HERE / "assets-lock.json").read_text("utf8"))
+    locked = lock["files"]
     for key, (size, digest) in locked.items():
         if (entries[key]["bytes"], entries[key]["sha256"]) != (size, digest):
             raise ValueError(f"Staged model differs from the pinned source: {key}")
@@ -91,6 +92,11 @@ def inputs(dist: Path, assets: Path) -> dict[str, Path]:
     if sha256(ROOT / "benchmarks/mathematics_glossary.json") != entries["terminology.json"]["sha256"]:
         raise ValueError("Restage assets to include the current glossary.")
     files.update({"assets/" + key: path for key, path in staged.items()})
+    backend = assets.parent / "accelerators/ggml-vulkan.dll"
+    if backend.is_file():
+        if sha256(backend) != lock["vulkan_backend_sha256"]:
+            raise ValueError("Unrecognized llama.cpp Vulkan backend.")
+        files["accelerators/ggml-vulkan.dll"] = backend
     return files
 
 

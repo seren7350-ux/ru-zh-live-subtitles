@@ -6,10 +6,6 @@ class OfflinePipelineError(RuntimeError):
     pass
 
 
-class PipelineAsrError(OfflinePipelineError):
-    pass
-
-
 class PipelineTranslationError(OfflinePipelineError):
     pass
 

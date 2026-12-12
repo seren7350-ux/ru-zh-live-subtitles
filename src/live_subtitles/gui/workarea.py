@@ -6,6 +6,8 @@ from ctypes import wintypes
 import os
 from typing import TYPE_CHECKING
 
+from .win32 import bind
+
 if TYPE_CHECKING:
     from tkinter import Misc
 
@@ -17,12 +19,8 @@ def work_area(rect: tuple[int, int, int, int], fallback: tuple[int, int]) -> tup
         _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT),
                     ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
     api = ctypes.WinDLL("user32", use_last_error=True)
-    find = api.MonitorFromRect
-    find.argtypes = (ctypes.POINTER(wintypes.RECT), wintypes.DWORD)
-    find.restype = wintypes.HANDLE
-    info = api.GetMonitorInfoW
-    info.argtypes = (wintypes.HANDLE, ctypes.POINTER(MonitorInfo))
-    info.restype = wintypes.BOOL
+    find = bind(api, "MonitorFromRect", wintypes.HANDLE, ctypes.POINTER(wintypes.RECT), wintypes.DWORD)
+    info = bind(api, "GetMonitorInfoW", wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(MonitorInfo))
     x, y, width, height = rect
     box = wintypes.RECT(x, y, x + width, y + height)
     monitor = find(ctypes.byref(box), 2)  # MONITOR_DEFAULTTONEAREST
