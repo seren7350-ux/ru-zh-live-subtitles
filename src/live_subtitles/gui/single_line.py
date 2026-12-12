@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
-from .reading import CATCHUP_RATE, reading_seconds, reading_units
+from .reading import CATCHUP_RATE, NORMAL_RATE, WAIT_LIMIT, reading_seconds, reading_units
 
 
 def single_line_text(text: str) -> str:
@@ -84,7 +84,9 @@ class SingleLineSubtitleView:
         self._destroyed = False
         self._timer: str | None = None
         self._started_at = [0.0, 0.0]
-        self._chinese_hold = 1.5
+        self._normal = self._fast = 1.5
+        self._waiting_since: float | None = None
+        self._tail_since: float | None = None
         self.canvas.bind("<Configure>", self._on_configure)
         self.canvas.bind("<Destroy>", self._on_destroy)
         if self._layer is not None:
@@ -154,6 +156,7 @@ class SingleLineSubtitleView:
         show_russian: bool,
         russian_font_size: int,
         chinese_font_size: int,
+        waiting: bool = False,
         text_opacity: float = 1.0,
         text_outline: bool = False,
         text_color: str | None = None,
@@ -166,6 +169,10 @@ class SingleLineSubtitleView:
             int(russian_font_size), int(chinese_font_size),
             float(text_opacity), bool(text_outline), text_color, outline_color,
         )
+        if (texts[1], cue_ids[1]) != (self._texts[1], self._cue_ids[1]):
+            self._tail_since = self._waiting_since = None
+        if waiting and self._waiting_since is None:
+            self._waiting_since = self._clock()
         if signature == self._signature:
             return False
         sizes = (int(russian_font_size), int(chinese_font_size))
@@ -175,8 +182,9 @@ class SingleLineSubtitleView:
         self._signature = signature
         changed = [i for i in range(2) if (texts[i], cue_ids[i]) != (self._texts[i], self._cue_ids[i])]
         if texts[1] != self._texts[1]:
-            # Leave time to read the tail even when the next cue is already waiting.
-            self._chinese_hold = reading_seconds(reading_units(texts[1]), CATCHUP_RATE)
+            units = reading_units(texts[1])
+            self._normal = reading_seconds(units, NORMAL_RATE)
+            self._fast = reading_seconds(units, CATCHUP_RATE)
         for index, (old, new) in enumerate(zip(self._texts, texts)):
             grows = index == 0 and old and new.startswith(old + " ")
             if cue_ids[index] != self._cue_ids[index] or (old != new and not grows):
@@ -277,6 +285,13 @@ class SingleLineSubtitleView:
                             group.append((outline, dx, dy))
         self._frame(changed, content=True)
 
+    def chinese_finished(self) -> bool:
+        """A delayed animation frame must not cost the reader the last characters."""
+        row = self._rows[1]
+        if not row or not row.overflow or not self._text_opacity:
+            return True
+        return self._tail_since is not None and self._clock() - self._tail_since >= 0.45
+
     def _motion(self, i: int, row: _Line, now: float) -> tuple[float, bool]:
         if not row.overflow or not self._text_opacity:
             return 0.0, False
@@ -284,13 +299,25 @@ class SingleLineSubtitleView:
         travel = row.overflow / self.SPEED
         pause = self.PAUSE
         if i == 1:
-            pause = min(pause, self._chinese_hold / 4)
-            travel = min(travel, self._chinese_hold - pause - 0.45)
+            pause = min(pause, self._fast / 4)
+            travel = min(travel, self._normal - pause - 0.55)
             phase = elapsed
+            if self._waiting_since is not None:
+                # Change only the remaining journey. Never jump to a new offset.
+                queued = self._waiting_since - self._started_at[i]
+                if queued <= 0:
+                    travel = min(travel, self._fast - pause - 0.55)
+                else:
+                    switch = max(pause, queued)
+                    remaining = pause + travel - switch
+                    budget = queued + WAIT_LIMIT - 0.55 - switch
+                    if remaining > budget and elapsed > switch:
+                        fastest = remaining / travel * (self._fast - pause - 0.55)
+                        phase = switch + (elapsed - switch) * remaining / max(fastest, budget)
         else:
             phase = elapsed % (travel + pause * 2)
         offset = min(row.overflow, max(0.0, phase - pause) * row.overflow / travel)
-        return offset, i == 0 or elapsed < pause + travel
+        return offset, i == 0 or phase < pause + travel
 
     def _frame(self, changed: tuple[int, ...] | list[int], *, content: bool) -> None:
         now = self._clock()
@@ -307,6 +334,11 @@ class SingleLineSubtitleView:
                 for item, dx, dy in self._outline_groups.get(row.item, ()):
                     self.canvas.coords(item, row.origin_x - offset + dx, row.origin_y + dy)
             row.offset = offset
+            if i == 1:
+                if moving:
+                    self._tail_since = None
+                elif self._tail_since is None:
+                    self._tail_since = now
         if self._layer is not None:
             offsets = tuple(round(row.offset) for row in self._lines)
             if content:

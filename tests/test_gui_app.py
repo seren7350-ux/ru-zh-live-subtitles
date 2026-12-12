@@ -22,6 +22,7 @@ from live_subtitles.gui.state import SubtitleViewState
 class FakeOverlay:
     def __init__(self, _root: object, _state: object, **callbacks: object) -> None:
         self.callbacks = callbacks
+        self.subtitle_view = SimpleNamespace(chinese_finished=lambda: True)
         self.render_count = 0
         self.running_states: list[tuple[bool, bool]] = []
         self.settings_panel = None
@@ -501,6 +502,52 @@ def test_close_timeout_terminates_then_kills_and_waits_for_exit(runtime: tuple[a
     gui._poll_close()
     assert root.destroyed
     assert controller.disposed == 1
+
+
+@pytest.mark.parametrize("transition", ["next", "error", "stop", "timeout"])
+def test_no_blank_between_active_russian_and_its_translation(runtime, transition):
+    gui, _, controller = runtime
+    now = 0.
+    gui.clock = lambda: now
+    gui.state.set_status("Listening...")
+    controller.events.put(SubtitleEvent(1, "Да.", "是。", .5, .1, .2, 0))
+    gui._consume_events()
+    now = 5.
+    controller.events.put(RussianPreview("След", now))
+    gui._consume_events()
+    assert gui.state.chinese_line == "是。"
+    controller.events.put(RussianConfirmed(2, "Следующее.", 1., 4., now))
+    gui._consume_events()
+    assert gui.state.chinese_line == "是。"
+    if transition == "next":
+        controller.events.put(SubtitleEvent(2, "Следующее.", "下一句。", .5, .1, .2, now))
+    elif transition == "error":
+        controller.events.put(SegmentErrorEvent(2, "translation", "failed", now))
+    elif transition == "stop":
+        gui.state.set_status("Stopped")
+    else:
+        now += 15.
+    gui._consume_events()
+    assert gui.state.chinese_line == ("下一句。" if transition == "next" else "")
+
+
+def test_late_animation_waits_for_tail_without_blocking_source_or_archive(runtime, tmp_path):
+    gui, _, controller = runtime
+    now = 0.
+    gui.clock = lambda: now
+    gui.srt_directory = tmp_path
+    gui.start()
+    controller.events.put(SubtitleEvent(1, "Раз.", "第一句。", .5, .1, .2, 0, 0, .5))
+    gui._consume_events()
+    gui.overlay.subtitle_view = SimpleNamespace(chinese_finished=lambda: False)
+    controller.events.put(SubtitleEvent(2, "Два.", "第二句。", .5, .1, .2, 2, 1, 1.5))
+    now = 20.
+    gui._consume_events()
+    assert gui.state.russian_line == "Два." and gui.state.chinese_line == "第一句。"
+    assert "第二句。" in Path(gui.state.srt_path).read_text("utf8")
+    gui.overlay.subtitle_view.chinese_finished = lambda: True
+    gui._consume_events()
+    assert gui.state.chinese_line == "第二句。" and controller.metrics.displayed_subtitles == 2
 
 
 def test_event_consumption_updates_subtitle_and_render_latency(runtime: tuple[app.GuiRuntime, FakeRoot, FakeController]) -> None:
@@ -1031,7 +1078,7 @@ def test_srt_write_failure_keeps_completed_cues_and_retries_only_in_new_session(
 
 
 def test_preview_source_archive_and_delayed_translation_progress_independently(runtime):
-    from live_subtitles.gui.events import ChinesePreview, ListeningEvent
+    from live_subtitles.gui.events import ListeningEvent
 
     gui, _, controller = runtime
     gui.start()
@@ -1039,10 +1086,9 @@ def test_preview_source_archive_and_delayed_translation_progress_independently(r
     source = bilingual.parent / "russian" / bilingual.name
     controller.events.put(RussianPreview("Раз", 0))
     controller.events.put(ListeningEvent("microphone", 0))
-    controller.events.put(ChinesePreview(1, "预览", 0))
     gui.poll()
     assert gui.state.russian_line == "Раз" and not source.read_bytes()
-    assert gui.state.chinese_line == "预览…" and not bilingual.read_bytes()
+    assert not gui.state.chinese_line and not bilingual.read_bytes()
     assert not gui.state.entries and not gui.controller.metrics.displayed_subtitles
     for index, text in enumerate(("Раз.", "Два.", "Три."), 1):
         controller.events.put(RussianConfirmed(index, text, index, index + .5, index))

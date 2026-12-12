@@ -12,7 +12,7 @@ from unicodedata import east_asian_width
 if TYPE_CHECKING:
     from .state import SubtitleEntry
 
-NORMAL_RATE = 5.5
+NORMAL_RATE = 6.0
 CATCHUP_RATE = 10.0
 WAIT_LIMIT = 4.5
 
@@ -37,11 +37,13 @@ class ReadingQueue:
         waiting = self.pending and now - self.pending[0].received_at >= WAIT_LIMIT
         return reading_seconds(self.units, CATCHUP_RATE if waiting else NORMAL_RATE)
 
-    def advance(self, now: float) -> SubtitleEntry | None:
+    def advance(self, now: float, *, in_progress: bool = False) -> SubtitleEntry | None:
         """Promote at most one cue per paint, even after a stalled Tk callback."""
         elapsed = now - self.started
         if not self.pending:
-            if self.current and elapsed >= reading_seconds(self.units, NORMAL_RATE) + 3.0:
+            # Bridge an active utterance without leaving a stalled line forever.
+            expiry = 15.0 if in_progress else 3.0
+            if self.current and elapsed >= reading_seconds(self.units, NORMAL_RATE) + expiry:
                 self.current = None
             return None
         if self.current and elapsed < self.hold(now):

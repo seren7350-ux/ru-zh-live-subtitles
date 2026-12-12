@@ -244,7 +244,7 @@ class GuiRuntime:
             self._logger.exception("Unable to request stop after Tk callback failure")
 
     def _caption_texts(self) -> tuple[str, ...]:
-        return (self.state.russian_line, self.state.draft) + tuple(
+        return (self.state.russian_line,) + tuple(
             text for entry in self.state.entries
             for text in (entry.russian_text, entry.chinese_text) if text
         )
@@ -637,7 +637,9 @@ class GuiRuntime:
             self.state.latest_error = self._fatal_message
         elif self.state.stopping and not self.controller.running:
             self.state.set_status("Stopped")
-        shown = self.state.reading.advance(self.clock())
+        shown = None
+        if self.overlay.subtitle_view.chinese_finished():
+            shown = self.state.reading.advance(self.clock(), in_progress=self.state.translation_in_progress)
         self.overlay.set_running(self.controller.running, closing=self.closing)
         if shown is not None:
             rendered_at = self.clock()

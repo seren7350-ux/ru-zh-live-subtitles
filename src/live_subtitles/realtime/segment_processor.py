@@ -39,14 +39,6 @@ class QueuedSegment:
     queued_at: float
 
 
-@dataclass
-class _Draft:
-    index: int
-    source: str
-    visible: bool
-    text: str = ""
-
-
 @dataclass(frozen=True)
 class LiveSubtitleResult:
     index: int
@@ -104,6 +96,8 @@ class SegmentProcessorMetrics:
     retained_results: int
     worker_exited: bool
     skipped_segments: int = 0
+    pretranslations: int = 0
+    pretranslation_hits: int = 0
 
 
 class SegmentProcessor:
@@ -118,7 +112,6 @@ class SegmentProcessor:
         fatal_event: threading.Event | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
         on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
-        on_draft: Callable[[int, str], None] | None = None,
         on_skipped: Callable[[int], None] | None = None,
         retain_results: bool = True,
         clock: Callable[[], float] = time.perf_counter,
@@ -143,8 +136,8 @@ class SegmentProcessor:
         self._thread: threading.Thread | None = None
         self._worker_exited = threading.Event()
         self.on_confirmed = on_confirmed
-        self.on_draft = on_draft
-        self._draft: _Draft | None = None
+        self._candidate: tuple[int, str] | None = None
+        self._pretranslations = self._hits = 0
         self._cached: tuple[int, str, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
         self._accepting = False
@@ -184,42 +177,27 @@ class SegmentProcessor:
         )
         self._thread.start()
 
-    def preview(self, source: str, *, visible: bool = True) -> None:
-        """One replaceable pause, never a queue entry or a retained result."""
+    def pretranslate(self, source: str) -> None:
+        """Keep only the latest pause. Speculative text never leaves this worker."""
         with self._available:
-            if not self._accepting or not self.on_draft:
-                return
-            draft = self._draft
-            if draft and source == draft.source:
-                draft.visible = visible
-                if visible and draft.text:
-                    self.on_draft(draft.index, draft.text)
-                return
-            if draft and draft.visible:
-                self.on_draft(draft.index, "")
-            self._draft = None
-            translator = self.pipeline.translator
-            if source and not self._pending and translator and translator.actual_device != "cpu":
-                self._draft = _Draft(self._enqueued + 1, source, visible)
+            self._candidate = None
+            if self._accepting and source and not self._pending:
+                self._candidate = self._enqueued + 1, source
                 self._available.notify()
 
-    def _translate_draft(self, draft: _Draft) -> None:
-        index, source = draft.index, draft.source
+    def _pretranslate(self, index: int, source: str) -> None:
+        translator = self.pipeline.translator
+        if not translator or translator.actual_device == "cpu":
+            return
+        if self._cached and self._cached[:2] == (index, source):
+            return
         self._active_sensitive_text = (source,)
-
-        def display(text: str) -> None:
-            with self._available:
-                draft.text = text
-                if self._draft is draft and self.on_draft and draft.visible:
-                    self.on_draft(index, text)
-
+        self._pretranslations += 1
         try:
-            text, metrics = self.pipeline.translate_text(source, on_prefix=display)
+            text, metrics = self.pipeline.translate_text(source, speculative=True)
         except PipelineTranslationError:
-            display("")
             return
         self._cached = index, source, text, metrics
-        display(text)
 
     def enqueue(self, vad_index: int, segment: ConfirmedSpeech) -> None:
         """Put one complete immutable segment without blocking the VAD worker."""
@@ -227,10 +205,6 @@ class SegmentProcessor:
         if not self._accepting:
             raise SegmentProcessorError("Segment worker is not accepting speech segments.")
         emitted_at = self._clock()
-        with self._available:
-            draft, self._draft = self._draft, None
-            if draft and draft.visible and self.on_draft and (draft.index, draft.source) != (vad_index, segment.russian_text):
-                self.on_draft(draft.index, "")
         if self.on_confirmed is not None:
             self.on_confirmed(vad_index, segment)
         item = QueuedSegment(vad_index, segment, emitted_at, self._clock())
@@ -246,6 +220,7 @@ class SegmentProcessor:
                     raise SegmentBacklogError(BACKLOG_MESSAGE)
                 skipped = self._pending.popleft().index
                 self._skipped_segments += 1
+            self._candidate = None
             self._pending.append(item)
             self._enqueued += 1
             self._high_watermark = max(self._high_watermark, len(self._pending))
@@ -265,6 +240,7 @@ class SegmentProcessor:
         cached, self._cached = self._cached, None
         try:
             if cached and cached[:2] == (item.index, russian_text):
+                self._hits += 1
                 chinese_text, translation_metrics = cached[2:]
             else:
                 chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
@@ -335,11 +311,8 @@ class SegmentProcessor:
 
     def _worker(self) -> None:
         diagnostic_logger().info("Subtitle processing worker started")
-        previous: _Draft | None = None
-
         def ready() -> bool:
-            return (bool(self._pending) or not self._accepting
-                    or self._draft is not None and self._draft is not previous)
+            return bool(self._pending) or self._candidate is not None or not self._accepting
 
         try:
             while True:
@@ -349,11 +322,10 @@ class SegmentProcessor:
                     item = self._pending.popleft() if self._pending else None
                     if item is None and not self._accepting:
                         return
-                    draft = self._draft
+                    candidate, self._candidate = self._candidate, None
                 if item is None:
-                    assert draft is not None
-                    previous = draft
-                    self._translate_draft(draft)
+                    assert candidate is not None
+                    self._pretranslate(*candidate)
                     continue
                 self._dequeued += 1
                 result = self._process(item)
@@ -373,6 +345,7 @@ class SegmentProcessor:
                 self._pending.clear()
         finally:
             self._active_sensitive_text = ()
+            self._cached = None
             self._worker_exited.set()
             diagnostic_logger().info(
                 "Subtitle processing worker exited; reason=%s; processed_segments=%d",
@@ -385,7 +358,7 @@ class SegmentProcessor:
 
         with self._available:
             self._accepting = False
-            self._draft = None
+            self._candidate = None
             self._available.notify()
         thread = self._thread
         if thread is None:
@@ -417,6 +390,8 @@ class SegmentProcessor:
             queue_final_depth=len(self._pending),
             backlog_failures=self._backlog_failures,
             skipped_segments=self._skipped_segments,
+            pretranslations=self._pretranslations,
+            pretranslation_hits=self._hits,
             successful_segments=self._successful,
             failed_segments=self._failed,
             average_queue_wait_seconds=queue_average,

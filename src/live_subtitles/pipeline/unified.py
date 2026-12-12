@@ -48,11 +48,11 @@ class UnifiedPipeline:
             settings["on_pause"] = on_pause
         return NativeSegmenter(self.recognizer, **settings)
 
-    def translate_text(self, text, *, on_prefix=None):
+    def translate_text(self, text, *, speculative=False):
         if self.translator is None:
             raise PipelineTranslationError("Translation model has not been prepared.")
         try:
-            translated = self.translator.translate(text, on_prefix=on_prefix)
+            translated = self.translator.translate(text, speculative=speculative)
         except (OSError, RuntimeError, ValueError, KeyError) as exc:
             raise PipelineTranslationError(str(exc)) from exc
         return translated, self.translator.last_metrics

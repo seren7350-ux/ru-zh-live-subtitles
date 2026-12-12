@@ -16,7 +16,7 @@ import live_subtitles
 from live_subtitles.diagnostic_logging import configure_diagnostic_logging
 from live_subtitles.fault_diagnostics import close_fault_diagnostics, enable_fault_diagnostics
 from live_subtitles.gui import app, process_controller
-from live_subtitles.gui.events import ChinesePreview, ListeningEvent, RussianConfirmed, SubtitleEvent
+from live_subtitles.gui.events import ListeningEvent, RussianConfirmed, SubtitleEvent
 from live_subtitles.realtime.vad_model import SileroOnnxVad
 from replay_lecture import RecordedInput, read_lecture
 from soak_audio import working_set_mib
@@ -116,7 +116,8 @@ def main():
         listening = None
         timing = {}
         drafts = {}
-        withdrawn = 0
+        changes = []
+        last_line = (0, "")
         last_cpu = {}
         replay_cpu = {}
         peak_rss_by_pid = {}
@@ -149,16 +150,15 @@ def main():
         render = runtime.overlay.renderer.render_captions
 
         def consume_event(event):
-            nonlocal listening, withdrawn
+            nonlocal listening
             if isinstance(event, ListeningEvent):
                 if args.resources:
                     sample_resources()
                 listening = event.created_at
-            elif isinstance(event, ChinesePreview) and not event.text:
+            elif type(event).__name__ == "ChinesePreview" and not event.text:
                 # A cancelled mid-sentence prediction might coincidentally share
                 # the final prefix. Never credit its earlier timestamp.
-                if drafts.pop(event.index, None):
-                    withdrawn += 1
+                drafts.pop(event.index, None)
             elif isinstance(event, (RussianConfirmed, SubtitleEvent)):
                 row = timing.setdefault(event.index, {})
                 row.update(start=event.start_seconds, end=event.end_seconds)
@@ -168,6 +168,7 @@ def main():
             return consume(event)
 
         def render_overlay(state):
+            nonlocal last_line
             render(state)
             if listening is None:
                 return
@@ -176,10 +177,19 @@ def main():
             if source and runtime.state.russian_line:
                 key = "preview" if runtime.state.preview else "source"
                 timing.setdefault(source, {}).setdefault(key, now)
-            if state.draft:
+            view = runtime.overlay.renderer.subtitle_view
+            line = view._texts[1]
+            draft = getattr(state, "draft", "")
+            if (translation, line) != last_line:
+                row_view = view._rows[1]
+                changes.append(dict(at=now, cue=translation, chars=len(line), provisional=bool(draft),
+                                    x=row_view.origin_x if row_view else None,
+                                    overflow=row_view.overflow if row_view else 0))
+                last_line = translation, line
+            if draft:
                 seen = drafts.setdefault(translation, [])
-                if not seen or seen[-1][1] != state.draft:
-                    seen.append((now, state.draft))
+                if not seen or seen[-1][1] != draft:
+                    seen.append((now, draft))
             elif translation and state.visible_entries:
                 row = timing.setdefault(translation, {})
                 if "translation" not in row:
@@ -235,7 +245,9 @@ def main():
             "stall_after": args.stall_after,
             "kill_after": args.kill_after,
             "display_seconds_since_listening": timing,
-            "withdrawn_preview_count": withdrawn,
+            "chinese_paints": changes,
+            "withdrawn_preview_count": sum(a["provisional"] and a["cue"] != b["cue"]
+                                           for a, b in zip(changes, changes[1:])),
         }
         if controller.last_summary is not None:
             data["translation_model_loads"] = controller.last_summary.translation_model_load_count

@@ -132,13 +132,38 @@ def test_russian_preview_does_not_rewind_scrolling_translation(view):
 def test_chinese_overflow_reaches_final_glyph_before_replacement_and_stays_there(view):
     from live_subtitles.gui.reading import CATCHUP_RATE, reading_seconds, reading_units
     text = "教室中的数学课" * 14
-    render(view, ru="", zh=text)
+    render(view, ru="", zh=text, waiting=True)
     line, = view._lines
     assert line.overflow > 0
     view._test_now[0] = reading_seconds(reading_units(text), CATCHUP_RATE) - .4
     view.canvas.tick()
     assert view.canvas.coords(line.item)[0] == pytest.approx(line.origin_x - line.overflow)
     assert not view.canvas.timers
+
+
+def test_scroll_keeps_its_position_when_a_successor_arrives_and_waits_for_the_tail(view):
+    text = "正在阅读课程内容" * 10
+    render(view, ru="", zh=text)
+    line, = view._lines
+    view._test_now[0] = 4.
+    view.canvas.tick()
+    before = line.offset
+    assert 0 < before < line.overflow / 4
+    assert not render(view, ru="", zh=text, waiting=True)
+    view.canvas.tick()
+    assert line.offset == before
+    view._test_now[0] = 5.
+    view.canvas.tick()
+    assert before < line.offset < line.overflow
+    # Simulate Tk being blocked past the ordinary replacement time.
+    view._test_now[0] = 20.
+    assert not view.chinese_finished()
+    view.canvas.tick()
+    assert line.offset == pytest.approx(line.overflow) and not view.chinese_finished()
+    view._test_now[0] += .46
+    assert view.chinese_finished()
+    render(view, ru="", zh=text, index=2)
+    assert not view.chinese_finished() and view._lines[0].offset == 0
 
 
 def test_exact_fit_is_static_but_one_pixel_overflow_moves_after_pause(view):

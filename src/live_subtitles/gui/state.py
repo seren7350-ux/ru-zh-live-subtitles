@@ -102,8 +102,6 @@ class SubtitleViewState:
         self._last_source = 0
         self._source = ""
         self.preview = ""
-        self.draft = ""
-        self._draft_index = 0
         self.reading = ReadingQueue()
 
     @property
@@ -144,24 +142,17 @@ class SubtitleViewState:
 
     @property
     def chinese_line(self) -> str:
-        if self.draft:
-            return self.draft + "…"
         return self.reading.current.chinese_text if self.reading.current else ""
 
-    def preview_translation(self, index: int, text: str, now: float) -> None:
-        if index != self._last_source + 1:
-            return
-        if not text:
-            self.draft = ""
-        elif (not self.reading.pending and self._last_translation == self._last_source
-              and (not self.reading.current or now - self.reading.started >= self.reading.hold(now))):
-            self.draft = text
-            self._draft_index = index
+    @property
+    def translation_in_progress(self) -> bool:
+        return (self.listening and not self.latest_error
+                and (bool(self.preview) or self._last_source > self._last_translation))
 
     @property
     def visible_ids(self) -> tuple[int, int]:
         shown = self.reading.current
-        chinese = self._draft_index if self.draft else shown.index if shown else 0
+        chinese = shown.index if shown else 0
         return self._last_source + int(bool(self.preview)), chinese
 
     def confirm_source(self, index: int, text: str) -> bool:
@@ -170,8 +161,6 @@ class SubtitleViewState:
         self._last_source = index
         self._source = text
         self.preview = ""
-        if index > self._draft_index:
-            self.draft = ""
         return True
 
     def begin_session(self) -> None:
@@ -192,7 +181,6 @@ class SubtitleViewState:
         if entry.index <= self._last_translation:
             return False
         self._last_translation = entry.index
-        self.draft = ""
         if entry.index > self._last_source:
             self.confirm_source(entry.index, entry.russian_text)
         self._entries.append(entry)
@@ -201,7 +189,6 @@ class SubtitleViewState:
         return True
 
     def set_segment_error(self, message: str) -> None:
-        self.draft = ""
         self.latest_error = message
 
     def set_status(self, status: str) -> None:
@@ -209,13 +196,11 @@ class SubtitleViewState:
         self.preparing = status.startswith("Preparing") or status == "Models ready"
         self.listening = status.startswith("Listening")
         self.stopping = status.startswith("Stopping")
-        if not self.listening:
-            self.draft = ""
 
     def clear(self) -> None:
         self._entries.clear()
         self.reading = ReadingQueue()
-        self._source = self.preview = self.draft = ""
+        self._source = self.preview = ""
         self.latest_error = ""
 
     def set_position(self, position: str) -> None:

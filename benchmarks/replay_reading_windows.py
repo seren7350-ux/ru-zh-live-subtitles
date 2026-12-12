@@ -191,7 +191,7 @@ def run(archive: Path, output: Path):
                 view._cancel_animation()
                 view._tick()
                 line = view._lines[-1]
-                if now - q.started >= reading_seconds(q.units, CATCHUP_RATE) - 0.02:
+                if view.chinese_finished():
                     assert view._layer._offsets[-1] == round(line.overflow)
                     if q.current.index == rolling_sample:
                         snapshot("overflow-tail")

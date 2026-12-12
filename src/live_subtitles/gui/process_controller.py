@@ -25,7 +25,6 @@ from .transport import (CompactLiveResult, CompactVadResult, LiveWorkerSummary, 
                         ProcessEventTransport, ProcessStopSignal)
 from .controller import GuiMetrics, sanitize_message
 from .events import (
-    ChinesePreview,
     FatalErrorEvent,
     GuiEvent,
     ListeningEvent,
@@ -115,7 +114,7 @@ def _build_session(
         on_listening=on_listening,
         on_confirmed=confirmed,
         on_preview=lambda text: emit(RussianPreview(text, time.perf_counter())),
-        on_draft=lambda index, text: emit(ChinesePreview(index, text, time.perf_counter())),
+        pretranslate=True,
         on_skipped=lambda index: emit(SegmentErrorEvent(index, "backlog", "Translation queue is full.", time.perf_counter())),
         retain_results=False,
         glossary=config.glossary,

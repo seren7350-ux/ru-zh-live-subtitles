@@ -36,13 +36,6 @@ class RussianPreview:
 
 
 @dataclass(frozen=True)
-class ChinesePreview:
-    index: int
-    text: str
-    created_at: float
-
-
-@dataclass(frozen=True)
 class RussianConfirmed:
     index: int
     text: str
@@ -118,7 +111,6 @@ GuiEvent = (
     | ModelsReadyEvent
     | ListeningEvent
     | RussianPreview
-    | ChinesePreview
     | RussianConfirmed
     | SubtitleEvent
     | SegmentErrorEvent

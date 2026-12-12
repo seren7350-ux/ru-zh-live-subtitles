@@ -70,36 +70,6 @@ def _completion(response) -> tuple[str, str]:
     return text.strip(), reason
 
 
-def _stream_completion(response, on_prefix):
-    text = ""
-    reason = None
-    for line in response:
-        if line.strip() == b"data: [DONE]":
-            break
-        if not line.startswith(b"data: "):
-            continue
-        chunk = json.loads(line[6:])
-        if not isinstance(chunk, dict) or "error" in chunk:
-            raise RuntimeError("Local translator aborted the stream.")
-        choices = chunk.get("choices")
-        if not choices:
-            continue
-        if not isinstance(choices, list) or not isinstance(choices[0], dict):
-            raise RuntimeError("Invalid local translation stream.")
-        choice = choices[0]
-        delta = choice.get("delta")
-        content = delta.get("content") if isinstance(delta, dict) else None
-        if content is not None and not isinstance(content, str):
-            raise RuntimeError("Invalid local translation content.")
-        text += content or ""
-        reason = choice.get("finish_reason") or reason
-        # One readable prefix per cue keeps IPC and native text layout bounded.
-        if on_prefix and len(re.findall(r"[\u3400-\u9fff]", text)) >= 6:
-            on_prefix(text.strip())
-            on_prefix = None
-    return {"choices": [{"message": {"content": text}, "finish_reason": reason}]}
-
-
 class HyTranslator:
     engine = "hy-mt3"
     actual_device = "cpu"
@@ -132,16 +102,14 @@ class HyTranslator:
         self._key = secrets.token_hex(32)
         self._http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def _request(self, path, payload=None, timeout=60, *, on_prefix=None):
-        if on_prefix:
-            payload = dict(payload, stream=True)
+    def _request(self, path, payload=None, timeout=60):
         body = json.dumps(payload, ensure_ascii=False).encode("utf8") if payload is not None else None
         request = urllib.request.Request(self._url + path, data=body, headers={
             "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
         })
         try:
             with self._http.open(request, timeout=timeout) as response:
-                return _stream_completion(response, on_prefix) if on_prefix else json.load(response)
+                return json.load(response)
         except HTTPException as exc:
             if payload is not None:
                 self.close()
@@ -211,7 +179,7 @@ class HyTranslator:
             self.close()
             raise
 
-    def translate(self, source: str, *, previous: str = "", terms: dict | None = None, on_prefix=None) -> str:
+    def translate(self, source: str, *, previous: str = "", terms: dict | None = None, speculative: bool = False) -> str:
         if not source.strip():
             raise ValueError("Translation requires non-empty Russian text.")
         if len(source) > 2000:
@@ -235,19 +203,21 @@ class HyTranslator:
         }
         path = "/v1/chat/completions"
         try:
-            response = self._request(path, payload, on_prefix=on_prefix, timeout=5 if on_prefix else 60)
+            response = self._request(path, payload, timeout=5 if speculative else 60)
         except OSError:
             if self.actual_device == "cpu":
                 raise
             self._cpu_only = True
             self.close()
             # A speculative request can be discarded. Never drop a confirmed cue.
-            if on_prefix:
+            if speculative:
                 raise
             self.prepare()
             response = self._request(path, payload)
         text, reason = _completion(response)
         if _has_translation_loop(text, source):
+            if speculative:
+                raise RuntimeError("Discarding repetitive pretranslation.")
             diagnostic_logger().warning("Retrying repetitive translation; output_characters=%d", len(text))
             retry = dict(payload, repeat_penalty=1.25, repeat_last_n=128)
             text, reason = _completion(self._request(path, retry))

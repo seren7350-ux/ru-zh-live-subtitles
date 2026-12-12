@@ -1,4 +1,4 @@
-# 0.7.0 开发与验证
+# 0.8.0 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -19,7 +19,7 @@ Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函�
 
 ## 课堂评测
 
-[低延迟实测](low-latency.md) 另列短音频回放、可选 Vulkan 加速、CPU 回退及各项计时口径。
+[字幕稳定性验证](reading-080.md) 说明如何重放两个版本、对比逐句上屏记录及两份 SRT。[加速配置](low-latency.md) 另列可选 Vulkan 组件、CPU 回退和早期版本的性能数据。
 
 固定录音为 `dangrebenkin/long_audio_youtube_lectures` 的 `a25340ff06f52197571e93bed55435d57f4825ca`，回放前验证整个 parquet 的 SHA-256。数学课为 savvateev，语言学课为 zaliznyak。短句质量评测使用固定版本 FLEURS 的 24 条俄语音频和对齐中文参考。以下示例中的 `$lecture` 指向录音，`$run` 指向新的本地实验目录。回放器以真实时钟替代麦克风输入，保留 GUI、子进程、ONNX、llama.cpp、字幕动画和 SRT。[录音读取与校验](../benchmarks/replay_lecture.py)
 

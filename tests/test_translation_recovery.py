@@ -101,21 +101,36 @@ def test_timeout_discards_stalled_server_before_processing_another_cue(translato
 
 
 @pytest.mark.parametrize("complete", [True, False])
-def test_stream_emits_one_prefix_and_requires_a_valid_finish(translator, monkeypatch, complete):
+def test_pretranslation_requires_one_complete_response(translator, monkeypatch, complete):
     translator._url = "http://127.0.0.1:1"
-    chunks = [{"delta": {"content": word}} for word in ("这是", "一个测试", "的完整翻译。")]
+    body = completion("这是一个测试的完整翻译。", "stop" if complete else None)
+    request = Mock(return_value=io.BytesIO(json.dumps(body).encode()))
+    monkeypatch.setattr(translator._http, "open", request)
     if complete:
-        chunks.append({"delta": {}, "finish_reason": "stop"})
-    body = "".join("data: " + json.dumps({"choices": [chunk]}) + "\n\n" for chunk in chunks)
-    stream = io.BytesIO((body + "data: [DONE]\n").encode())
-    monkeypatch.setattr(translator._http, "open", Mock(return_value=stream))
-    preview = []
-    if complete:
-        assert translator.translate("Тест.", on_prefix=preview.append) == "这是一个测试的完整翻译。"
+        assert translator.translate("Тест.", speculative=True) == "这是一个测试的完整翻译。"
     else:
         with pytest.raises(RuntimeError, match="finish"):
-            translator.translate("Тест.", on_prefix=preview.append)
-    assert preview == ["这是一个测试"]
+            translator.translate("Тест.", speculative=True)
+    assert request.call_count == 1 and request.call_args.kwargs["timeout"] == 5
+    assert "stream" not in json.loads(request.call_args.args[0].data)
+
+
+def test_repetitive_pretranslation_never_occupies_a_retry(translator, monkeypatch):
+    request = Mock(return_value=completion("里" * 249, "length"))
+    monkeypatch.setattr(translator, "_request", request)
+    with pytest.raises(RuntimeError, match="repetitive"):
+        translator.translate("Тест.", speculative=True)
+    assert request.call_count == 1
+
+
+def test_stalled_pretranslation_leaves_cpu_recovery_to_the_confirmed_cue(translator, monkeypatch):
+    translator.actual_device = "Vulkan0"
+    request = Mock(side_effect=[TimeoutError("gpu"), completion("确定。")])
+    monkeypatch.setattr(translator, "_request", request)
+    with pytest.raises(TimeoutError):
+        translator.translate("Да.", speculative=True)
+    assert request.call_count == 1 and translator._cpu_only
+    assert translator.translate("Да.") == "确定。"
 
 
 def test_gpu_startup_failure_removes_plugin_before_cpu_retry(monkeypatch):

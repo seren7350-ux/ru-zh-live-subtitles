@@ -108,38 +108,35 @@ def test_preview_uses_last_sentence_and_archive_preserves_spoken_repetitions():
     assert cue.end_sample == len(block) * 60
 
 
-@pytest.mark.parametrize("same,visible", [(False, True), (True, True), (True, False)])
-def test_pause_work_is_reused_only_for_an_exact_confirmation(same, visible):
+@pytest.mark.parametrize("index,final", [(1, "Да."), (1, "Да, но нет."), (2, "Да."), (1, "Да?")])
+def test_pause_work_is_reused_only_for_an_exact_confirmation(index, final):
+    same = index == 1 and final == "Да."
     started, release = threading.Event(), threading.Event()
     calls, shown = [], []
 
     class Pipeline:
         translator = SimpleNamespace(actual_device="Vulkan0")
 
-        def translate_text(self, source, *, on_prefix=None):
+        def translate_text(self, source, *, speculative=False):
             calls.append(source)
-            if on_prefix:
-                on_prefix("这是一个预览")
+            if speculative:
                 started.set()
                 assert release.wait(2)
             return "翻译" + source, SimpleNamespace(translation_seconds=.12)
 
-    worker = SegmentProcessor(Pipeline(), on_draft=lambda i, text: shown.append((i, text)))
+    worker = SegmentProcessor(Pipeline(), on_result=shown.append)
     worker.start()
-    worker.preview("Да.", visible=visible)
+    worker.pretranslate("Да.")
     assert started.wait(2)
     assert not worker.results and worker.metrics().enqueued_segments == 0
     if not same:
-        worker.preview("")
-    final = "Да." if same else "Да, но нет."
-    worker.enqueue(1, ConfirmedSpeech(0, 16000, 0., 1., False, final, .01))
+        worker.pretranslate("")
+    worker.enqueue(index, ConfirmedSpeech(0, 16000, 0., 1., False, final, .01))
     release.set()
     worker.finish()
     assert calls == (["Да."] if same else ["Да.", final])
-    expected = [(1, "这是一个预览")] if visible else []
-    if not same:
-        expected.append((1, ""))
-    assert shown == expected
+    assert shown == list(worker.results)
+    assert worker.metrics().pretranslation_hits == int(same)
     result, = worker.results
     assert result.chinese_text == "翻译" + final
     assert worker.metrics().successful_segments == 1
@@ -155,7 +152,7 @@ def test_pause_does_not_advance_or_split_live_asr():
             return SimpleNamespace(words=[])
 
         def preview_end(self, tail):
-            assert self.samples + len(tail) == 41 * 512
+            assert self.samples + len(tail) == 42 * 512
             return SimpleNamespace(words=[SimpleNamespace(text="Пауза.")])
 
         def finish(self):
@@ -163,17 +160,38 @@ def test_pause_does_not_advance_or_split_live_asr():
 
     drafts = []
     recognizer = Recognizer()
-    segmenter = NativeSegmenter(recognizer, on_pause=lambda text, visible=True: drafts.append((text, visible)))
+    segmenter = NativeSegmenter(recognizer, on_pause=drafts.append)
     block = np.zeros(512, dtype=np.float32)
     for i, probability in enumerate([.9]*40 + [.02]*8 + [.9]*15):
         assert not segmenter.process(block, probability, .032*i)
-    assert drafts == [("Пауза.", False), ("Пауза.", True), ("", True)]
+    assert drafts == ["Пауза.", ""]
     cue, = segmenter.flush()
     assert cue.russian_text == "Пауза внутри."
     assert recognizer.samples == 63 * 512
 
 
-def test_failed_preview_does_not_fail_or_suppress_confirmed_translation():
+def test_single_block_pauses_do_not_decode_extra_tails():
+    calls = []
+
+    class Recognizer:
+        def reset(self):
+            pass
+
+        def accept(self, data):
+            return SimpleNamespace(words=[])
+
+        def preview_end(self, data):
+            calls.append(len(data))
+            return SimpleNamespace(words=[])
+
+    segmenter = NativeSegmenter(Recognizer(), on_pause=lambda _: None)
+    block = np.zeros(512, dtype=np.float32)
+    for i, probability in enumerate([.95]*40 + [.01, .99]*90):
+        assert not segmenter.process(block, probability, .032*i)
+    assert not calls
+
+
+def test_failed_pretranslation_does_not_fail_or_suppress_confirmed_translation():
     from live_subtitles.pipeline.base import PipelineTranslationError
 
     failed = threading.Event()
@@ -181,15 +199,15 @@ def test_failed_preview_does_not_fail_or_suppress_confirmed_translation():
     class Pipeline:
         translator = SimpleNamespace(actual_device="Vulkan0")
 
-        def translate_text(self, source, *, on_prefix=None):
-            if on_prefix:
+        def translate_text(self, source, *, speculative=False):
+            if speculative:
                 failed.set()
-                raise PipelineTranslationError("partial stream")
+                raise PipelineTranslationError("incomplete response")
             return "是。", SimpleNamespace(translation_seconds=.1)
 
-    worker = SegmentProcessor(Pipeline(), on_draft=lambda *_: None)
+    worker = SegmentProcessor(Pipeline())
     worker.start()
-    worker.preview("Да.")
+    worker.pretranslate("Да.")
     assert failed.wait(2)
     worker.enqueue(1, ConfirmedSpeech(0, 16000, 0., 1., False, "Да.", .01))
     worker.finish()
@@ -198,32 +216,36 @@ def test_failed_preview_does_not_fail_or_suppress_confirmed_translation():
     assert worker.metrics().failed_segments == 0
 
 
-def test_hidden_translation_is_revealed_only_after_sustained_silence():
-    prefix, resume = threading.Event(), threading.Event()
-    shown, calls = [], []
+def test_new_pause_and_confirmed_work_supersede_queued_candidates():
+    started, resume = threading.Event(), threading.Event()
+    calls, shown = [], []
 
     class Pipeline:
         translator = SimpleNamespace(actual_device="Vulkan0")
 
-        def translate_text(self, source, *, on_prefix=None):
+        def translate_text(self, source, *, speculative=False):
             calls.append(source)
-            if on_prefix:
-                on_prefix("已经准备好了")
-                prefix.set()
+            if speculative:
+                started.set()
                 assert resume.wait(2)
             return "已经准备好了。", SimpleNamespace(translation_seconds=.1)
 
-    worker = SegmentProcessor(Pipeline(), on_draft=lambda i, text: shown.append(text))
+    worker = SegmentProcessor(Pipeline(), on_result=shown.append)
     worker.start()
-    worker.preview("Готово.", visible=False)
-    assert prefix.wait(2) and not shown
-    worker.preview("Готово.")
-    assert shown == ["已经准备好了"]
+    worker.pretranslate("Готово.")
+    assert started.wait(2)
+    for _ in range(500):
+        worker.pretranslate("Другой.")
+        worker.pretranslate("")
+    worker.pretranslate("Новый.")
     worker.enqueue(1, ConfirmedSpeech(0, 16000, 0., 1., False, "Готовы.", .01))
+    worker.pretranslate("Поздно.")
+    assert not shown
     resume.set()
     worker.finish()
     assert calls == ["Готово.", "Готовы."]
-    assert shown == ["已经准备好了", ""]
+    assert shown == list(worker.results) and len(shown) == 1
+    assert worker.metrics().pretranslations == 1 and not worker.metrics().pretranslation_hits
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows process containment")

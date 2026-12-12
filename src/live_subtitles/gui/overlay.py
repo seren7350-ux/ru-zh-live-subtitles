@@ -172,6 +172,7 @@ class OverlayRenderer:
         if self.subtitle_view is not None:
             self.subtitle_view.render_lines(
                 russian, chinese, cue_ids=state.visible_ids,
+                waiting=bool(state.reading.pending),
                 show_russian=state.show_russian,
                 russian_font_size=state.russian_font_size,
                 chinese_font_size=state.chinese_font_size,

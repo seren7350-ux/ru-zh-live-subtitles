@@ -1,7 +1,7 @@
 """Project worker events onto GUI state without Tk, file I/O, or workers."""
 
 from .events import (
-    GuiEvent, PreparingEvent, ModelsReadyEvent, ListeningEvent, SubtitleEvent, ChinesePreview,
+    GuiEvent, PreparingEvent, ModelsReadyEvent, ListeningEvent, SubtitleEvent,
     RussianConfirmed, RussianPreview, SegmentErrorEvent, SessionFinishedEvent, StoppedEvent, FatalErrorEvent,
 )
 from .session_progress import SessionProgress
@@ -34,9 +34,6 @@ def apply_session_event(
             )
     elif isinstance(event, RussianPreview):
         state.preview = event.text
-    elif isinstance(event, ChinesePreview):
-        if state.listening and not closing:
-            state.preview_translation(event.index, event.text, event.created_at)
     elif isinstance(event, RussianConfirmed):
         added = state.confirm_source(event.index, event.text)
     elif isinstance(event, SubtitleEvent):
