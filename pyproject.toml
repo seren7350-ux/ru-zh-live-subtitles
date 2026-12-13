@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ru-zh-live-subtitles"
-version = "1.0.0"
+version = "1.1.0"
 description = "Windows offline Russian-to-Chinese live subtitles"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

@@ -66,6 +66,7 @@ F8 — начать или остановить сеанс; Ctrl+Q — выйт�
 
 源码入口为 `python -m live_subtitles`，Windows 项目目录也可运行 `start.cmd`。源码模式读取 `output/unified-assets`。安装程序和源码使用相同的资源布局。离线校验命令为 `ru-zh-subtitles.exe verify-install --audio sample.wav --report result.json`，输入格式为单声道 16 kHz PCM16。
 
+- [1.1.0 开发版课堂延迟实测](docs/classroom-latency-110.md)
 - [1.0.0 发布前可靠性审计与实测](docs/quality-audit.md)
 - [0.9.1 翻译设备、兼容性与回放验证](docs/acceleration-091.md) · [0.9.0 桌面界面](docs/desktop-090.md)
 - [0.8.0 字幕稳定性与延迟实测](docs/reading-080.md) · [GPU 配置与 0.7.0 基线](docs/low-latency.md) · [运行架构](docs/architecture.md) · [课堂回放与构建步骤](docs/development.md)

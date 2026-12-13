@@ -1,0 +1,252 @@
+{
+  "excerpts": [
+    [
+      "zaliznyak",
+      1380,
+      128
+    ],
+    [
+      "savvateev",
+      288,
+      128
+    ]
+  ],
+  "gap_seconds": 4,
+  "wav_sha256": "36c36590b094061c7029c506f3f74b2948e3d1b4544d7b7bd84823a32b9fb0cf",
+  "before": {
+    "cues": 33,
+    "display_gap": {
+      "n": 32,
+      "median": 5.219,
+      "p95": 15.527,
+      "maximum": 20.156
+    },
+    "gaps_over_9s": 11,
+    "continuous_gap": {
+      "n": 26,
+      "median": 4.983,
+      "p95": 14.992,
+      "maximum": 16.162
+    },
+    "continuous_gaps_over_9s": 9,
+    "shortest_hold": 1.523,
+    "delays": {
+      "words": {
+        "confirmed_ready": {
+          "n": 456,
+          "median": 4.257,
+          "p95": 13.264,
+          "maximum": 14.457
+        },
+        "translated_ready": {
+          "n": 456,
+          "median": 4.574,
+          "p95": 14.006,
+          "maximum": 15.215
+        },
+        "translation": {
+          "n": 456,
+          "median": 5.744,
+          "p95": 14.224,
+          "maximum": 15.263
+        },
+        "over_9s": 128,
+        "zaliznyak": {
+          "n": 226,
+          "median": 8.076,
+          "p95": 14.421,
+          "maximum": 15.13
+        },
+        "savvateev": {
+          "n": 230,
+          "median": 4.061,
+          "p95": 12.622,
+          "maximum": 15.263
+        }
+      },
+      "sentences": {
+        "confirmed_ready": {
+          "n": 35,
+          "median": 0.693,
+          "p95": 10.045,
+          "maximum": 13.803
+        },
+        "translated_ready": {
+          "n": 35,
+          "median": 0.695,
+          "p95": 10.84,
+          "maximum": 14.53
+        },
+        "translation": {
+          "n": 35,
+          "median": 3.416,
+          "p95": 10.883,
+          "maximum": 14.575
+        },
+        "over_9s": 3,
+        "zaliznyak": {
+          "n": 9,
+          "median": 5.188,
+          "p95": 9.148,
+          "maximum": 10.81
+        },
+        "savvateev": {
+          "n": 26,
+          "median": 2.177,
+          "p95": 10.505,
+          "maximum": 14.575
+        }
+      }
+    },
+    "first_paint": 16.139,
+    "longest_chinese": 90,
+    "overflow_cues": 17,
+    "queue_wait": {
+      "n": 33,
+      "median": 0.048,
+      "p95": 4.522,
+      "maximum": 4.53
+    },
+    "processed": 8125,
+    "backend": "Vulkan0",
+    "cpu_seconds": 120.48,
+    "checks": {
+      "clean_exit": true,
+      "all_blocks": true,
+      "continuous": true,
+      "all_sources": true,
+      "all_translations": true,
+      "same_filename": true,
+      "valid_timeline": true,
+      "complete_cues": true,
+      "no_backlog": true,
+      "delivered": true,
+      "drained": true
+    }
+  },
+  "after": {
+    "cues": 41,
+    "display_gap": {
+      "n": 40,
+      "median": 5.289,
+      "p95": 13.087,
+      "maximum": 22.279
+    },
+    "gaps_over_9s": 6,
+    "continuous_gap": {
+      "n": 34,
+      "median": 5.063,
+      "p95": 12.085,
+      "maximum": 12.986
+    },
+    "continuous_gaps_over_9s": 4,
+    "shortest_hold": 1.559,
+    "delays": {
+      "words": {
+        "confirmed_ready": {
+          "n": 456,
+          "median": 3.505,
+          "p95": 10.285,
+          "maximum": 14.492
+        },
+        "translated_ready": {
+          "n": 456,
+          "median": 3.771,
+          "p95": 10.702,
+          "maximum": 14.493
+        },
+        "translation": {
+          "n": 456,
+          "median": 4.531,
+          "p95": 10.723,
+          "maximum": 14.518
+        },
+        "over_9s": 50,
+        "zaliznyak": {
+          "n": 226,
+          "median": 6.345,
+          "p95": 12.103,
+          "maximum": 14.518
+        },
+        "savvateev": {
+          "n": 230,
+          "median": 3.563,
+          "p95": 8.041,
+          "maximum": 11.342
+        }
+      },
+      "sentences": {
+        "confirmed_ready": {
+          "n": 35,
+          "median": 0.674,
+          "p95": 4.85,
+          "maximum": 6.437
+        },
+        "translated_ready": {
+          "n": 35,
+          "median": 0.707,
+          "p95": 5.107,
+          "maximum": 6.61
+        },
+        "translation": {
+          "n": 35,
+          "median": 1.158,
+          "p95": 5.842,
+          "maximum": 7.897
+        },
+        "over_9s": 0,
+        "zaliznyak": {
+          "n": 9,
+          "median": 1.663,
+          "p95": 4.222,
+          "maximum": 4.992
+        },
+        "savvateev": {
+          "n": 26,
+          "median": 0.887,
+          "p95": 5.891,
+          "maximum": 7.897
+        }
+      }
+    },
+    "first_paint": 11.743,
+    "longest_chinese": 70,
+    "overflow_cues": 22,
+    "queue_wait": {
+      "n": 41,
+      "median": 0.051,
+      "p95": 3.056,
+      "maximum": 4.366
+    },
+    "processed": 8125,
+    "backend": "Vulkan0",
+    "cpu_seconds": 117.12,
+    "checks": {
+      "clean_exit": true,
+      "all_blocks": true,
+      "continuous": true,
+      "all_sources": true,
+      "all_translations": true,
+      "same_filename": true,
+      "valid_timeline": true,
+      "complete_cues": true,
+      "no_backlog": true,
+      "delivered": true,
+      "drained": true
+    }
+  },
+  "paired": {
+    "words": {
+      "earlier_over_1s": 177,
+      "later_over_1s": 27,
+      "best_gain": 8.402,
+      "worst_gain": -3.585
+    },
+    "sentences": {
+      "earlier_over_1s": 16,
+      "later_over_1s": 0,
+      "best_gain": 6.678,
+      "worst_gain": -0.11
+    }
+  }
+}

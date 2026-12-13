@@ -29,6 +29,41 @@ def test_forced_cut_uses_recent_confidence_valley_and_keeps_the_entire_tail():
     assert len(first.samples) + len(tail.samples) == tail.end_sample
 
 
+def test_valley_replay_after_a_sentence_does_not_duplicate_its_tail():
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    class Recognizer:
+        resets = 0
+
+        def reset(self):
+            self.resets += 1
+            self.samples = 0
+
+        def accept(self, audio):
+            self.samples += len(audio)
+            words = []
+            if self.resets == 1:
+                if self.samples == 4*10240:
+                    words = [Word("Вот", .1, .5), Word("наш", .8, 1.), Word("пример.", 1.2, 1.8),
+                             Word("И", 2., 2.2)]
+                elif self.samples == 6*10240:
+                    words = [Word("его", 2.4, 2.6), Word("решение.", 2.7, 3.),
+                             Word("Дальше", 3.72, 3.81)]
+            return SimpleNamespace(words=words)
+
+        def finish(self):
+            return SimpleNamespace(words=[] if self.resets == 1 else [Word("Дальше", .1, .2)])
+
+    splitter = NativeSegmenter(Recognizer(), max_segment_seconds=4)
+    pcm = np.zeros(512, np.float32)
+    cues = []
+    for i in range(125):
+        cues.extend(splitter.process(pcm, .55 if 108 <= i < 115 else .95, i * .032))
+    cues.extend(splitter.flush())
+    assert [c.russian_text for c in cues] == ["Вот наш пример.", "И его решение.", "Дальше"]
+    assert cues[1].forced_split and cues[1].end_sample == cues[2].start_sample
+
+
 def test_native_words_are_committed_once_including_spoken_repetitions():
     class Recognizer:
         def reset(self):
@@ -52,6 +87,108 @@ def test_native_words_are_committed_once_including_spoken_repetitions():
     assert recognizer.samples == 24*512
     assert segments.flush() == ()
     assert not hasattr(released[0], "samples")
+
+
+def test_continuous_sentences_keep_one_decoder_and_distinct_caption_clocks():
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    packets = {
+        4: [Word("Это", .1, .3), Word("первый", .45, .8), Word("пример.", 1.3, 1.9),
+            Word("Теперь", 2., 2.2)],
+        8: [Word("мы", 2.3, 2.4), Word("начнём", 2.5, 3.), Word("сначала.", 3.6, 4.), Word("Это", 4.2, 4.5)],
+    }
+
+    class Recognizer:
+        resets = 0
+
+        def reset(self):
+            self.resets += 1
+            self.packet = 0
+
+        def accept(self, audio):
+            self.packet += 1
+            return SimpleNamespace(words=packets.get(self.packet, []))
+
+        def finish(self):
+            return SimpleNamespace(words=[Word("повтор.", 4.6, 5.)])
+
+    recognizer = Recognizer()
+    previews = []
+    segmenter = NativeSegmenter(recognizer, on_preview=previews.append)
+    block = np.zeros(512, np.float32)
+    events = []
+    for i in range(160):
+        for cue in segmenter.process(block, .95, 123 + .032*i):
+            events.append((i, cue))
+    assert [i for i, _ in events] == [79, 159]
+    assert not previews
+    first, second = (cue for _, cue in events)
+    assert (first.next_preview, second.next_preview) == ("Теперь", "Это")
+    last, = segmenter.flush()
+    assert [c.russian_text for c in (first, second, last)] == [
+        "Это первый пример.", "Теперь мы начнём сначала.", "Это повтор."]
+    assert first.end_sample == second.start_sample == 30400
+    assert second.end_sample == last.start_sample == 64000
+    assert first.ended_at == second.started_at == 124.9
+    assert second.ended_at == last.started_at == 127.
+    assert last.end_sample == 160 * 512
+    assert recognizer.resets == 1 and not segmenter.flush()
+
+
+@pytest.mark.parametrize("ending,following", [
+    ("А.", "С."), ("т.е.", "если"), ("3.14", "Другой"), ("лет.", "продолжаем"),
+])
+def test_no_premature_sentence_at_initial_decimal_or_lowercase_continuation(ending, following):
+    from live_subtitles.realtime.native_segments import sentence_boundary
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    assert not sentence_boundary([Word(w, i, i + .8) for i, w in
+                                  enumerate(["Вот", "пример", ending, following])], 0.)
+
+
+@pytest.mark.parametrize("phrase,count", [
+    ("Мы это уже доказали на прошлом занятии, потому что", 7),
+    ("Мы это уже доказали на прошлом занятии, которое было", 0),
+    ("Если мы сейчас рассмотрим эти шесть движений, то увидим", 0),
+    ("Вот как мы сейчас будем действовать: сначала", 6),
+    ("Нам нужны только два числа: три", 0),
+])
+def test_long_clause_needs_a_clear_break(phrase, count):
+    from live_subtitles.realtime.native_segments import sentence_boundary
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    words = [Word(w, i, i + .8) for i, w in enumerate(phrase.split())]
+    assert sentence_boundary(words, 0.) == count
+
+
+def test_pause_after_early_confirmation_pretranslates_only_the_remaining_words():
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    phrases = []
+    packets = iter([[], [], [], [Word("Клиент", 0., .6), Word("просто", .7, 1.),
+                                Word("ждёт.", 1.1, 1.8), Word("Сервер", 2., 2.4)], []])
+    tail = [Word("работает.", 2.5, 3.)]
+    recognizer = SimpleNamespace(
+        reset=lambda: None, accept=lambda _: SimpleNamespace(words=next(packets)),
+        preview_end=lambda _: SimpleNamespace(words=tail), finish=lambda: SimpleNamespace(words=tail))
+    segmenter = NativeSegmenter(recognizer, on_pause=phrases.append)
+    block = np.zeros(512, np.float32)
+    cues = []
+    for i, p in enumerate([.95]*95 + [.01]*4):
+        cues.extend(segmenter.process(block, p, i*.032))
+    assert [c.russian_text for c in cues] == ["Клиент просто ждёт."]
+    assert phrases == ["Сервер работает."]
+    assert segmenter.flush()[0].russian_text == phrases[0]
+
+
+def test_short_acknowledgement_after_a_cut_keeps_context_for_the_example():
+    from live_subtitles.realtime.native_segments import sentence_boundary
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    words = [Word(w, 4+i*.6, 4.5+i*.6) for i, w in enumerate(
+        "Да, совершенно верно. Теперь делим на два. Дальше".split())]
+    assert not sentence_boundary(words[:4], 4.)
+    assert sentence_boundary(words, 4.) == 7
 
 
 def test_stopping_during_filtered_speech_retracts_the_unconfirmed_preview():

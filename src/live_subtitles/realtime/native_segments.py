@@ -1,4 +1,4 @@
-"""Feed each active utterance to GigaAM incrementally and commit at acoustic endpoints."""
+"""Publish stable sentences without resetting GigaAM until an acoustic endpoint."""
 import time
 
 import numpy as np
@@ -6,6 +6,38 @@ import numpy as np
 from ..vendor.whisperlivekit_sentences import active_sentence
 from .confirmed_speech import ConfirmedSpeech
 from .upstream_segments import UpstreamSegmenter
+
+
+def sentence_boundary(words, elapsed):
+    """Look for a stable continuation before releasing the prefix."""
+    for i in range(len(words) - 1, 0, -1):
+        if i < 3:
+            break
+        last = words[i-1]
+        duration = last.end - elapsed
+        if duration < 1.6:
+            break
+        text = last.text.rstrip('»”")')
+        following = words[i].text.lstrip('«“"(')
+        if text.endswith(("!", "?")):
+            return i
+        # After a cut, keep a very short response with what follows. Otherwise
+        # consecutive interjections consume the reading budget of the next cue.
+        short_reply = elapsed > 0 and i == 3 and duration < 3
+        if (not short_reply and text.endswith(".") and len(text) > 2 and text.count(".") == 1
+                and following[:1].isupper() and following != "То"):
+            return i
+        # Keep lists, relative clauses and conditional pairs together.
+        if duration < 5 or i < 6 or not text.endswith((":", ",")):
+            continue
+        if any(w.text.lower() == "если" for w in words[:i]):
+            continue
+        if text.endswith(":") and text[:-1].isalpha():
+            return i
+        if i+1 < len(words) and (following in ("но", "поэтому") or
+                                following == "потому" and words[i+1].text == "что"):
+            return i
+    return 0
 
 
 class NativeSegmenter:
@@ -18,6 +50,7 @@ class NativeSegmenter:
         self.recognizer = recognizer
         self.endpoint = UpstreamSegmenter(**settings)
         self.start = None
+        self.cue_start = 0
         self.pending = []
         self.samples = 0
         self.words = []
@@ -29,7 +62,7 @@ class NativeSegmenter:
         return self.endpoint.ignored_short_segments
 
     def _open(self, start, pieces):
-        self.start = start
+        self.start = self.cue_start = start
         self.recognizer.reset()
         self.pending = list(pieces)
         self.samples = sum(map(len, self.pending))
@@ -46,11 +79,44 @@ class NativeSegmenter:
         if final:
             self.words.extend(self.recognizer.finish().words or ())
         self.decode_seconds += time.perf_counter() - began
-        if not final and self.on_preview and len(self.words) > previous:
+        return len(self.words) > previous
+
+    def _preview(self):
+        if self.on_preview:
             text = active_sentence([word.text for word in self.words])
             if text != self.preview:
                 self.on_preview(text)
                 self.preview = text
+
+    def _take(self, words, cut, *, forced=False, next_preview=""):
+        origin = self.endpoint.origin
+        assert origin is not None
+        text = " ".join(word.text for word in words).strip()
+        cue = ConfirmedSpeech(self.cue_start, cut, origin+self.cue_start/16000,
+                              origin+cut/16000, forced, text, self.decode_seconds, next_preview)
+        self.cue_start = cut
+        self.decode_seconds = 0.
+        return cue
+
+    def _sentence(self):
+        # A forced valley cut can rewind recent audio. Never publish words
+        # from that region before we know which acoustic segment owns them.
+        endpoint = self.endpoint
+        assert self.start is not None
+        elapsed = (self.cue_start - self.start) / 16000
+        count = sentence_boundary(self.words, elapsed)
+        if not count:
+            return ()
+        cut = self.start + round(self.words[count-1].end * 16000)
+        safe_end = self.start + endpoint.maximum - endpoint.valley_window_blocks * 512
+        if cut > safe_end or cut - self.cue_start < endpoint.minimum:
+            return ()
+        # Send the remainder in the same event. A separate preview sent now
+        # would be erased by the confirmation, flashing the old sentence.
+        self.preview = active_sentence([word.text for word in self.words[count:]])
+        result = self._take(self.words[:count], cut, next_preview=self.preview)
+        del self.words[:count]
+        return (result,)
 
     def _commit(self, segment):
         self._decode(final=True)
@@ -60,17 +126,15 @@ class NativeSegmenter:
             # in the next utterance, publishing only words on this side now.
             boundary = (segment.end_sample - segment.start_sample) / 16000
             words = [word for word in words if (word.start + word.end) / 2 < boundary]
-        text = " ".join(word.text for word in words).strip()
-        result = ConfirmedSpeech(segment.start_sample, segment.end_sample, segment.started_at,
-                                 segment.ended_at, segment.forced_split, text, self.decode_seconds)
+        result = self._take(words, segment.end_sample, forced=segment.forced_split)
         self.start = None
         if self.endpoint.speech_start is not None:
             self._open(self.endpoint.start, (pcm for _, pcm, _ in self.endpoint.records))
-        if not text and self.preview and self.on_preview:
+        if not result.russian_text and self.preview and self.on_preview:
             self.on_preview("")
         self.preview = ""
         self.paused = False
-        if not text:
+        if not result.russian_text:
             if self.on_pause:
                 self.on_pause("")
             self.empty_transcripts += 1
@@ -85,7 +149,7 @@ class NativeSegmenter:
                 self.paused = False
             return
         # Ignore one-block dips. Decode at most one shadow tail per VAD pause.
-        if self.paused or vad.current_sample - vad.temp_end < 512 or vad.current_sample - self.start < 16000:
+        if self.paused or vad.current_sample - vad.temp_end < 512 or vad.current_sample - self.cue_start < 16000:
             return
         if self.can_pretranslate is not None and not self.can_pretranslate():
             # A replacement server may recover GPU offload on a subsequent cue.
@@ -132,10 +196,15 @@ class NativeSegmenter:
         if self.endpoint.start is None:
             if self.start is not None:
                 self._discard_short()
-        elif self.samples >= 10240:
-            self._decode()
+        updated = self.samples >= 10240 and self._decode()
         if self.on_pause:
             self._pause()
+        if updated:
+            if not self.endpoint.endpoint.temp_end:
+                sentence = self._sentence()
+                if sentence:
+                    return sentence
+            self._preview()
         return ()
 
     def flush(self):

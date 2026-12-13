@@ -7,6 +7,19 @@ from live_subtitles.gui.session_view import apply_session_event
 from live_subtitles.gui.state import SubtitleViewState
 
 
+def test_early_confirmation_does_not_rewind_the_visible_russian_sentence():
+    from live_subtitles.gui.events import RussianConfirmed
+
+    state = SubtitleViewState()
+    state.preview = "Уже"
+    event = RussianConfirmed(1, "Старая фраза.", 0., 3., 4., "Уже началась")
+    assert apply_session_event(state, SessionProgress(0), event, running=True,
+                               closing=False, fatal_message="")
+    assert state.russian_line == "Уже началась"
+    assert state.visible_ids == (2, 0)
+    assert not state.entries
+
+
 def test_cancel_ignores_late_listening_until_worker_exits():
     state = SubtitleViewState()
     progress = SessionProgress(0)

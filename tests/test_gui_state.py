@@ -51,6 +51,17 @@ def test_duplicate_index_is_ignored() -> None:
     assert len(state.entries) == 1
 
 
+@pytest.mark.parametrize("size,hold", [(3, 1.5), (30, 3.55)])
+def test_waiting_translation_cannot_skip_minimum_reading_time(size, hold):
+    queue = SubtitleViewState().reading
+    queue.pending.append(SubtitleEntry(1, "ru", "字" * size, 0., .1, .2))
+    queue.advance(0.)
+    upcoming = SubtitleEntry(2, "ru", "译文", .1, .1, .2)
+    queue.pending.append(upcoming)
+    assert queue.advance(hold - .01) is None
+    assert queue.advance(hold) == upcoming
+
+
 def test_only_the_reading_queue_can_change_chinese() -> None:
     state = SubtitleViewState()
     state.add_subtitle(entry(1))

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 NORMAL_RATE = 6.0
 CATCHUP_RATE = 10.0
-WAIT_LIMIT = 4.5
+WAIT_LIMIT = 1.25
 
 
 def reading_units(text: str) -> float:

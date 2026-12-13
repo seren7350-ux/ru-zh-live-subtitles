@@ -11,6 +11,8 @@ class ConfirmedSpeech:
     forced_split: bool
     russian_text: str
     asr_seconds: float
+    # A stable sentence can close while the next one is already visible.
+    next_preview: str = ""
 
     @property
     def duration_seconds(self) -> float:

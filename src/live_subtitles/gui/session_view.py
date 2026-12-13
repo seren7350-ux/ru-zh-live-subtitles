@@ -38,6 +38,8 @@ def apply_session_event(
         state.preview = event.text
     elif isinstance(event, RussianConfirmed):
         added = state.confirm_source(event.index, event.text)
+        if added:
+            state.preview = event.next_preview
     elif isinstance(event, SubtitleEvent):
         added = state.add_subtitle(SubtitleEntry(
             index=event.index,

@@ -50,6 +50,7 @@ class RussianConfirmed:
     start_seconds: float
     end_seconds: float
     created_at: float
+    next_preview: str = ""
 
 
 @dataclass(frozen=True)

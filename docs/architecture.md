@@ -1,4 +1,4 @@
-# 1.0.0 运行架构
+# 1.1.0 运行架构
 
 Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
 
@@ -12,11 +12,11 @@ Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时
 | --- | --- | --- |
 | 采集 | PortAudio 回调复制 16 kHz 单声道的 512 个样本，送入有界音频队列。每块带序号和采集时刻 | [microphone.py](../src/live_subtitles/realtime/microphone.py) |
 | 检测和识别 | 同一工作线程计算 Silero 概率并推进 RNNT。达到 10,240 个样本时提交一次增量解码。可读文本来自解码器发布的完整词 | [native_segments.py](../src/live_subtitles/realtime/native_segments.py) |
-| 显示俄文 | 连续预览只替换俄文行。遇到句末标点时，完整显示刚结束的句子，直到下一句出现。停顿、时长上限或正常停止确认整段原文 | [断句实现](../src/live_subtitles/vendor/whisperlivekit_sentences.py) |
+| 显示俄文 | 连续预览只替换俄文行。遇到句末标点时，完整显示刚结束的句子，直到下一句出现。提前确认时，确认事件同时携带剩余预览。停顿、时长上限或正常停止确认剩余原文 | [断句实现](../src/live_subtitles/vendor/whisperlivekit_sentences.py) |
 | 预译中文 | GPU 模式下，检测到停顿并多收到一个 32 毫秒音频块后，用识别状态副本试解句尾。每次停顿只试一次。原文有句末标点才预译。翻译线程优先取已确认的语句，只留一项待译候选和一份完整缓存 | [句尾解码](../src/live_subtitles/asr/native_cpu.py) · [翻译队列](../src/live_subtitles/realtime/segment_processor.py) |
 | 确认原文 | 同一录音段的序号和样本起止位置贯穿管线。工作进程发送确认事件，再把文本放入正式翻译队列。仅当序号和俄文均匹配时复用预译。GUI 收到确认事件后即将原文写入单独的俄文 SRT | [segment_processor.py](../src/live_subtitles/realtime/segment_processor.py) · [字幕归档](../src/live_subtitles/subtitles.py) |
 | 翻译和保存 | 一个翻译线程按序处理仍在队列里的文本。Tk 收到译文即按音频时间追加双语 SRT，并把它排入中文显示队列。屏幕上的俄文可以已经进入下一句 | [翻译器](../src/live_subtitles/translation/hy_mt.py) · [事件消费](../src/live_subtitles/gui/app.py) |
-| 中文上屏 | 每次界面轮询最多显示一条已完成译文。用单调时钟从绘制完成开始计时，结合当前句长度和最早等待译文的年龄决定切换时间。普通显示按每秒 6 个全角字符估算。等待满 4.5 秒时最多按每秒 10 个字符追赶。超宽中文只向前滚动，句尾到达后至少保留 450 毫秒。没有待显示译文时，通常在读完 3 秒后清屏。下一段已经开始识别或等待翻译时，清屏宽限延长到最多 15 秒。停止监听或报错后恢复原规则 | [阅读队列](../src/live_subtitles/gui/reading.py) · [单行绘制](../src/live_subtitles/gui/single_line.py) |
+| 中文上屏 | 每次界面轮询最多显示一条已完成译文。用单调时钟从绘制完成开始计时，结合当前句长度和最早等待译文的年龄决定切换时间。普通显示按每秒 6 个全角字符估算。每条至少停留 1.5 秒。下一条已等待 1.25 秒时最多按每秒 10 个字符追赶。超宽中文只向前滚动，句尾到达后至少保留 450 毫秒。没有待显示译文时，通常在读完 3 秒后清屏。下一段已经开始识别或等待翻译时，清屏宽限延长到最多 15 秒。停止监听或报错后恢复原规则 | [阅读队列](../src/live_subtitles/gui/reading.py) · [单行绘制](../src/live_subtitles/gui/single_line.py) |
 
 俄文预览、原文确认、翻译完成都是不可变事件。中文预译留在工作进程内，只有完整定稿能改变中文行。只有确认后的内容进入归档。每种 SRT 单独维护已保存的最大序号，并使用连续的本文件条号。清空屏幕保留文件和去重位置。每次开始创建一对同名文件，俄文文件位于双语文件旁的 `russian/` 子目录。任一文件写入失败，另一份继续工作，并在界面显示错误。[事件协议](../src/live_subtitles/gui/events.py) · [状态转换](../src/live_subtitles/gui/session_view.py)
 
@@ -27,6 +27,8 @@ Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时
 Windows 文字窗口持有一张预乘 BGRA 后台位图。每行缓存当前可见宽度及最多一个额外视口的字形像素。动画移动源矩形，只有文字、样式或所需像素范围变化才重新栅格化。每次提交的数据同时包含两行文字和对应的偏移。窗口映射、置顶和命中表面的同步由现有窗口生命周期处理。[单行布局和动画](../src/live_subtitles/gui/single_line.py) · [位图合成](../src/live_subtitles/gui/caption_bitmap.py) · [逐帧验证](rendering-062.md)
 
 ## 断句、上下文与过载
+
+识别和翻译各自维护边界。连续讲话中，识别器发布完整词后，若下一句已经有稳定词，前一句至少有三个词且长达 1.6 秒，就可以先翻译。句号还需要检查缩写和后续大写。长句达到 5 秒和六个词后，才考虑冒号或少数有明确连接词的逗号，遇到 если 保留条件关系。只移走已经交给翻译的词，识别器、音频和词时间轴继续使用原来的起点。禁止提前提交落在强制回切保护区内的词。[真实课堂对照](classroom-latency-110.md)
 
 Silero 的启停迟滞和尾部刷新沿用 Whisper-Streaming 的 VADIterator。对连续发言，保留 0.5.1 验证过的 15 秒时长上限和近 64 块置信度谷点搜索。回切处按词中点划归左段，右侧音频在下一段解码。预览使用 WhisperLiveKit 最后一个带句末标点词的边界。最终字幕保留整段文字，包括老师真实说出的重复词。[上游代码对照](classroom-upstream.md) · [许可记录](../THIRD_PARTY_NOTICES.md)
 

@@ -99,7 +99,7 @@ def _build_session(
 
     def confirmed(index: int, segment: ConfirmedSpeech) -> None:
         emit(RussianConfirmed(index, segment.russian_text, segment.start_sample / SAMPLE_RATE,
-                              segment.end_sample / SAMPLE_RATE, time.perf_counter()))
+                              segment.end_sample / SAMPLE_RATE, time.perf_counter(), segment.next_preview))
 
     return LiveTerminalSession(
         device_index=device_index,
