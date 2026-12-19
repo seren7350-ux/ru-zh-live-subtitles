@@ -8,12 +8,14 @@ from .confirmed_speech import ConfirmedSpeech
 from .upstream_segments import UpstreamSegmenter
 
 
-def sentence_boundary(words, elapsed):
+def sentence_boundary(words, elapsed, *, safe_end=None):
     """Look for a stable continuation before releasing the prefix."""
     for i in range(len(words) - 1, 0, -1):
         if i < 3:
             break
         last = words[i-1]
+        if safe_end is not None and round(last.end * 16000) > safe_end:
+            continue
         duration = last.end - elapsed
         if duration < 1.6:
             break
@@ -47,6 +49,7 @@ class NativeSegmenter:
         self.can_pretranslate = can_pretranslate
         self.paused = False
         self.preview = ""
+        self.pause_text = ""
         self.recognizer = recognizer
         self.endpoint = UpstreamSegmenter(**settings)
         self.start = None
@@ -85,8 +88,8 @@ class NativeSegmenter:
         if self.on_preview:
             text = active_sentence([word.text for word in self.words])
             if text != self.preview:
-                self.on_preview(text)
                 self.preview = text
+                self.on_preview(text)
 
     def _take(self, words, cut, *, forced=False, next_preview=""):
         origin = self.endpoint.origin
@@ -104,12 +107,15 @@ class NativeSegmenter:
         endpoint = self.endpoint
         assert self.start is not None
         elapsed = (self.cue_start - self.start) / 16000
-        count = sentence_boundary(self.words, elapsed)
+        # The next word can share the very last RNNT frame. Reserve at least
+        # one SRT millisecond for it in case the stream stops immediately.
+        safe_end = min(endpoint.maximum - endpoint.valley_window_blocks * 512,
+                       endpoint.endpoint.current_sample - self.start - 16)
+        count = sentence_boundary(self.words, elapsed, safe_end=safe_end)
         if not count:
             return ()
         cut = self.start + round(self.words[count-1].end * 16000)
-        safe_end = self.start + endpoint.maximum - endpoint.valley_window_blocks * 512
-        if cut > safe_end or cut - self.cue_start < endpoint.minimum:
+        if cut - self.cue_start < endpoint.minimum:
             return ()
         # Send the remainder in the same event. A separate preview sent now
         # would be erased by the confirmation, flashing the old sentence.
@@ -167,7 +173,10 @@ class NativeSegmenter:
             return
         text = " ".join(word.text for word in self.words + extra).strip()
         if text.endswith((".", "!", "?", "…")):
+            # Include the unpublished tail in redaction if the callback raises.
+            self.pause_text = text
             self.on_pause(text)
+            self.pause_text = ""
 
     def _discard_short(self):
         if self.preview and self.on_preview:

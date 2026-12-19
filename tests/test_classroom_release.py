@@ -3,6 +3,27 @@ import json
 from pathlib import Path
 
 
+def test_reading_replay_finishes_without_expiring_last_cue(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from replay_reading import Cue, Trial, replay
+    from live_subtitles.gui.state import SubtitleEntry
+
+    advance = Trial.advance
+
+    def bounded_advance(queue, now):
+        assert now < 130, "Replay continued waiting for a retained cue to disappear"
+        return advance(queue, now)
+
+    monkeypatch.setattr(Trial, "advance", bounded_advance)
+    cues = [Cue(SubtitleEntry(i, "Да.", "是。", t, None, None), t, 1.)
+            for i, t in enumerate((0., 120., 120.5), 1)]
+    single = replay(cues[:1], "shipping", 30)
+    assert single["shown"] == 1 and single["full_budget_pct"] == 100
+    result = replay(cues, "shipping", 30)
+    assert result["shown"] == 3 and result["short_over_10s"] == 1
+    assert result["full_budget_pct"] == 100
+
+
 def test_paired_replay_checks_timing_and_compares_last_translation(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
     from check_classroom_release import audit

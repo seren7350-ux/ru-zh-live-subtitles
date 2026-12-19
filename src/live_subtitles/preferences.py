@@ -5,6 +5,7 @@ import json
 import os
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from .runtime_paths import user_data_directory
@@ -33,7 +34,8 @@ def validated(values: Any) -> dict[str, Any]:
             result[key] = value.lower()
     rect = values.get("window_rect")
     if (isinstance(rect, list) and len(rect) == 4 and all(type(n) is int for n in rect)
-            and all(abs(n) <= 100000 for n in rect) and rect[2] >= 520 and rect[3] >= 0):
+            and all(abs(n) <= 100000 for n in rect) and rect[2] >= 520
+            and (rect[3] == 0 or rect[3] > 1)):
         result["window_rect"] = rect
     if values.get("ui_language") in ("en", "zh", "ru"):
         result["ui_language"] = values["ui_language"]
@@ -52,7 +54,7 @@ class Preferences:
 
     def load(self) -> dict[str, Any]:
         try:
-            document = json.loads(self.path.read_text(encoding="utf-8"))
+            document = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             return {}
         except RecursionError as exc:
@@ -60,15 +62,21 @@ class Preferences:
         version = document.get("version") if isinstance(document, dict) else None
         if type(version) is not int or version != 1:
             raise ValueError("Unsupported preferences format")
-        return validated(document.get("preferences"))
+        if not isinstance(document.get("preferences"), dict):
+            raise ValueError("Invalid preferences object")
+        return validated(document["preferences"])
 
     def save(self, values: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(".json.new")
         payload = {"version": 1, "preferences": validated(values)}
-        with temporary.open("w", encoding="utf-8") as stream:
-            json.dump(payload, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, self.path)
+        temporary = NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent,
+                                      prefix=self.path.name + ".", suffix=".new", delete=False)
+        try:
+            with temporary as stream:
+                json.dump(payload, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary.name, self.path)
+        finally:
+            Path(temporary.name).unlink(missing_ok=True)

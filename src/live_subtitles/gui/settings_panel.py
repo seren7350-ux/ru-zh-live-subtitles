@@ -108,6 +108,8 @@ class SettingsPanel:
         # A native transient owner would force the panel above the captions
         # even after the user clicks the captions. Keep only the Tk parent.
         self.window = window = tk_module.Toplevel(root, background=theme.SURFACE)
+        self._timers: set[str] = set()
+        window.bind("<Destroy>", self._dispose)
         window.attributes("-topmost", bool(state.topmost))
         window.attributes("-alpha", 1.0)
         self.nav = Navigation(window, root, ui, self.select_page)
@@ -168,7 +170,7 @@ class SettingsPanel:
         motion = SwitchMotion(variable, command)
         check = self.ttk.Checkbutton(row, text=self.tr(text), variable=variable, command=motion.invoke,
                                      style="Live.TCheckbutton", takefocus=True)
-        motion.control = check
+        motion.attach(check)
         check.pack(side="right")
         label = self.form.label(row, text, pack=False)
         label.pack(side="left", fill="x", expand=True, padx=(0, self.ui.px(8)))
@@ -257,9 +259,11 @@ class SettingsPanel:
 
     def _choose_color(self, label, name):
         from tkinter.colorchooser import askcolor
+        from ..fault_diagnostics import pause_gui_watchdog
         current = getattr(self.state_model, name) or DEFAULT_CHINESE_COLOR
-        _, color = askcolor(color=current, parent=self.window, title=self.tr(label))
-        if color:
+        with pause_gui_watchdog():
+            _, color = askcolor(color=current, parent=self.window, title=self.tr(label))
+        if color and self.exists():
             setattr(self.state_model, name, color.lower())
             self._on_change()
 
@@ -397,23 +401,27 @@ class SettingsPanel:
     def find(self):
         self.select_page("Recent")
         assert self.reader is not None
-        self.window.after_idle(self.reader.focus)
+        self._defer(self.reader.focus)
         return "break"
 
     def refresh_reader(self):
-        if self.reader is not None and self.nav.active == "Recent" and self.state_model.settings_visible:
+        if (self.reader is not None and self.nav.active == "Recent"
+                and self.state_model.settings_visible and self.is_visible()):
             self.reader.refresh()
 
     def _confirm_reset(self, page: str, callback: Callable[[str], None]) -> None:
         from tkinter import messagebox
+        from ..fault_diagnostics import pause_gui_watchdog
         if page == "General" and not self._can_change_microphone():
             return
         language = self.state_model.ui_language
-        if messagebox.askyesno(
-            translate("Reset this page", language),
-            translate("Reset only this page? Interface language and other pages are kept.", language),
-            parent=self.window, default="no",
-        ):
+        with pause_gui_watchdog():
+            confirmed = messagebox.askyesno(
+                translate("Reset this page", language),
+                translate("Reset only this page? Interface language and other pages are kept.", language),
+                parent=self.window, default="no",
+            )
+        if confirmed and self.exists():
             callback(page)
 
     def _change_language(self, _event=None) -> None:
@@ -537,6 +545,28 @@ class SettingsPanel:
         # Adding the warning above the slider would move it under the pointer.
         self.form.display(self.visibility_note, hidden, fill="x", pady=(self.ui.px(8), 0))
 
+    def _defer(self, callback: Callable[[], Any], delay: int | None = None) -> None:
+        job = None
+
+        def invoke() -> None:
+            if job is not None:
+                self._timers.discard(job)
+            if self.exists():
+                callback()
+
+        job = self.window.after_idle(invoke) if delay is None else self.window.after(delay, invoke)
+        if job is not None:
+            self._timers.add(job)
+
+    def _dispose(self, event: Any) -> None:
+        if event.widget is not self.window:
+            return
+        self.state_model.settings_visible = False
+        self.hints.dismiss()
+        for job in self._timers:
+            self.window.after_cancel(job)
+        self._timers.clear()
+
     def exists(self) -> bool:
         try:
             return bool(self.window.winfo_exists())
@@ -547,7 +577,7 @@ class SettingsPanel:
         if not self.exists():
             return False
         try:
-            return str(self.window.state()) != "withdrawn"
+            return str(self.window.state()) not in {"withdrawn", "iconic"}
         except self.tk.TclError:
             return False
 
@@ -599,7 +629,7 @@ class SettingsPanel:
             if scale.value != round(value):
                 scale.sync(value)
             if localized and hasattr(scale.label, "winfo_reqwidth"):
-                self.window.after_idle(scale.layout)
+                self._defer(scale.layout)
 
     def _sync_input(self):
         state = self.state_model
@@ -621,28 +651,32 @@ class SettingsPanel:
 
     def show(self) -> None:
         if not self.exists():
-            raise self.tk.TclError("settings panel no longer exists")
-        self.window.deiconify()
-        if self.last_geometry and not self.state_model.settings_visible:
+            return
+        previous = self.window.state()
+        if previous != "zoomed":
+            self.window.deiconify()
+        if self.last_geometry and previous == "withdrawn" and self.window.state() != "zoomed":
             self.window.geometry(self.last_geometry)
         self.sync()
         self.window.attributes("-alpha", 1.0)
         self.window.attributes("-topmost", bool(self.state_model.topmost))
         self.window.lift()
         self.state_model.settings_visible = True
-        self.window.after_idle(lambda: theme.native_chrome(self.window))
+        self._defer(lambda: theme.native_chrome(self.window))
         self.refresh_reader()
-        self.window.after_idle(self._fit_into_workarea)
+        self._defer(self._fit_into_workarea)
         # geometry()/deiconify() are asynchronous WM requests. The idle pass
         # can still see the old position, before the saved geometry is applied.
         # Recheck once after mapping settles; never clamp while the user drags.
-        self.window.after(100, self._fit_into_workarea)
+        self._defer(self._fit_into_workarea, 100)
 
     def _fit_into_workarea(self) -> None:
-        if not self.exists() or not self.is_visible():
+        if not self.exists() or self.window.state() != "normal":
             return
         window = self.window
         rect = (window.winfo_x(), window.winfo_y(), window.winfo_width(), window.winfo_height())
+        if min(rect[2:]) <= 1:
+            return
         fitted = window_placement(window, self.root, rect, framed=True)
         if fitted != rect:
             x, y, width, height = fitted
@@ -653,12 +687,15 @@ class SettingsPanel:
             self.state_model.settings_visible = False
             return
         try:
+            if self.window.state() == "withdrawn":
+                return
             if self._on_hide is not None:
                 self._on_hide()
             if self.reader:
                 self.reader.clear()
             self.hints.dismiss()
-            self.last_geometry = str(self.window.geometry())
+            if self.window.state() == "normal" and self.window.winfo_width() > 1 and self.window.winfo_height() > 1:
+                self.last_geometry = str(self.window.geometry())
             self.window.withdraw()
         finally:
             self.state_model.settings_visible = False

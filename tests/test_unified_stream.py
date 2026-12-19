@@ -161,6 +161,35 @@ def test_long_clause_needs_a_clear_break(phrase, count):
     assert sentence_boundary(words, 0.) == count
 
 
+def test_boundary_falls_back_to_earlier_safe_word():
+    from live_subtitles.realtime.native_segments import sentence_boundary
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    words = [Word(w, i, i + .8) for i, w in enumerate("Вот наш пример. Вот ещё один. Дальше".split())]
+    assert sentence_boundary(words, 0.) == 6
+    assert sentence_boundary(words, 0., safe_end=4 * 16000) == 3
+
+
+@pytest.mark.parametrize("stop", ["flush", "silence"])
+def test_last_frame_shared_by_two_words_keeps_real_audio_time_for_both(stop):
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    packet = [Word("Вот", .1, .5), Word("наш", .7, 1.1), Word("пример.", 1.8, 1.92),
+              Word("Ещё", 1.92, 1.92)]
+    batches = iter([[], [], packet, []])
+    recognizer = SimpleNamespace(reset=lambda: None, accept=lambda _: SimpleNamespace(words=next(batches)),
+                                 finish=lambda: SimpleNamespace(words=[]))
+    segmenter = NativeSegmenter(recognizer, speech_pad_ms=0, min_silence_ms=64)
+    pcm = np.zeros(512, np.float32)
+    cues = []
+    for i, p in enumerate([.9] * 60 + ([0.] * 3 if stop == "silence" else [])):
+        cues.extend(segmenter.process(pcm, p, i*.032))
+    cues.extend(segmenter.flush())
+    assert " ".join(cue.russian_text for cue in cues) == "Вот наш пример. Ещё"
+    assert all(cue.end_sample - cue.start_sample >= 16 for cue in cues)
+    assert cues[-1].end_sample == 60 * 512
+
+
 def test_pause_after_early_confirmation_pretranslates_only_the_remaining_words():
     from live_subtitles.vendor.gigaam_timestamps import Word
 

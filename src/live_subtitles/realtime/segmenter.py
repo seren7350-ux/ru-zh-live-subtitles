@@ -17,7 +17,7 @@ class AudioSegment:
     forced_split: bool
 
     def __post_init__(self) -> None:
-        copied = np.ascontiguousarray(self.samples, dtype=np.float32)
+        copied = np.array(self.samples, dtype=np.float32, order="C", copy=True)
         copied.setflags(write=False)
         object.__setattr__(self, "samples", copied)
 

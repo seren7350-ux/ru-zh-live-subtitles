@@ -86,6 +86,9 @@ MESSAGES = {
     "Translation is catching up": ("翻译正在追赶进度", "Перевод отстаёт"),
     "View error details": ("查看错误详情", "Сведения об ошибке"),
     "Captions could not be saved": ("字幕保存失败", "Субтитры не сохранены"),
+    "Skipped an invalid caption": ("已跳过无效字幕", "Пропущен неверный фрагмент"),
+    "An invalid SRT cue was skipped. Recording continues.": (
+        "已跳过一条无效字幕，后续字幕将继续保存。", "Некорректный фрагмент SRT пропущен. Запись продолжается."),
     "Open details below to resolve this issue.": (
         "点按下方提示查看详情", "Нажмите на сообщение ниже, чтобы узнать подробности."),
     "Russian → Chinese": ("俄语 → 中文", "Русский → китайский"),

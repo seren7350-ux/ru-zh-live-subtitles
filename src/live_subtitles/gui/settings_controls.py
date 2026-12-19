@@ -30,6 +30,16 @@ class SwitchMotion:
         self.target = self.position
         self.last = 0.0
 
+    def attach(self, control):
+        self.control = control
+        control.bind("<Destroy>", self._dispose)
+
+    def _dispose(self, _event):
+        if self.pending is not None and self.control is not None:
+            self.control.after_cancel(self.pending)
+            self.pending = None
+        self.control = None
+
     def invoke(self):
         self.action()
         if self.control is None or not hasattr(self.control, "tk"):
@@ -43,8 +53,9 @@ class SwitchMotion:
         self._frame()
 
     def _frame(self):
-        assert self.control is not None
         self.pending = None
+        if self.control is None or not self.control.winfo_exists():
+            return
         now = time.monotonic()
         dt = now - self.last
         self.last = now

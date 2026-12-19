@@ -2,6 +2,8 @@ from http.client import IncompleteRead
 import hashlib
 import io
 import json
+import subprocess
+import threading
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -38,7 +40,16 @@ def translator(monkeypatch):
     return model
 
 
-@pytest.mark.parametrize("bad", ["里" * 249, "哈" * 40, "名字" + "," * 126, ",你自己" * 40])
+@pytest.fixture
+def gpu_translator(translator, monkeypatch):
+    translator.runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
+    child = Mock()
+    child.poll.return_value = None
+    monkeypatch.setattr(translator.server, "child", child)
+    return translator
+
+
+@pytest.mark.parametrize("bad", ["里" * 249, "哈" * 40, "名字" + "," * 126, ",你自己" * 40, "你好。\n" * 40])
 def test_classroom_loop_retried_once_with_same_context(translator, monkeypatch, bad):
     request = Mock(side_effect=[completion(bad, "length"), completion("这是一个名字。")])
     monkeypatch.setattr(translator.server, "request", request)
@@ -96,7 +107,7 @@ def test_truncated_http_response_becomes_a_recoverable_connection_error(translat
 def test_timeout_discards_stalled_server_before_processing_another_cue(translator, monkeypatch):
     translator.server._url = "http://127.0.0.1:1"
     close = Mock()
-    monkeypatch.setattr(translator.server, "close", close)
+    monkeypatch.setattr(translator.server, "stop", close)
     monkeypatch.setattr(translator.server._http, "open", Mock(side_effect=TimeoutError("stalled server")))
     with pytest.raises(TimeoutError):
         translator.translate("Следующая фраза.")
@@ -104,7 +115,8 @@ def test_timeout_discards_stalled_server_before_processing_another_cue(translato
 
 
 @pytest.mark.parametrize("complete", [True, False])
-def test_pretranslation_requires_one_complete_response(translator, monkeypatch, complete):
+def test_pretranslation_requires_one_complete_response(gpu_translator, monkeypatch, complete):
+    translator = gpu_translator
     translator.server._url = "http://127.0.0.1:1"
     body = completion("这是一个测试的完整翻译。", "stop" if complete else None)
     request = Mock(return_value=io.BytesIO(json.dumps(body).encode()))
@@ -118,7 +130,8 @@ def test_pretranslation_requires_one_complete_response(translator, monkeypatch, 
     assert "stream" not in json.loads(request.call_args.args[0].data)
 
 
-def test_repetitive_pretranslation_never_occupies_a_retry(translator, monkeypatch):
+def test_repetitive_pretranslation_never_occupies_a_retry(gpu_translator, monkeypatch):
+    translator = gpu_translator
     request = Mock(return_value=completion("里" * 249, "length"))
     monkeypatch.setattr(translator.server, "request", request)
     with pytest.raises(RuntimeError, match="repetitive"):
@@ -126,14 +139,212 @@ def test_repetitive_pretranslation_never_occupies_a_retry(translator, monkeypatc
     assert request.call_count == 1
 
 
-def test_stalled_pretranslation_leaves_cpu_recovery_to_the_confirmed_cue(translator, monkeypatch):
-    translator.runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
+def test_stalled_pretranslation_leaves_cpu_recovery_to_the_confirmed_cue(gpu_translator, monkeypatch):
+    translator = gpu_translator
     request = Mock(side_effect=[TimeoutError("gpu"), completion("确定。")])
     monkeypatch.setattr(translator.server, "request", request)
     with pytest.raises(TimeoutError):
         translator.translate("Да.", speculative=True)
     assert request.call_count == 1 and translator._cpu_reason == Reason.DISCONNECTED
     assert translator.translate("Да.") == "确定。"
+
+
+@pytest.mark.parametrize("backend", ["cpu", "Vulkan0"])
+def test_speculation_never_cold_starts_or_targets_cpu(translator, monkeypatch, backend):
+    translator.runtime = TranslationRuntime(backend, "Example", 33, 33)
+    if backend == "cpu":
+        child = Mock()
+        child.poll.return_value = None
+        monkeypatch.setattr(translator.server, "child", child)
+    monkeypatch.setattr(translator, "prepare", lambda: pytest.fail("No cold start for speculation"))
+    monkeypatch.setattr(translator.server, "request", lambda *_a, **_kw: pytest.fail("Unexpected request"))
+    with pytest.raises(RuntimeError, match="active GPU"):
+        translator.translate("Тест.", speculative=True)
+    assert translator.actual_device == "cpu"
+    if backend == "cpu":
+        assert translator.server.running
+    else:
+        assert not translator.runtime.device
+
+
+@pytest.mark.parametrize("body", [b'{"choices":', b'{"text":"\xff"}'])
+def test_invalid_response_only_recovers_when_backend_exited(gpu_translator, monkeypatch, body):
+    server = gpu_translator.server
+    server._url = "http://127.0.0.1:1"
+    monkeypatch.setattr(server._http, "open", Mock(side_effect=[io.BytesIO(body), io.BytesIO(body)]))
+    with pytest.raises(ValueError, match="invalid JSON"):
+        server.request("/test")
+    server.child.poll.return_value = 11
+    with pytest.raises(ConnectionError, match="exited"):
+        server.request("/test")
+
+
+@pytest.mark.parametrize("failure", [True, False])
+def test_close_interrupts_pending_translation_without_restart_or_publication(monkeypatch, failure):
+    states = []
+    model = HyTranslator(Path(__file__), Path(__file__), on_runtime=states.append)
+    model.runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
+    child = Mock()
+    child.poll.return_value = None
+    model.server.child = child
+    started, release = threading.Event(), threading.Event()
+    errors = []
+
+    def request(*args, **kwargs):
+        started.set()
+        assert release.wait(2.)
+        if failure:
+            raise ConnectionResetError()
+        return completion("不再发布")
+
+    def run():
+        try:
+            model.translate("Тест.")
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    monkeypatch.setattr(model.server, "request", request)
+    monkeypatch.setattr(model.server, "start", Mock(side_effect=AssertionError("unexpected restart")))
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert started.wait(1)
+    try:
+        model.close()
+        model.close()
+    finally:
+        release.set()
+        thread.join(1)
+    assert not thread.is_alive() and len(errors) == 1 and "closed" in errors[0]
+    child.terminate.assert_called_once()
+    assert not states and model.runtime is None
+    with pytest.raises(RuntimeError, match="closed"):
+        model.prepare()
+
+
+def test_child_kill_timeout_is_bounded_and_does_not_log_command(translator, caplog):
+    server = translator.server
+    child = Mock()
+    child.poll.return_value = None
+    child.wait.side_effect = subprocess.TimeoutExpired(["private-command"], 1.)
+    server.child = child
+    server.close()
+    child.kill.assert_called_once()
+    assert child.wait.call_count == 2
+    assert all(0 < call.kwargs["timeout"] < 5 for call in child.wait.call_args_list)
+    assert "private-command" not in caplog.text
+    with pytest.raises(RuntimeError, match="closed"):
+        server.start({}, Reason.FORCED_CPU)
+
+
+@pytest.mark.parametrize("exitcode", [None, 73])
+def test_failed_job_assignment_preserves_process_health_and_cleanup(translator, monkeypatch, exitcode):
+    child = Mock(_handle=123, stderr=None)
+    child.poll.return_value = exitcode
+    server = translator.server
+    monkeypatch.setattr("live_subtitles.windows_job.ChildProcessJob", Mock(side_effect=PermissionError("job denied")))
+    monkeypatch.setattr(subprocess, "Popen", Mock(return_value=child))
+    monkeypatch.setattr(server, "request", Mock(return_value={"status": "ok"}))
+    if exitcode is None:
+        status = server.start({}, Reason.FORCED_CPU)
+        assert status.device == "cpu" and server.running
+        server.close()
+        child.terminate.assert_called_once()
+        child.wait.assert_called_once()
+    else:
+        with pytest.raises(RuntimeError, match="exitcode=73"):
+            server.start({}, Reason.FORCED_CPU)
+        child.terminate.assert_not_called()
+        server.request.assert_not_called()
+    assert server.child is None
+
+
+def test_close_during_gpu_health_check_cannot_launch_a_fallback(monkeypatch):
+    callback = Mock()
+    model = HyTranslator(Path(__file__), Path(__file__), on_runtime=callback)
+    child = Mock(_handle=123, stderr=io.BytesIO())
+    child.poll.return_value = None
+    launch = Mock(return_value=child)
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    monkeypatch.setattr("live_subtitles.windows_job.ChildProcessJob", Mock(side_effect=PermissionError()))
+    monkeypatch.setattr("live_subtitles.translation.hy_mt.probe",
+                        Mock(return_value=Adapter("Vulkan0", "GPU", 4096, False)))
+    started, release = threading.Event(), threading.Event()
+
+    def health(*args, **kwargs):
+        started.set()
+        assert release.wait(4)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(model.server, "request", health)
+    errors = []
+
+    def prepare():
+        try:
+            model.prepare()
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    worker = threading.Thread(target=prepare)
+    worker.start()
+    try:
+        assert started.wait(2)
+        model.close()
+    finally:
+        release.set()
+        worker.join(2)
+    assert not worker.is_alive() and len(errors) == 1 and "closed" in errors[0]
+    assert launch.call_count == 1 and model.server.child is None
+    callback.assert_not_called()
+
+
+def test_blocked_device_notification_does_not_hold_the_child_open():
+    entered, release, closed = threading.Event(), threading.Event(), threading.Event()
+
+    def notify(_):
+        entered.set()
+        assert release.wait(5)
+
+    model = HyTranslator(Path(__file__), Path(__file__), on_runtime=notify)
+    child = Mock(stderr=None)
+    child.poll.return_value = None
+    model.server.child = child
+    thread = threading.Thread(target=model._publish, args=(TranslationRuntime("cpu"),))
+    thread.start()
+    assert entered.wait(2)
+
+    def close():
+        model.close()
+        closed.set()
+
+    closer = threading.Thread(target=close)
+    closer.start()
+    try:
+        assert closed.wait(2)
+        child.terminate.assert_called_once()
+        assert model.runtime is None
+    finally:
+        release.set()
+        thread.join(2)
+        closer.join(2)
+
+
+@pytest.mark.parametrize("item", ["\0", "key\n", "bad\rline", "\ud800", " " * 4, "x" * 161])
+def test_glossary_rejects_invalid_keys_and_values(item, tmp_path):
+    glossary = tmp_path / "terms.json"
+    for record in ({item: "译"}, {"ключ": item}):
+        glossary.write_text(json.dumps(record), encoding="utf8")
+        with pytest.raises(ValueError, match="terminology"):
+            HyTranslator(Path(__file__), Path(__file__), glossary=glossary)
+
+
+def test_glossary_normalizes_keys_and_rejects_deep_nesting(tmp_path):
+    glossary = tmp_path / "terms.json"
+    glossary.write_text(json.dumps({" Ключ ": " 关键词 "}), encoding="utf-8-sig")
+    model = HyTranslator(Path(__file__), Path(__file__), glossary=glossary)
+    assert model._terms == {"ключ": "关键词"}
+    glossary.write_text("[" * 10000 + "]" * 10000, encoding="utf8")
+    with pytest.raises(ValueError, match="nesting"):
+        HyTranslator(Path(__file__), Path(__file__), glossary=glossary)
 
 
 def test_gpu_startup_failure_removes_plugin_before_cpu_retry(monkeypatch):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ru-zh-live-subtitles"
-version = "1.1.0"
+version = "1.1.1"
 description = "Windows offline Russian-to-Chinese live subtitles"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -17,7 +17,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "ruff==0.17.6", "mypy==2.4.1", "sacrebleu", "pyarrow", "soundfile", "psutil"]
-packaging = ["PyInstaller==6.21.0"]
+# Keep the Python runtime ZIP compatible with the published dependency index.
+# The frozen app also collects PyYAML and typing_extensions and ships their licenses.
+packaging = [
+    "PyInstaller==6.21.0", "pyinstaller-hooks-contrib==2026.9",
+    "PyYAML==6.0.3", "typing_extensions==4.16.0",
+    "cffi==2.1.0", "pycparser==3.0", "packaging==26.2", "protobuf==7.35.1",
+]
 
 [project.scripts]
 live-subtitles = "live_subtitles.cli:main"

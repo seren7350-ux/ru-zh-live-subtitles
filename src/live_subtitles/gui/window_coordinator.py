@@ -88,6 +88,13 @@ class WindowCoordinator:
         if self.closing() or self.transition_pending:
             return
         self.transition_pending = True
+        try:
+            self._prepare_decoration_change(finished)
+        except Exception:
+            self._recover_decoration_change()
+            raise
+
+    def _prepare_decoration_change(self, finished: Callable[[], None]) -> None:
         prepare = getattr(self.caption(), "prepare_window_change", None)
         if callable(prepare):
             prepare()
@@ -109,9 +116,33 @@ class WindowCoordinator:
     def _finish_decoration_change(
         self, finished: Callable[[], None], remap: bool, preceding: int | None, was_active: bool
     ) -> None:
-        if self.closing():
+        try:
+            if self.closing():
+                return
+            self._restore_owner(remap, preceding, was_active)
+        except Exception:
+            self._recover_decoration_change()
+            raise
+        finally:
             self.transition_pending = False
+        self.sync_caption()
+        panel = self.settings()
+        if self.taskbar is None and panel is not None and panel.is_visible():
+            panel.window.lift()
+        finished()
+
+    def _recover_decoration_change(self) -> None:
+        self.transition_pending = False
+        if self.closing():
             return
+        try:
+            if self.taskbar is not None and self.root.state() == "withdrawn":
+                self.root.state("normal")
+            self.sync_caption()
+        except Exception:
+            diagnostic_logger().exception("Could not restore subtitle windows after a frame change")
+
+    def _restore_owner(self, remap: bool, preceding: int | None, was_active: bool) -> None:
         self.root.attributes("-topmost", bool(self.state.topmost))
         self.root.attributes("-alpha", float(self.state.opacity))
         # Repeating resizable() here would replace the Windows shell wrapper.
@@ -126,10 +157,3 @@ class WindowCoordinator:
                 self.taskbar.restore_order(self.root, preceding)
             except OSError:
                 diagnostic_logger().exception("Could not restore subtitle window order")
-        self.root.configure(cursor="")
-        self.transition_pending = False
-        self.sync_caption()
-        panel = self.settings()
-        if self.taskbar is None and panel is not None and panel.is_visible():
-            panel.window.lift()
-        finished()

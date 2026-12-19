@@ -1,6 +1,6 @@
 """Module entry point for ``python -m live_subtitles``."""
 
-from .cli import main
+from .frozen_entry import main
 
 
 if __name__ == "__main__":

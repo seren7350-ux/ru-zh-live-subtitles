@@ -4,7 +4,6 @@ import json
 import time
 from pathlib import Path
 
-import numpy as np
 import soundfile as sf
 
 from reference_stream import GigaAMStream

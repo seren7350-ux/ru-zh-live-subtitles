@@ -14,18 +14,26 @@ class VADIterator:
         self.speech_pad_samples = speech_pad_samples
         self.triggered = False
         self.temp_end = 0
+        self._ambiguous_samples = 0
         self.current_sample = 0
 
     def __call__(self, speech_prob, window_size_samples):
         self.current_sample += window_size_samples
-        if speech_prob >= self.threshold and self.temp_end:
-            self.temp_end = 0
+        if self.temp_end and speech_prob >= self.negative_threshold:
+            # A single uncertain frame late in a quiet gap need not restart
+            # the silence timer. Count only ambiguous audio across the gap,
+            # so sustained soft speech cannot be cut at an old pause.
+            self._ambiguous_samples += window_size_samples
+            tolerance = min(self.speech_pad_samples, self.min_silence_samples)
+            if speech_prob >= self.threshold or self._ambiguous_samples > tolerance:
+                self.temp_end = 0
         if speech_prob >= self.threshold and not self.triggered:
             self.triggered = True
             return {"start": max(0, self.current_sample - self.speech_pad_samples - window_size_samples)}
         if speech_prob < self.negative_threshold and self.triggered:
             if not self.temp_end:
                 self.temp_end = self.current_sample
+                self._ambiguous_samples = 0
             if self.current_sample - self.temp_end < self.min_silence_samples:
                 return None
             speech_end = self.temp_end + self.speech_pad_samples - window_size_samples

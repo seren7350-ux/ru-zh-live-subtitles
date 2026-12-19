@@ -176,6 +176,20 @@ def test_callback_copies_mono_block_and_preserves_sequence() -> None:
     assert not event.is_set()
 
 
+def test_callback_limits_finite_overshoot_without_changing_device_buffer() -> None:
+    from live_subtitles.realtime.vad_model import SileroOnnxVad
+
+    capture, event, _ = make_capture()
+    source = np.zeros((512, 1), dtype=np.float32)
+    source[:3, 0] = [1.0001, -1.4, .25]
+    capture.callback(source, 512, None, None)
+    block = capture.audio_queue.get_nowait()
+    checked = SileroOnnxVad._validate_chunk(block.samples)
+    assert list(checked[:3]) == [1., -1., .25]
+    assert not checked.flags.writeable and not event.is_set()
+    assert source[0, 0] > 1 and source[1, 0] < -1
+
+
 def test_callback_ignores_data_when_capture_is_stopping() -> None:
     audio_queue: queue.Queue[object] = queue.Queue(maxsize=2)
     capture, event, _ = make_capture(audio_queue)
@@ -193,6 +207,7 @@ def test_callback_ignores_data_when_capture_is_stopping() -> None:
         (512, np.zeros((512, 2), dtype=np.float32), "shape"),
         (512, np.zeros((512, 1), dtype=np.float64), "dtype"),
         (512, np.full((512, 1), np.nan, dtype=np.float32), "finite"),
+        (512, np.full((512, 1), np.inf, dtype=np.float32), "finite"),
     ],
 )
 def test_callback_rejects_invalid_blocks(

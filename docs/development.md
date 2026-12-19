@@ -1,10 +1,10 @@
-# 1.0.0 开发与验证
+# 1.1.1 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
 ```powershell
 python -m pip install -e ".[dev,packaging]"
-python -m ruff check src tests packaging/build_offline.py packaging/stage_assets.py packaging/windows_resources.py benchmarks/check_classroom_release.py
+python -m ruff check src tests packaging benchmarks
 python -m mypy
 python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=76
 ```
@@ -33,6 +33,8 @@ Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函�
 
 ## 课堂评测
 
+[审查回归记录](review-regression.md)列出了本轮使用的短音频、故障注入和安装验证。日常回归可以直接使用下面的 260 秒样本。
+
 [字幕稳定性验证](reading-080.md) 说明如何重放两个版本、对比逐句上屏记录及两份 SRT。[加速配置](low-latency.md) 另列可选 Vulkan 组件、CPU 回退和早期版本的性能数据。
 
 固定录音为 `dangrebenkin/long_audio_youtube_lectures` 的 `a25340ff06f52197571e93bed55435d57f4825ca`，回放前验证整个 parquet 的 SHA-256。数学课为 savvateev，语言学课为 zaliznyak。短句质量评测使用固定版本 FLEURS 的 24 条俄语音频和对齐中文参考。以下示例中的 `$lecture` 指向录音，`$run` 指向新的本地实验目录。回放器以真实时钟替代麦克风输入，保留 GUI、子进程、ONNX、llama.cpp、字幕动画和 SRT。[录音读取与校验](../benchmarks/replay_lecture.py)
@@ -40,16 +42,16 @@ Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函�
 ```powershell
 $assets = "output/unified-assets"
 python benchmarks/fetch_fleurs.py "$run/fleurs" --count 24
-python benchmarks/evaluate_release.py $assets "$run/fleurs" $lecture "$run/accuracy.json"
-python benchmarks/translation_context.py $assets "$run/context.json" --paired
+python benchmarks/evaluate_release.py $assets "$run/fleurs" $lecture "$run/accuracy.json" --short-only
+python benchmarks/classroom_latency.py prepare $lecture "$run/class.wav"
 $env:LOCALAPPDATA = Join-Path $run "user"
 $env:HF_HUB_OFFLINE = "1"
 $env:TRANSFORMERS_OFFLINE = "1"
-python benchmarks/replay_gui_incident.py $lecture "$assets/vad/silero_vad.onnx" "$run/soak" --seconds 7200 --resources
-python benchmarks/check_classroom_release.py "$run/soak" "$run/audit.json"
+python benchmarks/replay_gui_incident.py "$run/class.wav" "$assets/vad/silero_vad.onnx" "$run/class" --seconds 260 --resources
+python benchmarks/check_classroom_release.py "$run/class" "$run/audit.json"
 ```
 
-回放进行时，在另一个 PowerShell 窗口运行 `benchmarks/watch_replay_memory.ps1 -LogDirectory "$run/user/ru-zh-live-subtitles/logs" -GuiOutput "$run/soak" -TimeoutMinutes 135`。报告记录各进程私有内存、工作集、累计 CPU、句柄和 GUI 资源。
+需要单独分析整段讲座时，可省略 `--short-only`。比较翻译上下文使用 `python benchmarks/translation_context.py $assets "$run/context.json" --paired`。排查持续内存增长时，可将回放输入换成 `$lecture`，按需调整观察时长。回放进行时可在另一个 PowerShell 窗口运行 `benchmarks/watch_replay_memory.ps1 -LogDirectory "$run/user/ru-zh-live-subtitles/logs" -GuiOutput "$run/class"`，记录各进程私有内存、工作集、累计 CPU、句柄和 GUI 资源。
 
 检查器核对音频块数、两份 SRT 的文件名、正文和时间轴。用 `--baseline` 指定从同一位置开始的旧版双语 SRT。等长回放应当逐句匹配，包括末句。若基线更短，且末句在长回放中从同一时刻开始、继续到更晚的位置，才排除这条被提前截断的字幕。
 
@@ -94,7 +96,7 @@ python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets o
 | silero-vad | 语音活动检测权重及上游许可 |
 | llama-cpu | llama.cpp CPU 服务、CPU 指令集 DLL 及对应许可 |
 
-普通更新复用上一版构建索引。打包器比较每个组件的相对路径和全部文件的 SHA-256，一致时只生成新版 Setup。某个依赖有变化时重新运行完整构建，按内容命名的 ZIP 可用于识别需要分发的组件。各 ZIP 包的成员顺序、时间戳和权限元数据固定。应用自有的新文件默认进入 Setup。
+普通更新复用上一版构建索引。打包器比较每个组件的相对路径和全部文件的 SHA-256，一致时只生成新版 Setup。复用既有 Python 组件时，请使用原发行环境。即使包版本相同，切换安装工具或虚拟环境路径也可能使 NumPy 的安装记录发生变化。某个依赖有变化时重新运行完整构建，按内容命名的 ZIP 可用于识别需要分发的组件。各 ZIP 包的成员顺序、时间戳和权限元数据固定。应用自有的新文件默认进入 Setup。
 
 ```powershell
 python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/unified-assets --iscc $iscc --reuse-index output/unified-release-060/split/dependencies.json --output output/app-update

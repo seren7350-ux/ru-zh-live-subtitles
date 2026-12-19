@@ -7,7 +7,9 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from . import __version__
-from .diagnostic_logging import configure_diagnostic_logging, diagnostic_logger
+from .diagnostic_logging import (
+    NullTextStream, configure_diagnostic_logging, diagnostic_logger, launcher_error_logger,
+)
 
 
 def _check_recording(stream):
@@ -24,14 +26,14 @@ def _check_recording(stream):
     stream.rewind()
 
 
-def _verify_audio(directory, stream, result):
+def _verify_audio(directory, stream, result, *, verified_assets=None):
     from .pipeline.unified import UnifiedPipeline
     from .realtime.vad_model import SileroOnnxVad
     import numpy as np
 
     pipeline = UnifiedPipeline(directory)
     try:
-        pipeline.prepare()
+        pipeline.prepare(verified_assets=verified_assets)
         vad = SileroOnnxVad(directory / "vad" / "silero_vad.onnx")
         vad.prepare()
         segmenter = pipeline.segmenter()
@@ -71,6 +73,8 @@ def verify_install(args):
 
     if args.report and args.report.exists():
         raise ValueError("Verification report already exists. Choose a new file.")
+    if args.report and not args.report.parent.is_dir():
+        raise ValueError("Verification report directory does not exist.")
     assets = InstalledAssets()
     try:
         with wave.open(str(args.audio), "rb") if args.audio else nullcontext() as stream:
@@ -80,7 +84,7 @@ def verify_install(args):
             result = {"version": __version__, "ready": report.ready,
                       "missing": [row.model_id for row in report.missing_models]}
             if report.ready and stream is not None:
-                _verify_audio(assets.directory, stream, result)
+                _verify_audio(assets.directory, stream, result, verified_assets=report)
     except (wave.Error, EOFError) as exc:
         raise ValueError("Unable to read verification WAV.") from exc
     payload = json.dumps(result, ensure_ascii=False, indent=2)
@@ -94,11 +98,12 @@ def verify_install(args):
 
 def build_parser():
     from .gui.app import add_gui_subcommands
-    parser = argparse.ArgumentParser(prog="live-subtitles")
+    parser = argparse.ArgumentParser(prog="live-subtitles", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
     add_gui_subcommands(commands)
-    verify = commands.add_parser("verify-install", help="verify bundled assets and optionally transcribe a local WAV")
+    verify = commands.add_parser("verify-install", allow_abbrev=False,
+                                 help="verify bundled assets and optionally transcribe a local WAV")
     verify.add_argument("--audio", type=Path)
     verify.add_argument("--report", type=Path)
     verify.set_defaults(handler=verify_install)
@@ -113,6 +118,7 @@ def main(argv=None):
     if "background_opacity" in args.explicit_options:
         args.explicit_options.add("opacity")
     lease = None
+    error_logger = launcher_error_logger if isinstance(sys.stderr, NullTextStream) else diagnostic_logger
     from .fault_diagnostics import enable_fault_diagnostics, close_fault_diagnostics
     try:
         if args.command in {"live-overlay", "overlay-demo"}:
@@ -121,17 +127,20 @@ def main(argv=None):
             if not lease.primary:
                 return 0
             args.instance_lease = lease
-            configure_diagnostic_logging()
+            if args.command == "overlay-demo":
+                configure_diagnostic_logging(filename="demo.log")
+            else:
+                configure_diagnostic_logging()
             enable_fault_diagnostics("gui")
         return int(args.handler(args))
     except KeyboardInterrupt:
         return 130
     except ValueError as exc:
-        diagnostic_logger().exception("Command failed; command=%s", args.command)
+        error_logger().exception("Command failed; command=%s", args.command)
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:
-        diagnostic_logger().exception("Unexpected command failure; command=%s", args.command)
+        error_logger().exception("Unexpected command failure; command=%s", args.command)
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:

@@ -166,7 +166,8 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
                 if not re.fullmatch(r"[0-9a-f]{64}", checksum) or not 0 < size < 2_000_000_000:
                     raise ValueError(f"Invalid package index for {group}")
             packages[group] = dict(name=name, files_sha256=signature, bytes=size, sha256=checksum)
-            metadata.append(f"@{name}|{checksum}\n{listing}")
+            extracted = sum(path.stat().st_size for path in members.values())
+            metadata.append(f"@{name}|{checksum}|{extracted}\n{listing}")
         (work / "dependencies.txt").write_text("".join(metadata), encoding="utf-8-sig")
         # The app manifest and glossary are release-owned even when they refer to stable weights.
         directives = [
@@ -180,7 +181,12 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
             directives.append(f'Source: {inno(str(path))}; DestDir: "{dest}"; DestName: {inno(rel.name)}; Flags: ignoreversion')
         (work / "application.iss").write_text("\n".join(directives) + "\n", encoding="utf-8-sig")
         write_icon(work / "subtitles.ico")
+        app_bytes = sum(path.stat().st_size for path in app.values())
+        stage_bytes = sum(path.stat().st_size for members in groups.values() for path in members.values())
+        mib = 1024 * 1024
         subprocess.run([str(iscc.resolve(strict=True)), "/Q", f"/O{delivery}", f"/DAppVersion={version}",
+                        f"/DAppBytes={app_bytes}", f"/DInstallMiB={(app_bytes + stage_bytes + mib - 1) // mib}",
+                        f"/DStageMiB={(stage_bytes + mib - 1) // mib}",
                         f"/DPackageDir={work}", str(HERE / "offline.iss")], check=True)
         if old is None:
             (delivery / "dependencies.json").write_text(json.dumps(packages, indent=2) + "\n", encoding="utf8")

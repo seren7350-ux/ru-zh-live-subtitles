@@ -5,7 +5,7 @@ from __future__ import annotations
 import queue
 import time
 from dataclasses import replace
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 
 import numpy as np
 
@@ -20,6 +20,11 @@ BLOCK_SECONDS = CHUNK_SAMPLES / SAMPLE_RATE
 
 class MicrophoneCaptureError(RuntimeError):
     """Raised when exact live microphone capture cannot be started or continued."""
+
+
+class AudioSink(Protocol):
+    def put_nowait(self, item: AudioBlock, /) -> None: ...
+    def qsize(self) -> int: ...
 
 
 def _sounddevice() -> Any:
@@ -66,7 +71,7 @@ class MicrophoneCapture:
 
     def __init__(
         self,
-        audio_queue: queue.Queue[object],
+        audio_queue: AudioSink,
         *,
         device: AudioDevice,
         sounddevice_module: Any,
@@ -96,7 +101,7 @@ class MicrophoneCapture:
     def callback(self, indata: Any, frames: int, _time_info: Any, status: Any) -> None:
         """Validate, copy, timestamp, and put_nowait; deliberately nothing else."""
 
-        if not self.accepting:
+        if not self.accepting or self._fatal_event.is_set():
             return
         self.metrics.callbacks += 1
         status_text = str(status) if status else ""

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
+from ..diagnostic_logging import sanitize_diagnostic_text
 from ..realtime.metrics import TimingAccumulator
 from .events import (
     GuiEvent,
@@ -53,11 +54,7 @@ def sanitize_message(error: object) -> str:
     }
     for raw, replacement in replacements.items():
         message = re.sub(re.escape(raw), replacement, message, flags=re.IGNORECASE)
-    message = re.sub(r"\bhf_[A-Za-z0-9]{8,}\b", "<redacted-token>", message)
-    message = re.sub(
-        r"\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer <redacted-token>", message, flags=re.IGNORECASE
-    )
-    return message or "Unknown background error."
+    return sanitize_diagnostic_text(message) if message else "Unknown background error."
 
 
 class GuiEventQueue:
@@ -288,6 +285,7 @@ class DemoOverlayController:
     def start(self) -> bool:
         if self.running:
             return False
+        self.events.fatal_message = None
         self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._run, name="subtitle-overlay-demo", daemon=True

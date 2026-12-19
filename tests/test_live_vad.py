@@ -166,6 +166,74 @@ def test_worker_rejects_sequence_gap_as_infrastructure_error(tmp_path: Path) -> 
     assert session._fatal_event.is_set()
 
 
+def test_full_queue_can_close_before_consumer_runs_and_drains(tmp_path):
+    session = LiveVadSession(vad=FakeVad(tmp_path), queue_size=16, join_timeout=.01)
+    run_worker(session, [block(i) for i in range(16)])
+    assert session._processed_blocks == 16 and not session._audio_queue.qsize()
+    assert session._worker_exited.is_set() and session._worker_error is None
+
+
+def test_external_error_interrupts_capture_without_flush_or_secondary_error(tmp_path):
+    fatal = threading.Event()
+    vad = FakeVad(tmp_path)
+    calls = []
+
+    class Segmenter:
+        ignored_short_segments = 0
+
+        def __init__(self, **_settings):
+            pass
+
+        def process(self, *_args):
+            calls.append("segment")
+            fatal.set()
+            return [AudioSegment(np.zeros(512), 0, 512, 0., .032, False)]
+
+        def flush(self):
+            pytest.fail("Do not flush a failed stream")
+
+    session = LiveVadSession(vad=vad, external_fatal_event=fatal, segmenter_factory=Segmenter,
+                             on_segment=lambda *_: pytest.fail("No more captions"))
+    run_worker(session, [block(i) for i in range(16)])
+    assert calls == ["segment"] and vad.received_sizes == [512]
+    assert session._worker_error is None
+
+
+def test_vad_worker_redacts_failed_confirmation_and_preview(tmp_path):
+    from live_subtitles.realtime.confirmed_speech import ConfirmedSpeech
+
+    cue = ConfirmedSpeech(0, 512, 0., .032, False, "Скрытая речь", 0., "私有预览")
+
+    def fail(index, segment):
+        raise RuntimeError(f"failed {index} {segment.russian_text} {segment.next_preview} {Path.home()}")
+
+    session = LiveVadSession(vad=FakeVad(tmp_path), on_confirmed=fail,
+                             segmenter_factory=lambda **_: SimpleNamespace(process=lambda *_: [cue]))
+    run_worker(session, [block(0)])
+    error = session._worker_error
+    assert error and error.count("<redacted-caption>") == 2
+    assert "Скрытая" not in error and "私有" not in error and str(Path.home()) not in error
+    assert session._fatal_event.is_set()
+
+
+def test_failed_pause_callback_redacts_unpublished_shadow_decode(tmp_path):
+    from live_subtitles.realtime.native_segments import NativeSegmenter
+    from live_subtitles.vendor.gigaam_timestamps import Word
+
+    def fail(text):
+        raise RuntimeError(f"pause callback failed on {text!r}")
+
+    tail = Word("Скрытое.", 0., 1.)
+    recognizer = SimpleNamespace(reset=lambda: None, accept=lambda _: SimpleNamespace(words=[]),
+                                 preview_end=lambda _: SimpleNamespace(words=[tail]))
+    session = LiveVadSession(
+        vad=FakeVad(tmp_path, [.9] * 40 + [0.] * 2),
+        segmenter_factory=lambda **opts: NativeSegmenter(recognizer, on_pause=fail, **opts))
+    run_worker(session, [block(i) for i in range(42)])
+    assert session._worker_error and "pause callback" in session._worker_error
+    assert "<redacted-caption>" in session._worker_error and tail.text not in session._worker_error
+
+
 @pytest.mark.parametrize("failure", ["segmenter", "reset"])
 def test_decoder_startup_failure_never_opens_input_or_reports_success(tmp_path, failure):
     sd = FakeSoundDevice()
@@ -509,6 +577,31 @@ def test_timing_accumulator_bounds_percentile_memory_but_keeps_exact_totals() ->
     assert median == 3.0
     assert p95 == pytest.approx(3.9)
     assert maximum == 4.0
+
+
+def test_timing_snapshot_stays_consistent_during_updates(monkeypatch):
+    timings = TimingAccumulator(max_samples=3)
+    for sample in (1., 2., 3.):
+        timings.add(sample)
+    entered, release = threading.Event(), threading.Event()
+
+    def blocked(samples, percent):
+        entered.set()
+        assert release.wait(3)
+        return percentile(samples, percent)
+
+    monkeypatch.setattr("live_subtitles.realtime.metrics.percentile", blocked)
+    snapshots = []
+    reader = threading.Thread(target=lambda: snapshots.append(timings.summary()))
+    reader.start()
+    try:
+        assert entered.wait(2)
+        timings.add(100.)
+    finally:
+        release.set()
+        reader.join(2)
+    assert snapshots == [pytest.approx((6., 2., 2., 2.9, 3.))]
+    assert timings.summary()[0] == 106.
 
 
 def test_live_modules_do_not_depend_on_asr_translation_or_user_path() -> None:

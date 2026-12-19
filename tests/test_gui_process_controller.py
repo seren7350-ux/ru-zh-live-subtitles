@@ -275,6 +275,57 @@ def test_set_device_index_rejects_running_controller_without_mutation() -> None:
     assert not controller.set_device_index(9)
     assert controller.config is original
     assert controller.config.device_index == 1
+    context.processes[-1].alive = False
+    assert not controller.set_device_index(7)
+    assert controller.config is original
+    wait_for_exit(controller)
+    controller.dispose()
+
+
+@pytest.mark.parametrize("kind", ["overflow", "pipe", "worker"])
+def test_process_failure_prioritizes_existing_diagnostics(kind):
+    context = FakeContext()
+    controller = LiveProcessOverlayController(config(), context=context)
+    controller.start()
+    process = context.processes[0]
+    process.exitcode = 12
+    process.alive = False
+    if kind == "worker":
+        controller.events._inbox.put_nowait(FatalErrorEvent("original error", 1.))
+        expected = "original error"
+    elif kind == "pipe":
+        expected = "receiver failed"
+        controller.events._receive_error = expected
+    else:
+        expected = "queue overflow"
+        controller.transport.overflow_count.value = 1
+    received = [e for e in wait_for_exit(controller) if isinstance(e, FatalErrorEvent)]
+    assert len(received) == 1 and expected in received[0].message
+    assert controller.last_exitcode == 12
+    controller.dispose()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows job lifecycle")
+@pytest.mark.parametrize("fast_exit", [True, False])
+def test_job_denial_does_not_hide_exit_code_or_discard_events(monkeypatch, fast_exit):
+    context = FakeContext()
+    controller = LiveProcessOverlayController(config(), context=context)
+    monkeypatch.setattr(FakeProcess, "sentinel", 5, raising=False)
+
+    def denied(handle):
+        assert controller.events._reader_thread is not None
+        if fast_exit:
+            context.processes[0].alive = False
+        raise PermissionError("job denied")
+
+    monkeypatch.setattr(process_controller, "ChildProcessJob", denied)
+    assert controller.start()
+    assert controller.running != fast_exit and not controller.shutdown_complete
+    context.processes[0].alive = False
+    context.processes[0].exitcode = 23
+    fatal, = wait_for_exit(controller)
+    assert "exitcode=23" in fatal.message
+    controller.dispose()
 
 
 def test_set_device_index_replaces_only_device_field_while_stopped() -> None:

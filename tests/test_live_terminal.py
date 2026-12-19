@@ -76,6 +76,54 @@ def test_latency_timestamps_and_metrics_use_one_monotonic_clock() -> None:
     )
 
 
+def test_expired_shared_deadline_discards_late_translation_and_backlog():
+    entered, release = threading.Event(), threading.Event()
+    published = []
+
+    class Pending(FakePipeline):
+        def translate_text(self, text):
+            entered.set()
+            assert release.wait(5)
+            return super().translate_text(text)
+
+    processor = SegmentProcessor(Pending(), queue_size=2, join_timeout=30, on_result=published.append)
+    processor.start()
+    try:
+        processor.enqueue(1, segment())
+        assert entered.wait(2)
+        processor.enqueue(2, segment(1))
+        processor.finish(deadline=time.monotonic() - 1)
+        assert "did not exit" in processor.fatal_error
+        assert processor.fatal_event.is_set()
+        assert not processor.metrics().worker_exited
+    finally:
+        release.set()
+        processor.finish(deadline=time.monotonic() + 2)
+    metrics = processor.metrics()
+    assert metrics.worker_exited and metrics.queue_final_depth == 0
+    assert metrics.dequeued_segments == 1 and metrics.successful_segments == 0
+    assert not published and not processor.results
+
+
+def test_metrics_are_readable_while_user_callback_is_blocked():
+    entered, release = threading.Event(), threading.Event()
+
+    def callback(_):
+        entered.set()
+        assert release.wait(3)
+
+    processor = SegmentProcessor(FakePipeline(), on_result=callback)
+    processor.start()
+    try:
+        processor.enqueue(1, segment())
+        assert entered.wait(2)
+        assert processor.metrics().successful_segments == len(processor.results) == 1
+    finally:
+        release.set()
+        processor.finish()
+    assert processor.fatal_error is None
+
+
 def test_segment_queue_overflow_is_fatal_and_never_silently_drops() -> None:
     entered = threading.Event()
     release = threading.Event()
@@ -227,6 +275,30 @@ def test_live_terminal_duration_releases_microphone_and_workers(tmp_path: Path) 
     assert result.vad.metrics.captured_blocks == result.vad.metrics.processed_blocks == 1
     assert result.vad.metrics.microphone_closed
     assert result.vad.metrics.worker_exited
+    assert result.subtitle_metrics.worker_exited
+
+
+def test_shutdown_shares_vad_deadline_and_prioritizes_the_initial_failure(tmp_path, monkeypatch):
+    session = LiveTerminalSession(pipeline=PreparedFakePipeline(), vad=FakeVad(tmp_path),
+                                  sounddevice_module=FakeSoundDevice())
+    deadline = time.monotonic() + 2
+    seen = []
+
+    def fail():
+        session.vad_session.shutdown_deadline = deadline
+        session.processor._fatal_error = "translation failure"
+        return SimpleNamespace(errors=("VAD stopped after an external worker failure.",))
+
+    finish = session.processor.finish
+
+    def capture_deadline(*, deadline):
+        seen.append(deadline)
+        finish(deadline=deadline)
+
+    monkeypatch.setattr(session.vad_session, "run", fail)
+    monkeypatch.setattr(session.processor, "finish", capture_deadline)
+    result = session.run()
+    assert seen == [deadline] and result.errors[0] == "translation failure"
     assert result.subtitle_metrics.worker_exited
 
 

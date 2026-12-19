@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import wave
 from dataclasses import dataclass
 from collections.abc import Sequence
@@ -9,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from .wav_io import write_pcm16_mono_wav
 
 
 class AudioDeviceError(RuntimeError):
@@ -139,16 +142,18 @@ def record_wav(
 ) -> RecordingResult:
     """Record bounded float32 mono audio and save it as PCM16 WAV."""
 
-    if seconds <= 0:
+    if not math.isfinite(seconds) or seconds <= 0:
         raise RecordingError("Recording duration must be greater than 0 seconds.")
     if seconds > 30:
         raise RecordingError("Recording duration must not exceed 30 seconds.")
-    if sample_rate <= 0:
-        raise RecordingError("Sample rate must be greater than 0 Hz.")
+    if not isinstance(sample_rate, int) or not 0 < sample_rate <= 2_147_483_647:
+        raise RecordingError("Sample rate must be a positive integer in Hz.")
+    frames = round(seconds * sample_rate)
+    if not frames:
+        raise RecordingError("Recording must contain at least one frame.")
 
     sd = sd or _sounddevice()
     selected = select_input_device(device_index, sd)
-    frames = round(seconds * sample_rate)
     try:
         samples = sd.rec(
             frames,
@@ -166,22 +171,17 @@ def record_wav(
 
     try:
         mono = np.asarray(samples, dtype=np.float32).reshape(-1)
-        clipped = np.clip(mono, -1.0, 1.0)
-        pcm16 = (clipped * np.iinfo(np.int16).max).astype("<i2")
-        resolved = output.expanduser().resolve()
-        resolved.parent.mkdir(parents=True, exist_ok=True)
-        with wave.open(str(resolved), "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)
-            wav_file.setframerate(sample_rate)
-            wav_file.writeframes(pcm16.tobytes())
+        if not mono.size:
+            raise ValueError("No microphone frames received.")
+        resolved = write_pcm16_mono_wav(output, mono, sample_rate=sample_rate, atomic=True)
+        size = resolved.stat().st_size
     except (OSError, ValueError, wave.Error) as exc:
         raise RecordingError(f"Unable to write PCM WAV file {output}: {exc}") from exc
 
     return RecordingResult(
         path=resolved,
         device=selected,
-        frames=len(pcm16),
+        frames=len(mono),
         sample_rate=sample_rate,
-        size_bytes=resolved.stat().st_size,
+        size_bytes=size,
     )

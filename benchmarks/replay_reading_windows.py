@@ -19,7 +19,7 @@ from live_subtitles.gui.app import GuiRuntime
 from live_subtitles.gui.caption_bitmap import CaptionBitmap
 from live_subtitles.gui.controller import DemoOverlayController
 from live_subtitles.gui.dpi import configure_dpi
-from live_subtitles.gui.events import RussianConfirmed, SubtitleEvent
+from live_subtitles.gui.events import ListeningEvent, RussianConfirmed, StoppedEvent, SubtitleEvent
 from live_subtitles.gui.reading import (
     CATCHUP_RATE,
     NORMAL_RATE,
@@ -44,6 +44,7 @@ def wall_clock_pair(runtime, cues, directory):
     runtime.state.begin_session()
     runtime.archive = CaptionArchive(directory, runtime._srt_failure)
     start = runtime.clock()
+    runtime.controller.events.put(ListeningEvent("replay", start))
     times = []
     received = 0
     while len(times) < 2 and runtime.clock() - start < 15:
@@ -147,23 +148,21 @@ def run(archive: Path, output: Path):
     widths = []
     try:
         pos = 0
-        while pos < len(cues) or q.current or q.pending:
+        controller.events.put(ListeningEvent("replay", now))
+        while pos < len(cues) or q.pending or not view.chinese_finished():
             deadlines = [cues[pos].entry.received_at] if pos < len(cues) else []
-            if q.current:
+            if not view.chinese_finished():
+                # Tick moving text and its tail hold on the same 50 ms grid
+                # as scroll_trace, even if the next cue is already queued.
+                deadlines.append(now + 0.05)
+            elif q.current and q.pending:
                 normal = q.started + reading_seconds(q.units, NORMAL_RATE)
-                if q.pending:
-                    deadlines.append(
-                        min(
-                            normal,
-                            max(
-                                q.started + reading_seconds(q.units, CATCHUP_RATE),
-                                q.pending[0].received_at + WAIT_LIMIT,
-                            ),
-                        )
-                    )
-                else:
-                    deadlines.append(normal + 3)
-            now = max(now + 0.05, math.ceil((min(deadlines) - 1e-8) * 20) / 20)
+                catchup = max(
+                    q.started + reading_seconds(q.units, CATCHUP_RATE),
+                    q.pending[0].received_at + WAIT_LIMIT,
+                )
+                deadlines.append(min(normal, catchup))
+            now = max(round(now + 0.05, 2), math.ceil((min(deadlines) - 1e-8) * 20) / 20)
             while pos < len(cues) and cues[pos].entry.received_at <= now + 1e-9:
                 cue = cues[pos]
                 e = cue.entry
@@ -187,6 +186,8 @@ def run(archive: Path, output: Path):
                     )
                 )
                 pos += 1
+                if pos == len(cues):
+                    controller.events.put(StoppedEvent("end of replay", now))
             if q.current and view._lines and view._lines[-1].overflow:
                 view._cancel_animation()
                 view._tick()
@@ -215,6 +216,7 @@ def run(archive: Path, output: Path):
                     snapshot("single-line")
             src = state._last_source
         assert seen == list(range(1, len(cues) + 1)) and src == len(cues)
+        assert state.status == "Stopped" and state.visible_ids == (len(cues), len(cues))
         with ZipFile(archive) as z:
             (name,) = (n for n in z.namelist() if n.endswith(".srt") and "/" not in n)
             for writer, member in (

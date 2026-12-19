@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from . import settings_theme as theme
+from .commands import current_focus
 from .i18n import translate
 from .state import SubtitleEntry
 
@@ -114,7 +115,7 @@ class RecentCaptions:
         return translate(text, self.state.ui_language)
 
     def _placeholder(self):
-        if not self.query.get() and self.search.focus_get() is not self.search:
+        if not self.query.get() and current_focus(self.search) is not self.search:
             self.magnifier.place(x=self.ui.px(9), rely=.5, anchor="w")
             self.hint.place(x=self.ui.px(31), rely=.5, anchor="w", relwidth=1, width=-self.ui.px(40))
         else:
@@ -204,6 +205,9 @@ class RecentCaptions:
         if self._notice:
             self.parent.after_cancel(self._notice)
             self._restore_copy()
+        if self._follow_job:
+            self.parent.after_cancel(self._follow_job)
+            self._follow_job = None
         self.matches = ()
         self.revision = -1
         self._paused = False

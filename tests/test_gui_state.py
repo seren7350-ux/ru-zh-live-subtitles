@@ -5,6 +5,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from live_subtitles.gui.events import PreparingEvent
+from live_subtitles.gui.reading import ReadingQueue
 from live_subtitles.gui.state import SubtitleEntry, SubtitleViewState
 
 
@@ -49,6 +50,24 @@ def test_duplicate_index_is_ignored() -> None:
     assert state.add_subtitle(entry(1))
     assert not state.add_subtitle(entry(1))
     assert len(state.entries) == 1
+
+
+def test_standalone_queue_still_drains_but_overlay_holds_until_replacement():
+    queue = ReadingQueue()
+    queue.pending.append(entry(1))
+    assert queue.advance(1.) == entry(1)
+    assert queue.advance(5.49) is None and queue.current == entry(1)
+    assert queue.advance(5.5) is None and queue.current is None
+
+    state = SubtitleViewState()
+    for reset in (state.clear, state.begin_session):
+        reset()
+        queue = state.reading
+        queue.pending.append(entry(1))
+        assert queue.advance(1.) == entry(1)
+        assert queue.advance(3600.) is None and queue.current == entry(1)
+        queue.pending.append(entry(2))
+        assert queue.advance(3600.) == entry(2)
 
 
 @pytest.mark.parametrize("size,hold", [(3, 1.5), (30, 3.55)])

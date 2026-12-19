@@ -154,7 +154,7 @@ def _live_process_main(
     session = None
 
     def emit(event: GuiEvent) -> None:
-        if not transport.put(event):
+        if not session_complete.is_set() and not transport.put(event):
             stop_signal.set()
 
     try:
@@ -372,7 +372,7 @@ class LiveProcessOverlayController:
     def set_device_index(self, device_index: int | None, selected_device: AudioDevice | None = None) -> bool:
         """Set the next worker's microphone while fully stopped."""
 
-        if self.running:
+        if not self.shutdown_complete:
             return False
         self.config = replace(self.config, device_index=device_index, selected_device=selected_device)
         return True
@@ -413,22 +413,33 @@ class LiveProcessOverlayController:
         try:
             self._process.start()
             self._started = True
+            self.events.start_receiver()
             # On Windows the multiprocessing sentinel is the native process
             # handle. Silence may produce no pipe traffic to detect a dead GUI.
             if os.name == "nt" and hasattr(self._process, "sentinel"):
-                self._job = ChildProcessJob(self._process.sentinel)
-            self.events.start_receiver()
+                try:
+                    self._job = ChildProcessJob(self._process.sentinel)
+                except OSError as exc:
+                    # A fast startup exit can race AssignProcessToJobObject.
+                    # Let poll_process report the child's events and real exit code.
+                    if self.running:
+                        self._logger.warning(
+                            "Worker will use explicit process cleanup (job unavailable: %s).",
+                            type(exc).__name__)
         except BaseException:
             self._logger.exception("Worker process startup failed; session=%s", self.config.session_id)
             if self._process.is_alive():
-                self._process.terminate()
+                try:
+                    self._process.terminate()
+                except OSError:
+                    self._logger.exception("Could not terminate worker after startup failure")
             self._close_job()
             self.events.discard()
             self.transport.writer.close()
             if not self._process.is_alive():
                 self._process.close()
                 self._process = None
-            self._exit_reported = True
+                self._exit_reported = True
             raise
         self._logger.info("Worker process started; pid=%s; session=%s", self._process.pid, self.config.session_id)
         return True
@@ -459,7 +470,7 @@ class LiveProcessOverlayController:
             return ()
         pending = list(self.events.drain(self.events.capacity + 1))
         if self.running:
-            if self.events.fatal_message and not self._receiver_failure_reported:
+            if self.events.fatal_message and not self._receiver_failure_reported and not self.events.fatal_seen:
                 self._receiver_failure_reported = True
                 self.request_stop("GUI event transport failure")
                 pending.append(FatalErrorEvent(self.events.fatal_message, time.perf_counter()))
@@ -476,15 +487,16 @@ class LiveProcessOverlayController:
             self._stop_reason or self.events.stop_reason or "none",
             self._termination_requested or self._kill_requested,
         )
-        if self.last_exitcode != 0 or not self.events.terminal_seen:
+        if self.events.fatal_seen:
+            return tuple(pending)
+        if self.events.fatal_message:
+            if not self._receiver_failure_reported:
+                pending.append(FatalErrorEvent(self.events.fatal_message, time.perf_counter()))
+        elif self.last_exitcode != 0 or not self.events.terminal_seen:
             reason = self._stop_reason or "no completion event received"
             message = f"Subtitle worker exited unexpectedly (exitcode={self.last_exitcode}; {reason})."
             self._logger.error(message)
             pending.append(FatalErrorEvent(message, time.perf_counter()))
-        elif self.events.fatal_seen or self.events.fatal_message:
-            # Preserve the original, more specific error in the GUI.
-            if self.events.fatal_message and not self._receiver_failure_reported:
-                pending.append(FatalErrorEvent(self.events.fatal_message, time.perf_counter()))
         return tuple(pending)
 
     def terminate(self) -> None:

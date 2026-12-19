@@ -27,7 +27,10 @@ def reading_seconds(units: float, rate: float) -> float:
 
 
 class ReadingQueue:
-    def __init__(self) -> None:
+    def __init__(self, *, retain_current: bool = False) -> None:
+        # Standalone callers may drain until current is empty. The overlay
+        # keeps its last cue until replacement or an explicit display reset.
+        self.retain_current = retain_current
         self.pending: deque[SubtitleEntry] = deque()
         self.current: SubtitleEntry | None = None
         self.started = 0.0
@@ -41,7 +44,8 @@ class ReadingQueue:
         """Promote at most one cue per paint, even after a stalled Tk callback."""
         elapsed = now - self.started
         if not self.pending:
-            # Bridge an active utterance without leaving a stalled line forever.
+            if self.retain_current:
+                return None
             expiry = 15.0 if in_progress else 3.0
             if self.current and elapsed >= reading_seconds(self.units, NORMAL_RATE) + expiry:
                 self.current = None

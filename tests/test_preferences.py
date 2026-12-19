@@ -61,6 +61,32 @@ def test_ui_language_is_validated_and_persisted(tmp_path):
     assert validated({"ui_language": "unexpected"}) == {}
 
 
+def test_preferences_accept_bom_but_reject_invalid_payload_or_transient_height(tmp_path):
+    store = Preferences(tmp_path / "settings.json")
+    store.path.write_text('{"version":1,"preferences":{"opacity":0.4}}', encoding="utf-8-sig")
+    assert store.load() == {"opacity": .4}
+    assert validated({"window_rect": [10, 20, 800, 1]}) == {}
+    store.path.write_text('{"version":1,"preferences":[]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="object"):
+        store.load()
+
+
+def test_save_failure_preserves_original_and_removes_temporary_file(tmp_path, monkeypatch):
+    import os
+
+    store = Preferences(tmp_path / "settings.json")
+    store.save({"opacity": .4})
+
+    def fail(*_):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(PermissionError):
+        store.save({"opacity": .8})
+    assert list(tmp_path.iterdir()) == [store.path]
+    assert store.load() == {"opacity": .4}
+
+
 def test_position_presets_use_negative_monitor_workarea():
     area = (-1920, 0, 1920, 1040)
     assert positioned((-1800, 300, 900, 280), area, "top") == (-1410, 20, 900, 280)
@@ -70,6 +96,16 @@ def test_position_presets_use_negative_monitor_workarea():
 def test_disconnected_monitor_geometry_is_recovered():
     assert fit_rectangle((-1800, 800, 900, 280), (0, 0, 1280, 680)) == (0, 400, 900, 280)
     assert fit_rectangle((3000, 3000, 1900, 1200), (0, 0, 1280, 680)) == (0, 0, 1280, 680)
+
+
+@pytest.mark.parametrize("monitor", [0, 1])
+def test_monitor_disappearing_during_layout_uses_fallback(monkeypatch, monitor):
+    from types import SimpleNamespace
+    from live_subtitles.gui import workarea
+
+    monkeypatch.setattr(workarea, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(workarea, "_monitor_api", lambda: (lambda *_: monitor, lambda *_: 0))
+    assert workarea.work_area((-1200, 0, 700, 200), (1320, 810)) == (0, 0, 1320, 810)
 
 
 def test_framed_placement_reserves_title_and_border():

@@ -49,6 +49,11 @@ def test_metrics_calculate_median_p95_and_remain_bounded() -> None:
     assert snapshot.p95_render_latency_seconds > snapshot.median_render_latency_seconds
 
 
+def test_gui_error_masks_environment_token_without_a_bearer_prefix(monkeypatch):
+    monkeypatch.setenv("LLAMA_API_KEY", "private-test-key")
+    assert sanitize_message("failure private-test-key") == "failure <redacted-token>"
+
+
 def test_sanitizer_removes_home_and_temp_paths() -> None:
     from pathlib import Path
     import tempfile
@@ -71,8 +76,10 @@ def test_demo_emits_events_without_live_session_dependencies() -> None:
         now[0] += seconds
 
     controller = DemoOverlayController(duration=4.1, clock=clock, sleeper=sleeper)
+    controller.events.fatal_message = "previous session"
     controller.start()
     wait_finished(controller)
+    assert controller.events.fatal_message is None
     events = controller.events.drain()
     assert any(isinstance(event, SubtitleEvent) for event in events)
     assert any(isinstance(event, SegmentErrorEvent) for event in events)

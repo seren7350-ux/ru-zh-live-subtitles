@@ -5,6 +5,7 @@ import json
 import shutil
 import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 LLAMA_BINARIES = {"llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll",
@@ -20,16 +21,32 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def stage_vulkan(archive_path: Path, target: Path) -> None:
-    lock = json.loads(Path(__file__).with_name("assets-lock.json").read_text())
+def _asset_lock() -> dict:
+    return json.loads(Path(__file__).with_name("assets-lock.json").read_text(encoding="utf-8"))
+
+
+def _unpack_vulkan(archive_path: Path, destination: Path, lock: dict) -> None:
     if digest(archive_path) != lock["vulkan_archive_sha256"]:
         raise ValueError("Unrecognized llama.cpp Vulkan archive.")
-    # Keep it outside the auto-discovery directory so CPU fallback never loads Vulkan.
     with zipfile.ZipFile(archive_path) as archive:
         member, = (m for m in archive.infolist() if Path(m.filename).name == "ggml-vulkan.dll")
-        target.mkdir(parents=True, exist_ok=True)
-        with archive.open(member) as source, (target / "ggml-vulkan.dll").open("xb") as out:
+        with archive.open(member) as source, destination.open("xb") as out:
             shutil.copyfileobj(source, out)
+    if digest(destination) != lock["vulkan_backend_sha256"]:
+        raise ValueError("Unrecognized llama.cpp Vulkan backend.")
+
+
+def stage_vulkan(archive_path: Path, target: Path) -> None:
+    # Keep it outside the auto-discovery directory so CPU fallback never loads Vulkan.
+    dest = target / "ggml-vulkan.dll"
+    if dest.exists():
+        raise FileExistsError(dest)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix=".stage-vulkan-") as temp:
+        staged = Path(temp) / dest.name
+        _unpack_vulkan(archive_path, staged, _asset_lock())
+        target.mkdir(exist_ok=True)
+        staged.rename(dest)
 
 
 def main():
@@ -38,18 +55,41 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--vulkan-zip", type=Path)
     args = parser.parse_args()
-    lock = json.loads(Path(__file__).with_name("assets-lock.json").read_text())
-    if digest(args.llama_zip) != lock["llama_archive_sha256"]:
-        parser.error("Unrecognized llama.cpp binary archive.")
     if args.target.exists():
         parser.error("Select an unused asset directory.")
+    lock = _asset_lock()
+    if digest(args.llama_zip) != lock["llama_archive_sha256"]:
+        parser.error("Unrecognized llama.cpp binary archive.")
+    plugin = args.target.parent / "accelerators" / "ggml-vulkan.dll"
+    if args.vulkan_zip and (plugin.exists() or args.target == plugin.parent):
+        parser.error("Select an unused Vulkan backend location.")
+    args.target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=args.target.parent, prefix=".stage-assets-") as temp:
+        staged = Path(temp) / "assets"
+        staged.mkdir()
+        backend = Path(temp) / plugin.name
+        if args.vulkan_zip:
+            _unpack_vulkan(args.vulkan_zip, backend, lock)
+        _stage_assets(args, lock, staged)
+        if args.vulkan_zip:
+            plugin.parent.mkdir(exist_ok=True)
+            backend.rename(plugin)
+        try:
+            staged.rename(args.target)
+        except BaseException:
+            if args.vulkan_zip:
+                plugin.rename(backend)
+            raise
+
+
+def _stage_assets(args, lock: dict, target: Path) -> None:
     origins = {"asr": args.asr / "rnnt-streaming-640ms" / "fp32", "mt": args.mt, "vad": args.vad}
     files = {}
-    for key, (size, sha) in lock["files"].items():
+    for key, (size, _) in lock["files"].items():
         group, name = key.split("/")
         source = (ROOT / "src/live_subtitles/vendor/gigaam-v4-features.npz" if name == "features.npz"
                   else origins[group] / name)
-        if source.stat().st_size != size or digest(source) != sha:
+        if source.stat().st_size != size:
             raise ValueError(f"Asset fingerprint mismatch: {key}")
         files[key] = source
     files.update({"terminology.json": ROOT / "benchmarks/mathematics_glossary.json",
@@ -58,27 +98,36 @@ def main():
                   "licenses/GigaAM-NOTICE.txt": args.asr / "NOTICE",
                   "licenses/Hy-MT3.txt": args.mt / "LICENSE.txt", "licenses/Silero.txt": args.vad / "LICENSE",
                   "licenses/llama.cpp.txt": args.llama_license})
-    for key, source in files.items():
-        dest = args.target / key
-        dest.parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(source, dest)
+    for source in files.values():
+        if not source.is_file():
+            raise FileNotFoundError(source)
     with zipfile.ZipFile(args.llama_zip) as archive:
         present = set()
         for member in archive.infolist():
             name = Path(member.filename).name
             if is_llama_runtime_file(name):
-                dest = args.target / "llama" / name
+                dest = target / "llama" / name
                 dest.parent.mkdir(exist_ok=True)
-                with archive.open(member) as source, dest.open("xb") as target:
-                    shutil.copyfileobj(source, target)
+                with archive.open(member) as source, dest.open("xb") as out:
+                    shutil.copyfileobj(source, out)
                 present.add(name)
         if not LLAMA_BINARIES <= present or "ggml-cpu-x64.dll" not in present:
             raise ValueError("Incomplete llama.cpp CPU runtime.")
-    entries = [dict(path=p.relative_to(args.target).as_posix(), bytes=p.stat().st_size, sha256=digest(p))
-               for p in sorted(args.target.rglob("*")) if p.is_file()]
-    (args.target/"manifest.json").write_text(json.dumps(dict(format=1, files=entries), indent=2)+"\n", "utf8")
-    if args.vulkan_zip:
-        stage_vulkan(args.vulkan_zip, args.target.parent / "accelerators")
+    for key, source in files.items():
+        dest = target / key
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(source, dest)
+    entries = []
+    for path in sorted(target.rglob("*")):
+        if not path.is_file():
+            continue
+        key = path.relative_to(target).as_posix()
+        size, checksum = path.stat().st_size, digest(path)
+        if key in lock["files"] and [size, checksum] != lock["files"][key]:
+            raise ValueError(f"Asset fingerprint mismatch: {key}")
+        entries.append(dict(path=key, bytes=size, sha256=checksum))
+    (target / "manifest.json").write_text(
+        json.dumps(dict(format=1, files=entries), indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

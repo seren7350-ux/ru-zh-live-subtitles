@@ -3,32 +3,48 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from functools import lru_cache
 import os
 from typing import TYPE_CHECKING
 
+from ..diagnostic_logging import diagnostic_logger
 from .win32 import bind
 
 if TYPE_CHECKING:
     from tkinter import Misc
 
 
-def work_area(rect: tuple[int, int, int, int], fallback: tuple[int, int]) -> tuple[int, int, int, int]:
-    if os.name != "nt":
-        return (0, 0, *fallback)
-    class MonitorInfo(ctypes.Structure):
-        _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT),
-                    ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+class MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT),
+                ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+
+@lru_cache(maxsize=1)
+def _monitor_api():
     api = ctypes.WinDLL("user32", use_last_error=True)
     find = bind(api, "MonitorFromRect", wintypes.HANDLE, ctypes.POINTER(wintypes.RECT), wintypes.DWORD)
     info = bind(api, "GetMonitorInfoW", wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(MonitorInfo))
+    return find, info
+
+
+def work_area(rect: tuple[int, int, int, int], fallback: tuple[int, int]) -> tuple[int, int, int, int]:
+    if os.name != "nt":
+        return (0, 0, *fallback)
     x, y, width, height = rect
     box = wintypes.RECT(x, y, x + width, y + height)
-    monitor = find(ctypes.byref(box), 2)  # MONITOR_DEFAULTTONEAREST
-    data = MonitorInfo(); data.size = ctypes.sizeof(data)
-    if not monitor or not info(monitor, ctypes.byref(data)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    r = data.work
-    return r.left, r.top, r.right - r.left, r.bottom - r.top
+    data = MonitorInfo()
+    data.size = ctypes.sizeof(data)
+    try:
+        find, info = _monitor_api()
+        monitor = find(ctypes.byref(box), 2)  # MONITOR_DEFAULTTONEAREST
+        if monitor and info(monitor, ctypes.byref(data)):
+            r = data.work
+            if r.right > r.left and r.bottom > r.top:
+                return r.left, r.top, r.right - r.left, r.bottom - r.top
+    except OSError:
+        pass
+    diagnostic_logger().warning("Monitor work area unavailable, using Tk screen dimensions")
+    return (0, 0, *fallback)
 
 
 def fit_rectangle(rect: tuple[int, int, int, int], area: tuple[int, int, int, int]) -> tuple[int, int, int, int]:

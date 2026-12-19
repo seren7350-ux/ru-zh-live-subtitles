@@ -6,6 +6,7 @@ import queue
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ import numpy as np
 
 from ..audio.recording import AudioDevice
 from ..audio.wav_io import write_pcm16_mono_wav
-from ..diagnostic_logging import diagnostic_logger
+from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
 from .metrics import AudioBlock, LiveVadMetrics, TimingAccumulator
 from .microphone import MicrophoneCapture, validate_live_input_device
 from .confirmed_speech import ConfirmedSpeech
@@ -28,7 +29,37 @@ DEFAULT_QUEUE_SIZE = 320
 MIN_QUEUE_SIZE = 16
 MAX_QUEUE_SIZE = 2_000
 MAX_DURATION_SECONDS = 3_600.0
-_STOP = object()
+
+
+class _AudioQueue:
+    """A single consumer drains accepted blocks on close, even at full capacity."""
+
+    def __init__(self, maxsize: int) -> None:
+        self.maxsize = maxsize
+        self._blocks: deque[AudioBlock] = deque()
+        self._available = threading.Condition()
+        self._closed = False
+
+    def put_nowait(self, item: AudioBlock) -> None:
+        with self._available:
+            if self._closed or len(self._blocks) >= self.maxsize:
+                raise queue.Full
+            self._blocks.append(item)
+            self._available.notify()
+
+    def get(self) -> AudioBlock | None:
+        with self._available:
+            self._available.wait_for(lambda: self._closed or bool(self._blocks))
+            return self._blocks.popleft() if self._blocks else None
+
+    def close(self) -> None:
+        with self._available:
+            self._closed = True
+            self._available.notify()
+
+    def qsize(self) -> int:
+        with self._available:
+            return len(self._blocks)
 
 
 class LiveVadError(RuntimeError):
@@ -123,12 +154,15 @@ class LiveVadSession:
         self.on_probability = on_probability
         self.on_listening = on_listening
         self.device: AudioDevice | None = None
-        self._audio_queue: queue.Queue[object] = queue.Queue(maxsize=queue_size)
+        self._audio_queue = _AudioQueue(queue_size)
+        self.shutdown_deadline: float | None = None
         self._fatal_event = external_fatal_event or threading.Event()
         self._worker_ready = threading.Event()
         self._worker_exited = threading.Event()
         self._worker_error: str | None = None
+        self._active_sensitive_text: tuple[str, ...] = ()
         self._segments: list[AudioSegment] = []
+        self._segments_lock = threading.Lock()
         self._detected_segments = 0
         self._forced_segments = 0
         self._timings = TimingAccumulator()
@@ -173,14 +207,18 @@ class LiveVadSession:
         return device
 
     def _emit_segment(self, segment: AudioSegment | ConfirmedSpeech) -> None:
+        if self._fatal_event.is_set():
+            return
         self._detected_segments += 1
         self._forced_segments += int(segment.forced_split)
         if isinstance(segment, ConfirmedSpeech):
+            self._active_sensitive_text = (segment.russian_text, segment.next_preview)
             if self.on_confirmed is not None:
                 self.on_confirmed(self._detected_segments, segment)
             return
         if self._retain_segments:
-            self._segments.append(segment)
+            with self._segments_lock:
+                self._segments.append(segment)
         if self.on_segment is not None:
             self.on_segment(self._detected_segments, segment)
 
@@ -195,63 +233,63 @@ class LiveVadSession:
             max_segment_seconds=self.max_segment_seconds,
         )
 
+    def _worker_failure(self, message: str, exc: Exception, segmenter: Any) -> None:
+        self._fatal_event.set()
+        sensitive = self._active_sensitive_text + (
+            getattr(segmenter, "preview", ""), getattr(segmenter, "pause_text", ""),
+        )
+        diagnostic_logger().exception("%s; processed_blocks=%d", message, self._processed_blocks,
+                                      extra={"sensitive_text": sensitive})
+        self._worker_error = self._worker_error or sanitize_diagnostic_text(
+            f"{message} ({type(exc).__name__}): {exc}", sensitive_text=sensitive,
+        )
+
     def _worker(self) -> None:
         diagnostic_logger().info("VAD worker started")
         expected_sequence = 0
+        segmenter = None
         try:
             segmenter = self._new_segmenter(self.segmenter_factory)
             self.vad.reset()
             self._worker_ready.set()
-            while True:
+            while not self._fatal_event.is_set():
                 item = self._audio_queue.get()
-                try:
-                    if item is _STOP:
-                        break
-                    if not isinstance(item, AudioBlock):
-                        raise LiveVadError("Audio queue contained an unexpected object.")
-                    if item.sequence != expected_sequence:
-                        self._sequence_gaps += abs(item.sequence - expected_sequence)
-                        raise LiveVadError(
-                            f"Audio block sequence gap: expected {expected_sequence}, got {item.sequence}."
-                        )
-                    expected_sequence += 1
-                    started = self._clock()
-                    self._queue_waits.add(max(0.0, started - item.captured_at))
-                    probability = self.vad.speech_probability(item.samples)
-                    elapsed = self._clock() - started
-                    self._timings.add(elapsed)
-                    self._processed_blocks += 1
-                    self._speech_blocks += int(probability >= self.threshold)
-                    if self.show_probabilities and self.on_probability is not None:
-                        self.on_probability(item.sequence, probability)
-                    for segment in segmenter.process(
-                        item.samples,
-                        probability,
-                        item.started_at,
-                    ):
-                        self._emit_segment(segment)
-                finally:
-                    self._audio_queue.task_done()
-            for segment in segmenter.flush():
-                self._emit_segment(segment)
+                if item is None or self._fatal_event.is_set():
+                    break
+                if item.sequence != expected_sequence:
+                    self._sequence_gaps += abs(item.sequence - expected_sequence)
+                    raise LiveVadError(
+                        f"Audio block sequence gap: expected {expected_sequence}, got {item.sequence}."
+                    )
+                expected_sequence += 1
+                started = self._clock()
+                self._queue_waits.add(max(0.0, started - item.captured_at))
+                probability = self.vad.speech_probability(item.samples)
+                self._timings.add(self._clock() - started)
+                self._processed_blocks += 1
+                self._speech_blocks += int(probability >= self.threshold)
+                if self._fatal_event.is_set():
+                    break
+                if self.show_probabilities and self.on_probability is not None:
+                    self.on_probability(item.sequence, probability)
+                for segment in segmenter.process(item.samples, probability, item.started_at):
+                    self._emit_segment(segment)
+            if not self._fatal_event.is_set():
+                for segment in segmenter.flush():
+                    self._emit_segment(segment)
             self._ignored_short_segments = segmenter.ignored_short_segments
             self._empty_transcripts = getattr(segmenter, "empty_transcripts", 0)
         except Exception as exc:
-            diagnostic_logger().exception("VAD worker failed; processed_blocks=%d", self._processed_blocks)
-            self._worker_error = f"VAD worker failed ({type(exc).__name__}): {exc}"
-            self._fatal_event.set()
+            self._worker_failure("VAD worker failed", exc, segmenter)
         finally:
             # Wake the owner on initialization failure as well as success.
             self._worker_ready.set()
             try:
                 self.vad.reset()
             except Exception as exc:
-                diagnostic_logger().exception("VAD worker cleanup failed")
-                self._worker_error = self._worker_error or (
-                    f"VAD worker cleanup failed ({type(exc).__name__}): {exc}"
-                )
-                self._fatal_event.set()
+                self._worker_failure("VAD worker cleanup failed", exc, segmenter)
             finally:
+                self._active_sensitive_text = ()
                 self._worker_exited.set()
                 diagnostic_logger().info(
                     "VAD worker exited; reason=%s; processed_blocks=%d; segments=%d",
@@ -260,16 +298,7 @@ class LiveVadSession:
                 )
 
     def _request_worker_stop(self) -> None:
-        if self._worker_exited.is_set():
-            return
-        try:
-            self._audio_queue.put(_STOP, timeout=self.join_timeout)
-        except queue.Full:
-            self._worker_error = (
-                self._worker_error
-                or "Unable to stop VAD worker because the audio queue remained full."
-            )
-            self._fatal_event.set()
+        self._audio_queue.close()
 
     def _save_segments(self) -> tuple[Path | None, tuple[Path, ...], list[str]]:
         if self.output_dir is None:
@@ -312,6 +341,7 @@ class LiveVadSession:
         worker.start()
         try:
             if not self._worker_ready.wait(self.join_timeout):
+                self.shutdown_deadline = time.monotonic()
                 stop_reason = "VAD initialization timed out"
                 errors.append(stop_reason)
                 self._fatal_event.set()
@@ -360,9 +390,11 @@ class LiveVadSession:
             diagnostic_logger().exception("Microphone/VAD session failed")
             raise
         finally:
+            if self.shutdown_deadline is None:
+                self.shutdown_deadline = time.monotonic() + self.join_timeout
             capture.close()
             self._request_worker_stop()
-            worker.join(self.join_timeout)
+            worker.join(max(0.0, self.shutdown_deadline - time.monotonic()))
 
         session_seconds = self._clock() - session_started
         if worker.is_alive():
@@ -374,6 +406,8 @@ class LiveVadSession:
             errors.append(capture.fatal_error)
         if self._worker_error:
             errors.append(self._worker_error)
+        if not errors and self._fatal_event.is_set():
+            errors.append("VAD stopped after an external worker failure.")
         # A timed run can end before the ten-second callback watchdog fires.
         # Cancelling before the first block is a normal stop.
         if not errors and stop_reason == "duration elapsed" and not capture.metrics.callbacks:
@@ -431,11 +465,13 @@ class LiveVadSession:
             "Microphone/VAD session finished; reason=%s; elapsed_seconds=%.3f; worker_exited=%s; errors=%d",
             stop_reason, session_seconds, metrics.worker_exited, len(errors),
         )
+        with self._segments_lock:
+            segments = tuple(self._segments)
         return LiveVadResult(
             device=device,
             model_version=PACKAGE_VERSION,
             model_path=self.vad.model_path,
-            segments=tuple(self._segments),
+            segments=segments,
             output_directory=output_directory,
             output_paths=output_paths,
             metrics=metrics,

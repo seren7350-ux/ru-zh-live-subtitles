@@ -27,6 +27,8 @@ def trace(srt, log):
 
 
 def run(entries):
+    if not entries:
+        raise ValueError("Replay requires at least one translated cue.")
     configure_dpi()
     root = tk.Tk()
     root.geometry("760x160+-16000+100")
@@ -41,7 +43,7 @@ def run(entries):
     pos = wide = peak = previous = 0
     reached = None
     last = None
-    while pos < len(entries) or q.current or q.pending:
+    while True:
         while pos < len(entries) and entries[pos].received_at <= now:
             assert state.add_subtitle(entries[pos])
             pos += 1
@@ -57,15 +59,21 @@ def run(entries):
             if pixel == round(row.overflow) and reached is None:
                 reached = now
         old, started = q.current, q.started
-        if ready():
+        finished = ready()
+        if finished:
             q.advance(now)
-        if q.current is not old:
+        # Observe the last cue through its full reading budget and scroll tail.
+        done = (pos == len(entries) and not q.pending and finished and old is q.current
+                and old is not None and now - started >= reading_seconds(q.units, 6.))
+        if q.current is not old or done:
             if old:
                 budget = reading_seconds(reading_units(old.chinese_text), 6.)
                 exposure.append(min(1., (now - started) / budget))
             if old and view._rows[1].overflow:
                 assert reached is not None
                 tails.append(now - reached)
+            if done:
+                break
             previous, reached = 0, None
             if q.current:
                 assert q.current.index == len(delays) + 1
@@ -85,9 +93,9 @@ def run(entries):
     assert len(delays) == len(entries) and len(tails) == wide
     return dict(cues=len(entries), overflow=wide, max_pending=peak,
                 waits_s_p50_p95_max=np.percentile(delays, [50, 95, 100]).round(3).tolist(),
-                moving_pixels_per_50ms_p50_p95_max=np.percentile(speeds, [50, 95, 100]).tolist(),
+                moving_pixels_per_50ms_p50_p95_max=np.percentile(speeds, [50, 95, 100]).tolist() if speeds else [],
                 full_reading_budget=exposure.count(1.), mean_budget_fraction=round(float(np.mean(exposure)), 4),
-                shortest_tail_ms=round(min(tails)*1000), history=len(state.entries))
+                shortest_tail_ms=round(min(tails)*1000) if tails else None, history=len(state.entries))
 
 
 if __name__ == "__main__":

@@ -129,6 +129,55 @@ def test_russian_preview_does_not_rewind_scrolling_translation(view):
     assert view.canvas.coords(view._items[1])[0] > before
 
 
+@pytest.mark.parametrize("show_russian", [True, False])
+def test_runtime_keeps_scrolled_tail_through_previews_silence_and_stop(view, monkeypatch, show_russian):
+    from live_subtitles.gui import app
+    from live_subtitles.gui.controller import DemoOverlayController
+    from live_subtitles.gui.events import ListeningEvent, RussianPreview, StoppedEvent, SubtitleEvent
+    from live_subtitles.gui.overlay import OverlayRenderer
+    from live_subtitles.gui.state import SubtitleViewState
+
+    state = SubtitleViewState(show_russian=show_russian)
+    controller = DemoOverlayController()
+    root = SimpleNamespace()
+    renderer = OverlayRenderer(root, status_widget=None, subtitle_view=view)
+    overlay = SimpleNamespace(
+        subtitle_view=view,
+        set_running=lambda *args, **kwargs: renderer.render_captions(state),
+    )
+    monkeypatch.setattr(app, "SubtitleOverlay", lambda *args, **kwargs: overlay)
+    gui = app.GuiRuntime(root, state, controller, ui_poll_ms=50, clock=lambda: view._test_now[0])
+
+    def poll(now, *events):
+        view._test_now[0] = now
+        view.canvas.tick()
+        for event in events:
+            controller.events.put(event)
+        gui._consume_events()
+
+    first = "正在阅读课程内容" * 10
+    poll(0., ListeningEvent("test", 0.), SubtitleEvent(1, "Раз.", first, 1., None, None, 0.))
+    line = view._rows[1]
+    poll(3., RussianPreview("Сле", 3.))
+    assert 0 < line.offset < line.overflow
+    poll(20.)
+    assert line.offset == line.overflow and not view.chinese_finished()
+    for now, text in ((21., "След"), (22., ""), (23., "Следующее"), (143., "")):
+        poll(now, RussianPreview(text, now))
+        assert view._rows[1] is line and line.offset == line.overflow
+        assert view.chinese_finished() and not view.canvas.timers
+        assert view._texts[1] == first and controller.metrics.displayed_subtitles == 1
+    second = "下一句继续滚动" * 10
+    poll(144., SubtitleEvent(2, "Два.", second, 1., None, None, 144.), StoppedEvent("stop", 144.))
+    assert view._rows[1].offset == 0 and view._texts[1] == second
+    poll(164.)
+    poll(284.)
+    assert view._texts == ("Два." if show_russian else "", second)
+    assert view._rows[1].offset == view._rows[1].overflow > 0
+    assert view.chinese_finished() and not view.canvas.timers
+    assert controller.metrics.displayed_subtitles == 2
+
+
 def test_chinese_overflow_reaches_final_glyph_before_replacement_and_stays_there(view):
     from live_subtitles.gui.reading import CATCHUP_RATE, reading_seconds, reading_units
     text = "教室中的数学课" * 14

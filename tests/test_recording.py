@@ -43,6 +43,26 @@ def test_record_rejects_more_than_thirty_seconds(tmp_path: Path) -> None:
         record_wav(tmp_path / "bad.wav", seconds=30.01, sd=FakeSoundDevice())
 
 
+@pytest.mark.parametrize("seconds", [float("nan"), float("inf"), 1e-12])
+def test_invalid_capture_duration_never_opens_a_device(tmp_path, seconds):
+    sd = FakeSoundDevice()
+    with pytest.raises(RecordingError):
+        record_wav(tmp_path / "bad.wav", seconds=seconds, sd=sd)
+    assert not sd.rec_calls
+
+
+@pytest.mark.parametrize("data", [[], [np.nan], [np.inf]])
+def test_bad_recording_preserves_existing_file(tmp_path, data):
+    sd = FakeSoundDevice()
+    sd.rec = lambda *a, **kw: np.array(data, np.float32)
+    target = tmp_path / "sample.wav"
+    target.write_bytes(b"earlier recording")
+    with pytest.raises(RecordingError):
+        record_wav(target, sd=sd)
+    assert target.read_bytes() == b"earlier recording"
+    assert list(tmp_path.iterdir()) == [target]
+
+
 def test_device_list_filters_output_devices_and_marks_default() -> None:
     devices = list_input_devices(FakeSoundDevice())
     assert len(devices) == 1

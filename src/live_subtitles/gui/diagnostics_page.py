@@ -56,6 +56,7 @@ class DiagnosticsPage:
                 form.button(form.row(support, pad=4), "Save thread diagnostics", self.save_diagnostics)
         self.notice = form.label(self.content, "", base=theme.SURFACE, tone=theme.GREEN,
                                  font=ui.small, pack=False)
+        self.notice.bind("<Destroy>", self._dispose)
         self.about = form.label(self.content, f"Russian–Chinese Live Subtitles  {__version__}",
                                 base=theme.SURFACE, tone=theme.MUTED, font=ui.small, pady=(18, 9))
         # Keep recovery actions accessible even with a fully transparent overlay.
@@ -93,6 +94,8 @@ class DiagnosticsPage:
         if not self._dump_threads:
             return
         saved = self._dump_threads()
+        if not self.notice.winfo_exists():
+            return
         if self._notice_timer is not None:
             self.notice.after_cancel(self._notice_timer)
         text = ("Diagnostics saved to the logs folder." if saved else
@@ -103,4 +106,10 @@ class DiagnosticsPage:
 
     def _hide_notice(self) -> None:
         self._notice_timer = None
-        self.notice.pack_forget()
+        if self.notice.winfo_exists():
+            self.notice.pack_forget()
+
+    def _dispose(self, _event) -> None:
+        if self._notice_timer is not None:
+            self.notice.after_cancel(self._notice_timer)
+            self._notice_timer = None

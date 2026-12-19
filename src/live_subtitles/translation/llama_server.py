@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 from .devices import Adapter, HIDDEN, Reason, TranslationRuntime, backend_environment
+from ..diagnostic_logging import diagnostic_logger
 
 if TYPE_CHECKING:
     from ..windows_job import ChildProcessJob
@@ -75,12 +76,17 @@ class LlamaServer:
         self._key = secrets.token_hex(32)
         self._http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self._url = ""
+        self._lifecycle = threading.Lock()
+        self._closed = False
 
     @property
     def running(self) -> bool:
-        return self.child is not None and self.child.poll() is None
+        child = self.child
+        return child is not None and child.poll() is None
 
     def request(self, path: str, payload=None, timeout: float = 60):
+        if self._closed:
+            raise RuntimeError("Local translator is closed.")
         body = json.dumps(payload, ensure_ascii=False).encode("utf8") if payload is not None else None
         request = urllib.request.Request(self._url + path, data=body, headers={
             "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
@@ -96,10 +102,17 @@ class LlamaServer:
             raise
         except HTTPException as exc:
             raise ConnectionError("Incomplete HTTP response from the local translator.") from exc
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            if not self.running:
+                raise ConnectionError("Local translator exited during its response.") from exc
+            raise ValueError("Local translator returned invalid JSON.") from exc
 
     def start(self, env: dict[str, str], target: Adapter | Reason) -> TranslationRuntime:
         """Only a verified plugin can reach the GPU path. CPU never inherits it."""
+        if self._closed:
+            raise RuntimeError("Local translator is closed.")
         child_env = backend_environment(self.executable, env, vulkan=isinstance(target, Adapter))
+        child_env["LLAMA_API_KEY"] = self._key
         placement = None
         if isinstance(target, Adapter):
             if target.shared is False:
@@ -114,40 +127,64 @@ class LlamaServer:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        self._url = f"http://127.0.0.1:{port}"
-        self.child = subprocess.Popen([
+        command = [
             str(self.executable), "--model", str(self.model), "--host", "127.0.0.1", "--port", str(port),
             "--offline", *options, "--threads", threads, "--threads-batch", threads,
             # Retaining past cues in the server's KV cache grows with the lecture.
             "--cache-ram", "0", "--parallel", "1", "--ctx-size", "2048", "--jinja",
-            "--no-webui", "--api-key", self._key,
-        ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE if placement else subprocess.DEVNULL,
-            env=child_env, creationflags=HIDDEN)
+            "--no-webui",
+        ]
+        # Close must be able to interrupt the health check and in-flight HTTP.
+        # Only creation and registration of the child need to be atomic.
+        child = None
         try:
-            if os.name == "nt":
-                from ..windows_job import ChildProcessJob
-                self._job = ChildProcessJob(int(getattr(self.child, "_handle")))
-            if placement:
-                assert self.child.stderr is not None
-                reader = threading.Thread(target=placement.read, args=(self.child.stderr,),
-                                          name="llama-placement", daemon=True)
-                reader.start()
-                self._reader = reader
+            with self._lifecycle:
+                if self._closed or self.child is not None:
+                    raise RuntimeError("Local translator is closed or already started.")
+                self._url = f"http://127.0.0.1:{port}"
+                child = self.child = subprocess.Popen(
+                    command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE if placement else subprocess.DEVNULL,
+                    env=child_env, creationflags=HIDDEN)
+                if os.name == "nt":
+                    from ..windows_job import ChildProcessJob
+                    try:
+                        self._job = ChildProcessJob(int(getattr(child, "_handle")))
+                    except OSError as exc:
+                        if child.poll() is None:
+                            diagnostic_logger().warning(
+                                "Local translator will use explicit process cleanup (job unavailable: %s).",
+                                type(exc).__name__)
+                if placement:
+                    assert child.stderr is not None
+                    reader = threading.Thread(target=placement.read, args=(child.stderr,),
+                                              name="llama-placement", daemon=True)
+                    reader.start()
+                    self._reader = reader
             self._await_health()
-            if isinstance(target, Reason):
-                return TranslationRuntime("cpu", reason=target)
-            assert placement is not None
-            return placement.confirmed()
+            if placement is None:
+                assert isinstance(target, Reason)
+                status = TranslationRuntime("cpu", reason=target)
+            else:
+                status = placement.confirmed()
+            with self._lifecycle:
+                if self._closed or self.child is not child:
+                    raise RuntimeError("Local translator is closed.")
+                return status
         except BaseException:
-            self.close()
+            if child is not None:
+                self.stop()
             raise
 
     def _await_health(self) -> None:
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
-            if not self.running:
-                raise RuntimeError("Local translation process exited during startup.")
+            child = self.child
+            if child is None:
+                raise RuntimeError("Local translation process stopped during startup.")
+            code = child.poll()
+            if code is not None:
+                raise RuntimeError(f"Local translation process exited during startup (exitcode={code}).")
             try:
                 response = self.request("/health", timeout=1)
                 if isinstance(response, dict) and response.get("status") == "ok":
@@ -158,20 +195,32 @@ class LlamaServer:
         raise TimeoutError("Local translator startup timed out.")
 
     def close(self) -> None:
-        child, self.child = self.child, None
-        job, self._job = self._job, None
-        reader, self._reader = self._reader, None
+        """Permanently reject new children, including recovery from a pending request."""
+        with self._lifecycle:
+            self._closed = True
+        self.stop()
+
+    def stop(self) -> None:
+        """Stop the current backend for recovery. Never wait indefinitely on a driver."""
+        with self._lifecycle:
+            child, self.child = self.child, None
+            job, self._job = self._job, None
+            reader, self._reader = self._reader, None
         if job is not None:
             job.close()
         if child is not None and child.poll() is None:
-            if job is None:
-                child.terminate()
             try:
-                child.wait(5)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+                if job is None:
+                    child.terminate()
+                child.wait(timeout=1.5)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    child.kill()
+                    child.wait(timeout=1.5)
+                except (OSError, subprocess.TimeoutExpired):
+                    # TimeoutExpired includes the command line. Keep it out of logs.
+                    diagnostic_logger().warning("Local translator exit could not be confirmed; pid=%s", child.pid)
         if reader is not None:
-            reader.join(timeout=1)
+            reader.join(timeout=.5)
         elif child is not None and child.stderr is not None:
             child.stderr.close()

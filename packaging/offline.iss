@@ -6,6 +6,7 @@
 #endif
 [Setup]
 AppId={{8773A11B-6B74-42AF-85AF-CAD43EB946CF}
+AppMutex=Local\RuZhLiveSubtitles.Running
 AppName=Russian–Chinese Live Subtitles
 AppVerName={cm:ProductTitle} {#AppVersion}
 AppVersion={#AppVersion}
@@ -33,6 +34,13 @@ SetupLogging=yes
 Name: en; MessagesFile: "compiler:Default.isl"
 Name: zh; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: ru; MessagesFile: "compiler:Languages\Russian.isl"
+[Messages]
+en.DiskSpaceMBLabel=Full install: {#InstallMiB} MiB plus {#StageMiB} MiB of temporary space.
+zh.DiskSpaceMBLabel=完整安装约需 {#InstallMiB} MiB，解压另需 {#StageMiB} MiB 临时空间。
+ru.DiskSpaceMBLabel=Для установки нужно {#InstallMiB} МиБ и ещё {#StageMiB} МиБ для распаковки.
+en.DiskSpaceGBLabel=Full install: {#InstallMiB} MiB plus {#StageMiB} MiB of temporary space.
+zh.DiskSpaceGBLabel=完整安装约需 {#InstallMiB} MiB，解压另需 {#StageMiB} MiB 临时空间。
+ru.DiskSpaceGBLabel=Для установки нужно {#InstallMiB} МиБ и ещё {#StageMiB} МиБ для распаковки.
 [CustomMessages]
 en.ProductTitle=Russian–Chinese Live Subtitles
 zh.ProductTitle=俄中实时字幕
@@ -52,6 +60,12 @@ ru.ReplaceFile= (ошибка проверки SHA-256)
 en.PlacePackages=Place these files next to the installer and try again.
 zh.PlacePackages=请将以下文件放在安装程序所在的文件夹中，然后重试。
 ru.PlacePackages=Поместите эти файлы рядом с установщиком и повторите попытку.
+en.NeedSpace=Free at least %1 MiB on drive %2 to continue.
+zh.NeedSpace=请确保 %2 至少有 %1 MiB 可用空间，然后重试。
+ru.NeedSpace=Для продолжения на диске %2 должно быть свободно не менее %1 МиБ.
+en.SpaceUnknown=Could not check free disk space on %1.
+zh.SpaceUnknown=无法检查 %1 的可用空间。
+ru.SpaceUnknown=Не удалось проверить свободное место на диске %1.
 [InstallDelete]
 Type: files; Name: "{app}\ru-zh-subtitles-console.exe"
 Type: files; Name: "{group}\Model setup instructions.lnk"; Check: not ValidationInstall
@@ -67,6 +81,7 @@ Name: "{autodesktop}\Russian–Chinese Live Subtitles"; Filename: "{app}\ru-zh-s
 var
   Names, Hashes: TArrayOfString;
   Needed: array of Boolean;
+  Unpacked: array of Int64;
   ExtractionPage: TExtractionWizardPage;
 
 function ValidationInstall: Boolean;
@@ -87,6 +102,17 @@ begin
   if Index < GetArrayLength(Needed) then Result := Needed[Index];
 end;
 
+function FileMatches(const Path, Expected: String): Boolean;
+begin
+  Result := False;
+  if not FileExists(Path) then Exit;
+  try
+    Result := CompareText(GetSHA256OfFile(Path), Expected) = 0;
+  except
+    Log('Cannot verify ' + Path + ': ' + GetExceptionMessage);
+  end;
+end;
+
 procedure ScanInstalledFiles;
 var
   Lines: TArrayOfString;
@@ -97,6 +123,8 @@ begin
   if not LoadStringsFromFile(ExpandConstant('{tmp}\dependencies.txt'), Lines) then
     RaiseException(CustomMessage('ChecksumError'));
   N := -1;
+  SetArrayLength(Needed, 0);
+  SetArrayLength(Names, 0);
   for I := 0 to GetArrayLength(Lines) - 1 do begin
     Line := Lines[I];
     if Copy(Line, 1, 1) = '@' then begin
@@ -104,25 +132,52 @@ begin
       SetArrayLength(Names, N + 1);
       SetArrayLength(Hashes, N + 1);
       SetArrayLength(Needed, N + 1);
+      SetArrayLength(Unpacked, N + 1);
       Separator := Pos('|', Line);
+      if (Separator < 3) or (Copy(Line, Separator + 65, 1) <> '|') then
+        RaiseException(CustomMessage('ChecksumError'));
       Names[N] := Copy(Line, 2, Separator - 2);
-      Hashes[N] := Copy(Line, Separator + 1, MaxInt);
+      Hashes[N] := Copy(Line, Separator + 1, 64);
+      Unpacked[N] := StrToInt64(Copy(Line, Separator + 66, MaxInt));
       Needed[N] := False;
-    end else if (Line <> '') and not Needed[N] then begin
+    end else if Line <> '' then begin
+      if (N < 0) or (Copy(Line, 65, 1) <> '|') then
+        RaiseException(CustomMessage('ChecksumError'));
+      if Needed[N] then Continue;
       RelativeName := Copy(Line, 66, MaxInt);
       StringChangeEx(RelativeName, '/', '\', True);
       Target := AddBackslash(ExpandConstant('{app}')) + RelativeName;
-      if not FileExists(Target) then Needed[N] := True
-      else Needed[N] := CompareText(GetSHA256OfFile(Target), Copy(Line, 1, 64)) <> 0;
+      Needed[N] := not FileMatches(Target, Copy(Line, 1, 64));
     end;
   end;
+  if N < 0 then RaiseException(CustomMessage('ChecksumError'));
+end;
+
+function CheckSpace(const Path: String; Required: Int64): String;
+var
+  FreeBytes, TotalBytes: Int64;
+  Probe, Drive: String;
+begin
+  Result := '';
+  if Required = 0 then Exit;
+  Drive := ExtractFileDrive(Path);
+  Probe := Path;
+  while not DirExists(Probe) do begin
+    if ExtractFileDir(Probe) = Probe then Break;
+    Probe := ExtractFileDir(Probe);
+  end;
+  if not GetSpaceOnDisk64(Probe, FreeBytes, TotalBytes) then
+    Result := FmtMessage(CustomMessage('SpaceUnknown'), [Drive])
+  else if FreeBytes < Required then
+    Result := FmtMessage(CustomMessage('NeedSpace'), [IntToStr((Required + 1048575) div 1048576), Drive]);
+  Log('Required bytes on ' + Drive + ': ' + IntToStr(Required) + ', free: ' + IntToStr(FreeBytes));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   I: Integer;
-  Archive, Stage: String;
-  ExtractAny: Boolean;
+  Archive, Stage, AppDir, TempDir: String;
+  StageBytes, InstallBytes: Int64;
 begin
   Result := '';
   try
@@ -130,19 +185,19 @@ begin
       ExtractTemporaryFile('dependencies.txt');
     ScanInstalledFiles;
     ExtractionPage.Clear;
-    ExtractAny := False;
+    StageBytes := 0;
     for I := 0 to GetArrayLength(Names) - 1 do begin
       if NeedsPackage(I) then begin
         Archive := AddBackslash(ExpandConstant('{src}')) + Names[I];
         if not FileExists(Archive) then
           Result := Result + #13#10 + Names[I]
-        else if CompareText(GetSHA256OfFile(Archive), Hashes[I]) <> 0 then
+        else if not FileMatches(Archive, Hashes[I]) then
           Result := Result + #13#10 + Names[I] + CustomMessage('ReplaceFile')
         else begin
           Stage := ExpandConstant('{tmp}\component-') + IntToStr(I);
           ForceDirectories(Stage);
           ExtractionPage.Add(Archive, Stage, True);
-          ExtractAny := True;
+          StageBytes := StageBytes + Unpacked[I];
           Log('Install dependency: ' + Names[I]);
         end;
       end else Log('Reuse installed dependency: ' + Names[I]);
@@ -152,13 +207,24 @@ begin
       Log(Result);
       Exit;
     end;
-    if ExtractAny then begin
+    AppDir := ExpandConstant('{app}');
+    TempDir := ExpandConstant('{tmp}');
+    InstallBytes := StageBytes + {#AppBytes};
+    if CompareText(ExtractFileDrive(AppDir), ExtractFileDrive(TempDir)) = 0 then
+      Result := CheckSpace(AppDir, InstallBytes + StageBytes)
+    else begin
+      Result := CheckSpace(TempDir, StageBytes);
+      if Result = '' then Result := CheckSpace(AppDir, InstallBytes);
+    end;
+    if Result <> '' then Exit;
+    if StageBytes > 0 then begin
       ExtractionPage.Show;
       try
         ExtractionPage.Extract;
       finally
         ExtractionPage.Hide;
       end;
+      Result := CheckSpace(AppDir, InstallBytes);
     end;
   except
     Result := GetExceptionMessage;

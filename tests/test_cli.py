@@ -1,5 +1,9 @@
+import json
+import os
+import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import wave
 from pathlib import Path
@@ -14,9 +18,48 @@ def test_python_module_help_and_version():
         assert result.returncode == 0 and text in result.stdout
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows batch launcher")
+def test_start_cmd_checks_the_interpreter_and_preserves_paths_and_arguments(tmp_path):
+    import venv
+
+    project = tmp_path / "subtitle folder"
+    project.mkdir()
+    launcher = project / "start.cmd"
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "start.cmd", launcher)
+    command = [os.environ["COMSPEC"], "/d", "/c", "call", str(launcher), "overlay-demo", "test value"]
+    missing = subprocess.run(command, cwd=tmp_path, capture_output=True, timeout=10)
+    assert missing.returncode == 1 and b"pythonw.exe" in missing.stderr
+    venv.EnvBuilder(with_pip=False).create(project / ".venv")
+    (project / "live_subtitles.py").write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "Path('args.tmp').write_text(json.dumps(sys.argv[1:]), encoding='utf8')\n"
+        "Path('args.tmp').rename('args.json')\n", encoding="utf8")
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ("PYTHONPATH", "PYTHONHOME")}
+    subprocess.run(command, cwd=tmp_path, env=env, check=True, timeout=10)
+    actual = project / "args.json"
+    deadline = time.monotonic() + 8
+    while not actual.exists() and time.monotonic() < deadline:
+        time.sleep(.02)
+    assert json.loads(actual.read_text(encoding="utf8")) == ["overlay-demo", "test value"]
+
+
 def test_replaced_backend_flags_are_rejected():
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["live-overlay", "--asr-backend", "old"])
+
+
+@pytest.mark.parametrize("command,option", [
+    ("live-overlay", "--opac"), ("overlay-demo", "--text-opac"), ("verify-install", "--rep")])
+def test_explicit_options_cannot_be_abbreviated(command, option):
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args([command, option, "0.3"])
+
+
+def test_missing_report_folder_rejected_before_hashing(tmp_path, monkeypatch):
+    from live_subtitles.installed_assets import InstalledAssets
+
+    monkeypatch.setattr(InstalledAssets, "refresh", lambda *a, **kw: pytest.fail("hashed assets"))
+    assert cli.main(["verify-install", "--report", str(tmp_path / "missing/report.json")]) == 2
 
 
 def test_no_arguments_open_live_overlay(monkeypatch):

@@ -5,6 +5,7 @@ from typing import Any
 
 from . import artwork
 from . import settings_theme as theme
+from .commands import current_focus
 from .workarea import fit_rectangle, work_area
 
 
@@ -186,7 +187,7 @@ class Navigation:
         move_focus = False
         if self.active:
             previous = self.pages[self.active]
-            move_focus = hasattr(self.window, "focus_get") and self._owns(previous.container, self.window.focus_get())
+            move_focus = self._owns(previous.container, current_focus(self.window))
             previous.container.pack_forget()
             self.buttons[self.active].configure(style=self.ui.button_style("nav", theme.SIDEBAR))
         self.active = name

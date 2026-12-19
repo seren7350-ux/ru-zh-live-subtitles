@@ -13,7 +13,10 @@ from live_subtitles.cli import build_parser, main
 from live_subtitles.subtitles import SrtSession
 from live_subtitles.gui import app
 from live_subtitles.gui.controller import GuiEventQueue, GuiMetrics
-from live_subtitles.gui.events import FatalErrorEvent, RussianConfirmed, RussianPreview, SegmentErrorEvent, StoppedEvent, SubtitleEvent
+from live_subtitles.gui.events import (
+    FatalErrorEvent, ListeningEvent, RussianConfirmed, RussianPreview,
+    SegmentErrorEvent, StoppedEvent, SubtitleEvent,
+)
 from live_subtitles.gui.microphone_selector import MicrophoneSelectorModel
 from live_subtitles.installed_assets import InstalledAssetsReport, AssetProblem
 from live_subtitles.gui.state import SubtitleViewState
@@ -583,6 +586,20 @@ def test_stop_recovers_from_a_wedged_engine_without_closing_or_killing_the_next_
     assert not gui.state.latest_error
 
 
+def test_forced_shutdown_does_not_replace_original_failure(runtime):
+    gui, _, controller = runtime
+    gui.clock = lambda: 10.0
+    gui.start()
+    controller.events.put(FatalErrorEvent("receiver failed first", 10.))
+    gui.poll()
+    gui.clock = lambda: 46.0
+    gui.poll()
+    assert controller.terminated == 1
+    controller.running = False
+    gui.poll()
+    assert gui.state.latest_error == "receiver failed first"
+
+
 def test_close_is_nonblocking_and_uses_after(runtime: tuple[app.GuiRuntime, FakeRoot, FakeController]) -> None:
     gui, root, controller = runtime
     controller.running = True
@@ -625,31 +642,142 @@ def test_close_timeout_terminates_then_kills_and_waits_for_exit(runtime: tuple[a
     assert controller.disposed == 1
 
 
-@pytest.mark.parametrize("transition", ["next", "error", "stop", "timeout"])
-def test_no_blank_between_active_russian_and_its_translation(runtime, transition):
+@pytest.mark.parametrize("phase", ["silence", "preview", "confirmed", "backlog", "translation"])
+def test_chinese_stays_until_replaced_while_listening(runtime, phase):
     gui, _, controller = runtime
     now = 0.
     gui.clock = lambda: now
-    gui.state.set_status("Listening...")
+    controller.events.put(ListeningEvent("test", now))
     controller.events.put(SubtitleEvent(1, "Да.", "是。", .5, .1, .2, 0))
     gui._consume_events()
-    now = 5.
-    controller.events.put(RussianPreview("След", now))
+    assert gui.state.chinese_line == "是。"
+    now = 1.
+    if phase == "preview":
+        controller.events.put(RussianPreview("След", now))
+    elif phase != "silence":
+        controller.events.put(RussianConfirmed(2, "Следующее.", .5, 1., now))
+        if phase in ("backlog", "translation"):
+            controller.events.put(SegmentErrorEvent(2, phase, "failed", now))
+    gui._consume_events()
+    for now in (5., 20., 120.):
+        gui._consume_events()
+        assert gui.state.chinese_line == "是。"
+        assert gui.state.visible_ids[1] == 1
+        assert controller.metrics.displayed_subtitles == 1
+        if phase == "backlog":
+            assert "catching up" in gui.state.latest_error
+        elif phase == "translation":
+            assert "Segment 2: translation failed" in gui.state.latest_error
+
+    for text in ("Следующая", "", "Следующая фраза"):
+        controller.events.put(RussianPreview(text, now))
+        gui._consume_events()
+        assert gui.state.chinese_line == "是。"
+    assert gui.state.russian_line == "Следующая фраза"
+    index = 2 if phase in ("silence", "preview") else 3
+    controller.events.put(RussianConfirmed(index, "Следующая фраза.", 119., 120., now))
     gui._consume_events()
     assert gui.state.chinese_line == "是。"
-    controller.events.put(RussianConfirmed(2, "Следующее.", 1., 4., now))
+    controller.events.put(SubtitleEvent(index, "Следующая фраза.", "下一句。", 1., .1, .2, now))
     gui._consume_events()
-    assert gui.state.chinese_line == "是。"
-    if transition == "next":
-        controller.events.put(SubtitleEvent(2, "Следующее.", "下一句。", .5, .1, .2, now))
-    elif transition == "error":
-        controller.events.put(SegmentErrorEvent(2, "translation", "failed", now))
-    elif transition == "stop":
-        gui.state.set_status("Stopped")
+    assert gui.state.chinese_line == "下一句。"
+    assert not gui.state.latest_error
+    assert controller.metrics.displayed_subtitles == 2
+
+
+@pytest.mark.parametrize("stop_at", [0., 30.])
+def test_stop_keeps_last_pair_until_clear_or_restart(runtime, stop_at):
+    gui, _, controller = runtime
+    now = 0.
+    gui.clock = lambda: now
+    gui.start()
+    controller.events.put(ListeningEvent("test", now))
+    controller.events.put(SubtitleEvent(1, "Да.", "是。", .5, .1, .2, now, 0., .5))
+    gui._consume_events()
+    path = Path(gui.state.srt_path)
+    archived = path.read_bytes()
+    assert archived
+    now = stop_at
+    gui.stop()
+    gui._consume_events()
+    assert gui.state.stopping and gui.state.chinese_line == "是。"
+    controller.running = False
+    controller.events.put(StoppedEvent("stop", now))
+    gui._consume_events()
+    now += 3600.
+    gui._consume_events()
+    assert gui.state.status == "Stopped"
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("Да.", "是。")
+    assert controller.metrics.displayed_subtitles == 1
+    if stop_at:
+        gui.clear()
     else:
-        now += 15.
+        gui.start()
+    assert not gui.state.russian_line and not gui.state.chinese_line
+    assert path.read_bytes() == archived
+
+
+def test_stop_waits_for_receiver_tail_without_blank_or_rewinding_russian(runtime):
+    gui, _, controller = runtime
+    now = 0.
+    gui.clock = lambda: now
+    gui.start()
+    controller.events.put(ListeningEvent("test", now))
+    controller.events.put(SubtitleEvent(1, "Раз.", "一。", 1., None, None, now, 0., 1.))
     gui._consume_events()
-    assert gui.state.chinese_line == ("下一句。" if transition == "next" else "")
+    now = 30.
+    controller.events.put(RussianConfirmed(2, "Два.", 28., 30., now))
+    gui._consume_events()
+    gui.stop()
+    controller.running = False
+    controller.tail_pending = True
+    now += .02
+    gui._consume_events()
+    assert gui.state.stopping
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("Два.", "一。")
+    now += .5
+    controller.tail_pending = False
+    controller.pending_events.extend([
+        SubtitleEvent(2, "Два.", "二。", 2., None, None, now, 28., 30.),
+        StoppedEvent("done", now),
+    ])
+    gui._consume_events()
+    assert gui.state.status == "Stopped" and gui.state.visible_ids == (2, 2)
+    now += 120.
+    gui._consume_events()
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("Два.", "二。")
+    assert controller.metrics.displayed_subtitles == 2
+    assert Path(gui.state.srt_path).read_text("utf8").count("Два.\n二。") == 1
+
+
+@pytest.mark.parametrize("tail", ["preview", "failed", "fatal"])
+def test_finished_session_pairs_russian_with_last_successful_translation(runtime, tail):
+    gui, _, controller = runtime
+    now = 0.
+    gui.clock = lambda: now
+    controller.events.put(ListeningEvent("test", now))
+    controller.events.put(SubtitleEvent(1, "Да.", "是。", .5, .1, .2, now))
+    gui._consume_events()
+    now = 30.
+    if tail == "preview":
+        controller.events.put(RussianPreview("Нет", now))
+    else:
+        controller.events.put(RussianConfirmed(2, "Нет.", 29., 30., now))
+        controller.events.put(SegmentErrorEvent(2, "translation", "failed", now))
+    gui._consume_events()
+    assert gui.state.russian_line.startswith("Нет")
+    controller.events.put(FatalErrorEvent("worker died", now) if tail == "fatal" else StoppedEvent("stop", now))
+    gui._consume_events()
+    now += 120.
+    gui._consume_events()
+    assert gui.state.visible_ids == (1, 1)
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("Да.", "是。")
+    if tail == "fatal":
+        assert gui.state.latest_error == "worker died"
+    elif tail == "failed":
+        assert "translation failed" in gui.state.latest_error
+    gui.clear()
+    assert not gui.state.russian_line and not gui.state.chinese_line
 
 
 def test_late_animation_waits_for_tail_without_blocking_source_or_archive(runtime, tmp_path):
@@ -685,6 +813,7 @@ def test_burst_archives_immediately_and_drains_after_stop_without_delaying_russi
     now = [0.0]
     gui.clock = lambda: now[0]
     gui.start()
+    controller.events.put(ListeningEvent("test", now[0]))
     for i, zh in enumerate(("这是一句需要读完的较长译文。", "好。", "结束。"), 1):
         controller.events.put(SubtitleEvent(i, f"RU {i}", zh, 1.0, None, None, 0.0, i, i + 1))
     gui.poll()
@@ -694,6 +823,7 @@ def test_burst_archives_immediately_and_drains_after_stop_without_delaying_russi
     assert controller.metrics.displayed_subtitles == 1
     controller.running = False
     now[0] = 10
+    controller.events.put(StoppedEvent("done", now[0]))
     gui.poll()
     assert gui.state.visible_ids == (3, 2)
     gui.poll()
@@ -707,7 +837,8 @@ def test_burst_archives_immediately_and_drains_after_stop_without_delaying_russi
     assert controller.metrics.displayed_subtitles == 3
     now[0] += 5
     gui.poll()
-    assert gui.state.visible_ids == (3, 0)
+    assert gui.state.visible_ids == (3, 3)
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("RU 3", "结束。")
 
 
 def test_clear_discards_only_pending_display_and_does_not_replay_old_text(runtime):
@@ -859,6 +990,108 @@ def test_normal_stop_keeps_controls_stopping_until_worker_really_exits(
     assert gui.state.status == "Stopped"
     assert not gui.overlay.running
     assert gui.can_change_microphone()
+
+
+def test_dead_process_with_live_receiver_keeps_controls_and_device_locked(runtime):
+    gui, _, controller = runtime
+    gui.start()
+    controller.running = False
+    controller.tail_pending = True
+    controller.events.put(StoppedEvent("done", 1.))
+    gui.poll()
+    assert gui.state.stopping and gui.overlay.running and not gui.can_change_microphone()
+    gui.microphone_selector = Mock()
+    previous = gui.state.srt_path
+    gui.start()
+    gui.microphone_selector.validate_selection.assert_not_called()
+    assert controller.started == 1 and gui.state.srt_path == previous
+    assert not gui.state.latest_error
+    controller.tail_pending = False
+    gui.poll()
+    assert gui.state.status == "Stopped" and not gui.overlay.running and gui.can_change_microphone()
+
+
+def test_first_session_failure_survives_followup_exit_failure(runtime):
+    gui, _, controller = runtime
+    controller.events.put(FatalErrorEvent("specific inference failure", 1.))
+    controller.pending_events.append(FatalErrorEvent("unexpected process exit", 2.))
+    gui.poll()
+    assert gui.state.latest_error == "specific inference failure"
+
+
+@pytest.mark.parametrize("status", ["Ready", "Model setup required"])
+def test_retry_preflight_does_not_reveal_failed_russian_tail(runtime, status):
+    gui, _, controller = runtime
+    gui.start()
+    controller.events.put(SubtitleEvent(1, "Да.", "是。", .5, .1, .2, 1., 0., .5))
+    controller.events.put(RussianConfirmed(2, "Нет.", 1., 2., 2., "Черновик"))
+    controller.events.put(StoppedEvent("done", 3.))
+    controller.running = False
+    gui.poll()
+    assert gui.state.status == "Stopped"
+    gui.state.set_status(status)
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("Да.", "是。")
+    assert gui.state.visible_ids == (1, 1)
+    assert set(gui._caption_texts()) == {"Да.", "Нет.", "Черновик", "是。"}
+
+
+def test_caption_redaction_includes_evicted_and_queued_entries(runtime):
+    gui, _, _ = runtime
+    gui.state = SubtitleViewState(history_lines=1)
+    for i in range(1, 4):
+        gui._consume_event(SubtitleEvent(i, f"source{i}", f"translation{i}", 1., None, None, 1.))
+    gui.state.reading.advance(1.)
+    assert set(gui._caption_texts()) == {f"{kind}{i}" for i in (1, 2, 3) for kind in ("source", "translation")}
+
+
+@pytest.mark.parametrize("state,mapped,width,height,transition", [
+    ("withdrawn", False, 1, 1, False), ("iconic", True, 900, 120, False),
+    ("zoomed", True, 1920, 900, False), ("normal", True, 1, 50, False),
+    ("normal", True, 900, 1, False), ("normal", True, 900, 150, True)])
+def test_transient_or_maximized_geometry_keeps_last_valid_position(runtime, state, mapped, width, height, transition):
+    gui, root, _ = runtime
+    gui.preferences = Mock()
+    root.winfo_ismapped = lambda: True
+    root.state = lambda: "normal"
+    root.winfo_width = lambda: 900
+    root.winfo_height = lambda: 140
+    gui.overlay.windows = SimpleNamespace(transition_pending=False)
+    gui.overlay.window_rectangle = Mock(return_value=(42, 50, 900, 0))
+    gui.save_preferences()
+    root.state = lambda: state
+    root.winfo_ismapped = lambda: mapped
+    root.winfo_width = lambda: width
+    root.winfo_height = lambda: height
+    gui.overlay.windows.transition_pending = transition
+    gui.state.opacity = .3
+    gui.save_preferences()
+    gui.overlay.window_rectangle.assert_called_once()
+    values = gui.preferences.save.call_args.args[0]
+    assert values["window_rect"] == [42, 50, 900, 0] and values["opacity"] == .3
+
+
+def test_failed_preference_capture_does_not_interrupt_close(runtime):
+    gui, root, controller = runtime
+    gui.save_preferences = Mock(side_effect=RuntimeError("window unavailable"))
+    gui.close()
+    assert controller.stop_reasons == ["window closed"] and root.after_calls[-1][1] == gui._poll_close
+
+
+def test_reset_geometry_waits_for_layout_and_stops_after_close(runtime):
+    gui, root, _ = runtime
+    scheduled = []
+    root.after_idle = scheduled.append
+    root.winfo_x = root.winfo_y = lambda: 1
+    gui.overlay = Mock()
+    gui.save_preferences = Mock()
+    gui.restore_defaults("More")
+    scheduled.pop(0)()
+    gui.overlay.restore_geometry.assert_called_once()
+    gui.overlay.set_position.assert_not_called()
+    gui.closing = True
+    scheduled.pop(0)()
+    gui.overlay.set_position.assert_not_called()
+    gui.save_preferences.assert_not_called()
 
 
 def test_periodic_gui_failure_preserves_poll_timer(runtime, monkeypatch):
@@ -1033,7 +1266,7 @@ def test_primary_lease_released_when_gui_initialization_fails(
     released: list[bool] = []
     lease = SimpleNamespace(primary=True, close=lambda: released.append(True))
     monkeypatch.setattr(single_instance, "acquire_instance", lambda **_: lease)
-    monkeypatch.setattr(cli, "configure_diagnostic_logging", lambda: None)
+    monkeypatch.setattr(cli, "configure_diagnostic_logging", lambda **kwargs: None)
 
     def fail_tk(_state, _controller, args):
         assert args.instance_lease is lease
@@ -1287,6 +1520,9 @@ def test_missing_audio_timing_is_not_replaced_by_translation_completion(runtime)
     gui.poll()
     assert Path(gui.state.srt_path).read_bytes() == b""
     assert gui.state.srt_error and controller.running
+    controller.events.put(SubtitleEvent(2, "Дальше", "继续", 1., .1, .2, 10_000., 1., 2.))
+    gui.poll()
+    assert "继续" in Path(gui.state.srt_path).read_text("utf8")
 
 
 def test_unwritable_logs_folder_is_nonfatal_and_does_not_open_a_file(runtime, tmp_path, monkeypatch):

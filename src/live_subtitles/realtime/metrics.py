@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Sequence
@@ -33,7 +34,9 @@ class AudioBlock:
         samples = samples.reshape(-1)
         if not np.isfinite(samples).all():
             raise ValueError("AudioBlock samples must be finite.")
-        copied = np.ascontiguousarray(samples).copy()
+        # Shared-mode conversion and input processing can overshoot full scale.
+        # Clip only the owned copy, after rejecting non-finite callback data.
+        copied = np.clip(samples, -1.0, 1.0)
         copied.setflags(write=False)
         object.__setattr__(self, "samples", copied)
 
@@ -90,6 +93,7 @@ class TimingAccumulator:
         self.total = 0.0
         self.maximum = 0.0
         self._samples: deque[float] = deque(maxlen=max_samples)
+        self._lock = threading.Lock()
 
     @property
     def retained_count(self) -> int:
@@ -98,21 +102,19 @@ class TimingAccumulator:
     def add(self, value: float) -> None:
         if not math.isfinite(value) or value < 0:
             raise ValueError("Timing values must be finite and non-negative.")
-        self.count += 1
-        self.total += value
-        self.maximum = max(self.maximum, value)
-        self._samples.append(value)
+        with self._lock:
+            self.count += 1
+            self.total += value
+            self.maximum = max(self.maximum, value)
+            self._samples.append(value)
 
     def summary(self) -> tuple[float, float, float, float, float]:
-        if self.count == 0:
+        with self._lock:
+            count, total, maximum = self.count, self.total, self.maximum
+            samples = tuple(self._samples)
+        if count == 0:
             return 0.0, 0.0, 0.0, 0.0, 0.0
-        return (
-            self.total,
-            self.total / self.count,
-            percentile(self._samples, 50.0),
-            percentile(self._samples, 95.0),
-            self.maximum,
-        )
+        return total, total / count, percentile(samples, 50.0), percentile(samples, 95.0), maximum
 
 
 @dataclass(frozen=True)

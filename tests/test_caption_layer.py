@@ -253,6 +253,61 @@ def test_borderless_transition_recreates_popup_only_after_explicit_resume(surfac
     assert layer._bitmap.paint.call_args.args[2] == (line("Changed while switching"),)
 
 
+@pytest.mark.parametrize("idle", [1, 2])
+@pytest.mark.parametrize("change", ["close", "suspend", "resume", "unmap", "resize", "empty"])
+def test_idle_mapping_rechecks_owner_popup_and_frame(surface, monkeypatch, idle, change):
+    layer, root, geometry, native = surface
+    original = Window.update_idletasks
+    popups = []
+
+    def dispatch(popup):
+        original(popup)
+        popups.append(popup)
+        if len(popups) != idle:
+            return
+        if change == "close":
+            layer.close()
+        elif change in ("suspend", "resume"):
+            layer.prepare_window_change()
+            layer.sync_window(resume=change == "resume")
+        elif change == "unmap":
+            root.window_state = "iconic"
+            layer.sync_window()
+        elif change == "resize":
+            geometry[0] = 720
+            layer.render([line("new")], offsets=(0,), size=(720, 160), opacity=1)
+        else:
+            layer.render([], offsets=(), size=(600, 160), opacity=1)
+
+    monkeypatch.setattr(Window, "update_idletasks", dispatch)
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
+    assert not layer._syncing and len(popups) <= 4
+    if change in ("suspend", "close"):
+        assert layer.window is None and not popups[0].exists
+    elif change in ("unmap", "empty"):
+        assert not layer.window.visible
+        if idle == 1:
+            assert not native and "deiconify" not in layer.window.calls
+    elif change == "resume":
+        assert layer.window.visible and layer.window is not popups[0]
+    else:
+        assert layer.window.visible and layer._painted_size == (720, 160)
+        assert layer._bitmap.paint.call_args.args[2] == (line("new"),)
+        if idle == 1:
+            assert layer._bitmap.paint.call_count == 1
+
+
+def test_caption_cursor_survives_recreation_and_resets(surface):
+    layer, _, _, _ = surface
+    layer.set_cursor("size_we")
+    layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)
+    layer.prepare_window_change()
+    layer.sync_window(resume=True)
+    assert ("configure", {"cursor": "size_we"}) in layer.window.calls
+    layer.set_cursor("")
+    assert layer.window.calls[-1] == ("configure", {"cursor": ""})
+
+
 def test_native_hidden_popup_restores_even_when_tk_state_is_normal(surface):
     layer, root, _geometry, _native = surface
     layer.render([line()], offsets=(0,), size=(600, 160), opacity=1)

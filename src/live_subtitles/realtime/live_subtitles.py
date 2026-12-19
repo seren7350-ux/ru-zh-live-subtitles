@@ -130,10 +130,10 @@ class LiveTerminalSession:
         try:
             vad_result = self.vad_session.run()
         finally:
-            self.processor.finish()
+            self.processor.finish(deadline=self.vad_session.shutdown_deadline)
         errors = list(vad_result.errors)
         if self.processor.fatal_error and self.processor.fatal_error not in "\n".join(errors):
-            errors.append(self.processor.fatal_error)
+            errors.insert(0, self.processor.fatal_error)
         return LiveTerminalResult(
             vad=vad_result,
             subtitles=self.processor.results,

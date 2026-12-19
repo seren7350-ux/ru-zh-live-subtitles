@@ -255,6 +255,7 @@ class SubtitleOverlay:
         self._drag_origin: tuple[int, int] | None = None
         self._drag_moved = False
         self._focus_recovery_ready = True
+        self._context_pressed = False
         self._initial_fit_pending = True
         self._resize_session: ResizeSession | None = None
         self._window_width = max(640, int(self.root.winfo_screenwidth() * 0.8))
@@ -467,6 +468,7 @@ class SubtitleOverlay:
     def _bind_interactions_once(self) -> None:
         # A Toplevel bindtag naturally receives descendant events. Binding every
         # child as well would toggle twice (open, then immediately withdraw).
+        self.root.bind("<ButtonPress-3>", self._begin_context_request)
         self.root.bind("<ButtonRelease-3>", self._on_context_request)
         self.root.bind("<Motion>", self._update_resize_cursor)
         self.root.bind("<Leave>", self._clear_resize_cursor)
@@ -498,12 +500,23 @@ class SubtitleOverlay:
                 "<B1-Motion>": self._pointer_drag,
                 "<ButtonRelease-1>": self._end_pointer_action,
                 "<Double-Button-1>": self._toggle_toolbar_event,
+                "<ButtonPress-3>": self._begin_context_request,
                 "<ButtonRelease-3>": self._on_context_request,
                 "<Motion>": self._update_resize_cursor,
                 "<Leave>": self._clear_resize_cursor,
             })
 
+    def _begin_context_request(self, _event: Any) -> None:
+        # A deferred FocusOut may rearm recovery while the button is down.
+        # Only the matching release should toggle the settings window.
+        self._context_pressed = True
+        self._suppress_focus_recovery()
+
     def _on_context_request(self, _event: Any) -> None:
+        self._context_pressed = False
+        # A fast click can finish before the previous FocusOut is dispatched.
+        # Suppress that activation before its queued recovery reopens Settings.
+        self.root.after_idle(self._suppress_focus_recovery)
         self.toggle_settings_panel()
 
     def _on_root_map(self, event: Any) -> None:
@@ -519,38 +532,44 @@ class SubtitleOverlay:
 
     def _on_root_unmap(self, event: Any) -> None:
         if event.widget is self.root:
+            self._context_pressed = False
             self._sync_caption_window()
 
     def _on_root_focus(self, event: Any) -> None:
         if event.widget is self.root:
             self.root.after_idle(self._sync_caption_window)
-            if getattr(self, "_focus_recovery_ready", True):
-                self._recover_controls()
+            # A click can deliver FocusIn before ButtonPress. Let the pointer
+            # handler distinguish a drag from an explicit taskbar activation.
+            self.root.after_idle(self._recover_controls)
 
     def _on_root_focus_out(self, event: Any) -> None:
         if event.widget is self.root:
             self._focus_recovery_ready = True
 
     def _suppress_focus_recovery(self) -> None:
-        # Withdrawing Settings can return focus directly to the invisible root.
-        # Respect dismissal until a later activation or explicit reveal.
+        # Let the pointer gesture decide what to show. Dismissing Settings
+        # can also return focus directly to the invisible root.
         self._focus_recovery_ready = False
 
     def _sync_caption_window(self) -> None:
         self.windows.sync_caption()
 
     def _recover_controls(self) -> None:
-        if self.closing or self.windows.transition_pending:
+        if (self.closing or self.windows.transition_pending or self._dragging or self._context_pressed
+                or self._resize_session is not None or not self._focus_recovery_ready):
             return
         if self.state.opacity > 0 and self.state.toolbar_visible:
             return
         panel = self._existing_settings_panel()
+        if panel is not None and panel.is_visible():
+            return
         if panel is None:
+            # A new Tk Toplevel can already report "normal" before show()
+            # synchronizes the reader, window chrome and work area.
             panel = self._create_settings_panel()
-        if not panel.is_visible():
-            if self.state.opacity == 0 and hasattr(panel, "select_page"):
-                panel.select_page("Appearance")
-            panel.show()
+        elif self.state.opacity == 0 and hasattr(panel, "select_page"):
+            panel.select_page("Appearance")
+        panel.show()
 
     def _sync_taskbar(self) -> None:
         self.windows.sync_taskbar()
@@ -560,6 +579,7 @@ class SubtitleOverlay:
         if self.closing:
             return
         self.windows.reveal()
+        self._context_pressed = False
         self._focus_recovery_ready = True
         self._recover_controls()
 
@@ -588,11 +608,17 @@ class SubtitleOverlay:
             direction = self._resize_session.direction
         else:
             direction = None if self._pointer_on_control(event) else self._resize_direction_for_event(event)
-        self.root.configure(cursor=RESIZE_CURSORS.get(direction or "", ""))
+        self._set_resize_cursor(RESIZE_CURSORS.get(direction or "", ""))
+
+    def _set_resize_cursor(self, cursor: str) -> None:
+        self.root.configure(cursor=cursor)
+        setter = getattr(self.subtitle_view, "set_cursor", None)
+        if setter is not None:
+            setter(cursor)
 
     def _clear_resize_cursor(self, _event: Any = None) -> None:
         if self._resize_session is None:
-            self.root.configure(cursor="")
+            self._set_resize_cursor("")
 
     def _begin_drag(self, event: Any) -> None:
         if self._resize_direction_for_event(event) is not None:
@@ -629,6 +655,7 @@ class SubtitleOverlay:
         self._resize_session = None
         if self.closing or self._pointer_on_control(event):
             return
+        self._suppress_focus_recovery()
         self.windows.activate_from_pointer()
         self._begin_resize(event)
         if self._resize_session is None:
@@ -682,7 +709,7 @@ class SubtitleOverlay:
             window_width=int(self.root.winfo_width()),
             window_height=int(self.root.winfo_height()),
         )
-        self.root.configure(cursor=RESIZE_CURSORS[direction])
+        self._set_resize_cursor(RESIZE_CURSORS[direction])
 
     def _resize_drag(self, event: Any) -> None:
         session = self._resize_session
@@ -702,7 +729,7 @@ class SubtitleOverlay:
             self.root.geometry(f"{width}x{height}+{x}+{y}")
         except (self.tk.TclError, ValueError):
             self._resize_session = None
-            self.root.configure(cursor="")
+            self._set_resize_cursor("")
 
     def _end_pointer_action(self, event: Any) -> None:
         self._dragging = False
@@ -799,8 +826,10 @@ class SubtitleOverlay:
         self.closing = closing
         if snapshot == self._session_controls:
             self.renderer.render_captions(self.state)
-            if self.settings_panel is not None and self.state.settings_visible:
-                self.settings_panel.refresh_reader()
+            if self.settings_panel is not None:
+                panel = self._existing_settings_panel()
+                if self.state.settings_visible and panel is not None and panel.is_visible():
+                    panel.refresh_reader()
         else:
             self._session_controls = snapshot
             self.render()
@@ -893,6 +922,7 @@ class SubtitleOverlay:
             return
         self._dragging = False
         self._resize_session = None
+        self._set_resize_cursor("")
         self.state.borderless = not self.state.borderless
         self.windows.begin_decoration_change(self.render)
 

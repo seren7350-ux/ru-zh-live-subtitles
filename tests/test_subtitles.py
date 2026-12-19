@@ -133,6 +133,22 @@ def test_same_size_replacement_or_same_timestamp_edit_is_not_appended_to(tmp_pat
     assert session.path.read_bytes() == contents
 
 
+def test_one_invalid_timestamp_does_not_disable_either_archive(tmp_path):
+    from live_subtitles.subtitles import CaptionArchive
+
+    failures = []
+    archive = CaptionArchive(tmp_path, failures.append)
+    for translation in (None, "中文"):
+        archive.save(1, 0., .4, "Первая", translation)
+        archive.save(2, .4, .40001, "Ошибка", translation)
+        archive.save(3, .4, .9, "Последняя", translation)
+    for target in (archive.source, archive.bilingual):
+        text = target.path.read_text("utf8")
+        assert "Ошибка" not in text and "Последняя" in text
+        assert "\n\n2\n" in text
+    assert not failures
+
+
 def test_completed_cue_survives_abrupt_application_exit(tmp_path: Path) -> None:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")

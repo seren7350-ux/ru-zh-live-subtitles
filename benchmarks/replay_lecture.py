@@ -8,20 +8,18 @@ Use PYTHONPATH to choose the application checkout under test.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import sys
 import threading
 import time
 from dataclasses import asdict
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pyarrow.parquet as pq
 
 from live_subtitles.realtime.live_subtitles import LiveTerminalSession
-from live_subtitles.realtime.vad_model import CHUNK_SAMPLES, SAMPLE_RATE, SileroOnnxVad
+from live_subtitles.realtime.vad_model import CHUNK_SAMPLES, SAMPLE_RATE
 from live_subtitles.subtitles import SrtSession
 
 REVISION = "a25340ff06f52197571e93bed55435d57f4825ca"

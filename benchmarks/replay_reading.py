@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 from live_subtitles.gui.reading import (
     CATCHUP_RATE,
+    NORMAL_RATE,
     WAIT_LIMIT,
     ReadingQueue,
     reading_seconds,
@@ -88,7 +89,7 @@ class Trial(ReadingQueue):
     """Counterfactual changes to the shipped queue, for comparing individual decisions."""
 
     def __init__(self, mode):
-        super().__init__()
+        super().__init__(retain_current=True)
         self.mode = mode
         self.rate = 5.5
 
@@ -135,7 +136,7 @@ def replay(cues, mode, width_units):
     groups = []
     now = 0.0
     pos = 0
-    while pos < len(cues) or q.pending or q.current:
+    while pos < len(cues) or q.pending:
         now = round(now + 0.05, 2)
         end = bisect_right(arrivals, now, pos)
         for cue in cues[pos:end]:
@@ -198,14 +199,12 @@ def replay(cues, mode, width_units):
             times.append(now)
             pages.append(ids)
             last_ids = ids
-        # Legacy lines stay up until replacement. Bound observation of the final cue.
-        if (
-            mode in ("immediate", "upstream")
-            and not q.pending
-            and pos < len(cues)
-            and q.current
-        ):
+        if not q.pending and pos < len(cues):
             now = max(now, (math.ceil(arrivals[pos] * 20) - 1) / 20)
+    # End observation after the historical final-cue window. No GUI expiry
+    # event is needed to account for the last page's reading time.
+    if q.current:
+        times.append(q.started + reading_seconds(q.units, NORMAL_RATE) + 3.0)
     dwell = {}
     for start, stop, page in zip(times, times[1:], pages):
         needs = [

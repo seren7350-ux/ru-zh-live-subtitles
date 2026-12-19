@@ -2,8 +2,11 @@ from pathlib import Path
 import importlib
 import json
 import os
+import re
 import struct
+import sys
 import tomllib
+import uuid
 from zipfile import ZipFile
 import pytest
 
@@ -19,10 +22,62 @@ def test_offline_installer_has_one_entry_and_reuses_verified_packages():
     script = (ROOT/"packaging/offline.iss").read_text("utf8")
     assert "8773A11B-6B74-42AF-85AF-CAD43EB946CF" in script
     assert "SetupArchitecture=x64" in script
-    assert "GetSHA256OfFile(Target)" in script and "GetSHA256OfFile(Archive)" in script
+    assert "GetSHA256OfFile(Path)" in script
+    assert "FileMatches(Target," in script and "FileMatches(Archive," in script
+    assert "GetSpaceOnDisk64" in script and "InstallBytes + StageBytes" in script
+    assert script.index("CheckSpace(TempDir") < script.index("ExtractionPage.Extract")
     assert "PrepareToInstall" in script and "ArchiveExtraction=full" in script
     assert "ru-zh-subtitles-console" not in script.split("[Files]")[1]
     assert set(ROOT.glob("start*.cmd")) == {ROOT/"start.cmd"}
+
+
+def test_version_and_download_links_match_both_languages():
+    from live_subtitles import __version__
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]
+    assert project["version"] == __version__
+    exe = f"RuZhSubtitles-{__version__}-Setup-x64.exe"
+    readme = (ROOT / "README.md").read_text("utf8")
+    links = re.findall(r"\((https://[^)]+/releases/download/[^)]+-Setup-x64.exe)\)", readme)
+    expected = f"https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v{__version__}/{exe}"
+    assert links == [expected, expected]
+    assert (ROOT / "docs/model-assets-setup.md").read_text("utf8").count(exe) == 3
+    assert (ROOT / "docs/development.md").read_text("utf8").startswith(f"# {__version__} ")
+
+
+def test_packaging_declares_optional_frozen_dependencies():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]
+    deps = project["optional-dependencies"]["packaging"]
+    assert {"pyinstaller", "typing_extensions", "pyyaml"} <= {d.partition("==")[0].lower() for d in deps}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows kernel objects")
+def test_frozen_process_mutex_survives_until_last_process_handle_closes(monkeypatch):
+    import ctypes
+    from ctypes import wintypes
+
+    monkeypatch.syspath_prepend(str(ROOT / "packaging"))
+    entry = importlib.import_module("entrypoint")
+    script = (ROOT / "packaging/offline.iss").read_text("utf8")
+    assert f"AppMutex={entry.APP_MUTEX}" in script.splitlines()
+    monkeypatch.setattr(entry, "APP_MUTEX", entry.APP_MUTEX + "." + uuid.uuid4().hex)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.OpenMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    def running():
+        handle = kernel.OpenMutexW(0x00100000, False, entry.APP_MUTEX)  # SYNCHRONIZE
+        if handle:
+            kernel.CloseHandle(handle)
+        return bool(handle)
+
+    assert not running()
+    with entry.running_application():
+        with entry.running_application():
+            assert running()
+        assert running()
+    assert not running()
 
 
 def test_shell_icon_matches_ui_at_each_resolution(tmp_path, monkeypatch):
@@ -106,3 +161,76 @@ def test_locked_model_set_and_runtime_are_consistent(monkeypatch):
     assert not any("raw_" in path for path in files)
     deps = tomllib.loads((ROOT/"pyproject.toml").read_text())["project"]["dependencies"]
     assert all(not d.startswith(("torch", "ctranslate2", "transformers")) for d in deps)
+
+
+@pytest.fixture
+def stage_source(tmp_path, monkeypatch):
+    load_builder(monkeypatch)
+    stage = importlib.import_module("stage_assets")
+    asr, mt, vad = (tmp_path / name for name in ("asr", "mt", "vad"))
+    for folder in (asr, mt, vad):
+        folder.mkdir()
+    for path in (asr/"LICENSE", asr/"LICENSE-APACHE-2.0", asr/"NOTICE", mt/"LICENSE.txt",
+                 vad/"LICENSE", tmp_path/"llama.txt", mt/"model.gguf"):
+        path.write_bytes(b"source")
+    cpu, gpu = tmp_path / "llama.zip", tmp_path / "vulkan.zip"
+    with ZipFile(cpu, "w") as archive:
+        for name in sorted(stage.LLAMA_BINARIES | {"ggml-cpu-x64.dll"}):
+            archive.writestr("upstream/" + name, b"binary")
+    with ZipFile(gpu, "w") as archive:
+        archive.writestr("upstream/ggml-vulkan.dll", b"source")
+    fingerprint = stage.digest(mt / "model.gguf")
+    lock = {"files": {"mt/model.gguf": [6, fingerprint]}, "llama_archive_sha256": stage.digest(cpu),
+            "vulkan_archive_sha256": stage.digest(gpu), "vulkan_backend_sha256": fingerprint}
+    monkeypatch.setattr(stage, "_asset_lock", lambda: lock)
+    dest = tmp_path / "out" / "assets"
+    monkeypatch.setattr(sys, "argv", ["stage_assets", str(asr), str(mt), str(vad), str(cpu),
+                                      str(tmp_path / "llama.txt"), str(dest), "--vulkan-zip", str(gpu)])
+    return stage, lock, dest
+
+
+@pytest.mark.parametrize("bad_hash", ["vulkan_archive_sha256", "vulkan_backend_sha256"])
+def test_invalid_backend_stops_before_model_copy(stage_source, monkeypatch, bad_hash):
+    stage, lock, dest = stage_source
+    lock[bad_hash] = "0" * 64
+    monkeypatch.setattr(stage.shutil, "copyfile", lambda *args: pytest.fail("copied a model"))
+    with pytest.raises(ValueError, match="Vulkan"):
+        stage.main()
+    assert not list(dest.parent.iterdir())
+
+
+def test_staging_failure_leaves_no_partial_assets_and_can_retry(stage_source):
+    stage, lock, dest = stage_source
+    checksum = lock["files"]["mt/model.gguf"][1]
+    lock["files"]["mt/model.gguf"][1] = "0" * 64
+    with pytest.raises(ValueError, match="fingerprint"):
+        stage.main()
+    assert not list(dest.parent.iterdir())
+    lock["files"]["mt/model.gguf"][1] = checksum
+    stage.main()
+    entries = json.loads((dest / "manifest.json").read_text("utf8"))["files"]
+    assert all(stage.digest(dest / e["path"]) == e["sha256"] for e in entries)
+    assert (dest.parent / "accelerators/ggml-vulkan.dll").read_bytes() == b"source"
+    assert not (dest / "llama/ggml-vulkan.dll").exists()
+    with pytest.raises(SystemExit):
+        stage.main()
+
+
+def test_failed_final_directory_rename_rolls_back_only_new_backend(stage_source, monkeypatch):
+    stage, _, dest = stage_source
+    keep = dest.parent / "accelerators/keep.txt"
+    keep.parent.mkdir(parents=True)
+    keep.write_bytes(b"keep")
+    rename = Path.rename
+
+    def fail_final(path, target):
+        if target == dest:
+            raise PermissionError("busy")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", fail_final)
+    with pytest.raises(PermissionError, match="busy"):
+        stage.main()
+    assert not dest.exists()
+    assert list(keep.parent.iterdir()) == [keep] and keep.read_bytes() == b"keep"
+    assert not list(dest.parent.glob(".stage-*"))

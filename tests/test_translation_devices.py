@@ -124,6 +124,7 @@ def test_shared_machine_does_not_override_offline_server_options(vulkan):
     executable = Path("app/assets/llama/llama-server.exe")
     original = {"LLAMA_ARG_LOG_FILE": "elsewhere.log", "llama_arg_device": "Vulkan5",
                 "LLAMA_ARG_MODEL": "unrelated.gguf", "GGML_BACKEND_PATH": "stale.dll",
+                "LLAMA_API_KEY": "unrelated", "hf_token": "private", "HUGGING_FACE_HUB_TOKEN": "other",
                 "GGML_VK_KEEPALIVE": "0", "SystemRoot": "windows"}
     env = devices.backend_environment(executable, original, vulkan=vulkan)
     expected = {"SystemRoot": "windows", "GGML_VK_KEEPALIVE": "0"}
@@ -142,6 +143,8 @@ def test_cpu_command_never_loads_external_backend(monkeypatch):
     assert args[args.index("--device") + 1] == "none"
     assert args[args.index("-ngl") + 1] == "0"
     assert "GGML_BACKEND_PATH" not in launch.call_args.kwargs["env"]
+    assert "--api-key" not in args and server._key not in args
+    assert launch.call_args.kwargs["env"]["LLAMA_API_KEY"] == server._key
 
 
 def test_rejected_prompt_does_not_disable_gpu_or_restart_server(monkeypatch):

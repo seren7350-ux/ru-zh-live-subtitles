@@ -123,6 +123,11 @@ class SingleLineSubtitleView:
         if self._hit_layer is not None:
             self._hit_layer.set_hit_enabled(opacity == 0)
 
+    def set_cursor(self, cursor: str) -> None:
+        for layer in (self._layer, self._hit_layer):
+            if layer is not None:
+                layer.set_cursor(cursor)
+
     def sync_window(self, *, resume: bool = True) -> None:
         if self._layer is not None and not self._destroyed:
             assert self._hit_layer is not None

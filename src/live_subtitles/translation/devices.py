@@ -105,8 +105,9 @@ def backend_path(executable: Path) -> Path:
 
 def backend_environment(executable: Path, env: dict[str, str], *, vulkan: bool) -> dict[str, str]:
     """Keep user Vulkan driver settings, isolate llama.cpp options from unrelated tools."""
+    private = {"GGML_BACKEND_PATH", "LLAMA_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"}
     child = {key: value for key, value in env.items()
-             if key.upper() != "GGML_BACKEND_PATH" and not key.upper().startswith("LLAMA_ARG_")}
+             if key.upper() not in private and not key.upper().startswith("LLAMA_ARG_")}
     if vulkan:
         child["GGML_BACKEND_PATH"] = str(backend_path(executable))
     return child

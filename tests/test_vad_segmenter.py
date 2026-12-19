@@ -75,6 +75,57 @@ def test_middle_hysteresis_extends_the_current_speech_boundary() -> None:
     assert results[0].end_sample == 2560
 
 
+@pytest.mark.parametrize("padding", [0, 100])
+def test_dip_before_sustained_soft_speech_does_not_backdate_the_cut(padding):
+    vad = segmenter(min_silence_ms=600, speech_pad_ms=padding, pre_roll_ms=250)
+    speech = [0.9] * 10 + [0.1] + [0.4] * 21
+    assert not feed(vad, speech + [0.1])
+    cue, = feed(vad, [0.1] * 19)
+    assert cue.end_sample == len(speech) * 512 + padding * 16
+    feed(vad, [0.9] * 4)
+    following, = vad.flush()
+    assert following.start_sample >= cue.end_sample
+
+
+@pytest.mark.parametrize("position", [1, 3])
+def test_isolated_ambiguous_frame_preserves_the_normal_pause(position):
+    vad = segmenter(min_silence_ms=128, speech_pad_ms=96)
+    pause = [0.1] * 5
+    pause[position] = 0.4
+    cue, = feed(vad, [0.9] * 4 + pause)
+    assert cue.end_sample == 7 * 512
+
+
+@pytest.mark.parametrize("resumed", [[.5], [.35, .1, .35], [.4, .4]])
+def test_strong_or_accumulated_soft_speech_cancels_only_its_own_pause(resumed):
+    vad = segmenter(min_silence_ms=128, speech_pad_ms=32)
+    before = [0.9] * 4 + [.1] + resumed
+    assert not feed(vad, before)
+    assert vad.endpoint.temp_end == 0
+    cue, = feed(vad, [.1, .1, .4, .1, .1])
+    assert cue.end_sample == (len(before) + 1) * 512
+
+
+def test_late_isolated_spike_does_not_merge_two_sentences():
+    vad = segmenter(min_silence_ms=600, speech_pad_ms=100, pre_roll_ms=250)
+    pause = [.1] * 24
+    pause[8] = .48
+    first, = feed(vad, [.9] * 10 + pause + [.9] * 8)
+    second, = vad.flush()
+    assert first.end_sample == 10 * 512 + 1600
+    assert second.start_sample >= first.end_sample
+
+
+def test_audio_segment_does_not_freeze_or_share_input():
+    from live_subtitles.realtime.segmenter import AudioSegment
+
+    source = CHUNK.copy()
+    segment = AudioSegment(source, 0, 512, 0., .032, False)
+    source[:] = 0
+    assert not segment.samples.flags.writeable
+    np.testing.assert_array_equal(segment.samples, CHUNK)
+
+
 def test_maximum_length_forces_split_and_keeps_following_audio() -> None:
     vad = segmenter(
         pre_roll_ms=32,

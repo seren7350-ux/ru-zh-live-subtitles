@@ -10,6 +10,8 @@ from pathlib import Path
 from uuid import uuid4
 from collections.abc import Callable
 
+from .diagnostic_logging import diagnostic_logger
+
 
 def _milliseconds(seconds: float | None) -> int:
     if seconds is None or not math.isfinite(seconds) or seconds < 0:
@@ -126,8 +128,10 @@ class SrtSession:
 class CaptionArchive:
     """Paired source and bilingual SRT files with independent failure handling."""
 
-    def __init__(self, directory: Path, on_failure: Callable[[bool], None]) -> None:
+    def __init__(self, directory: Path, on_failure: Callable[[bool], None],
+                 *, on_invalid: Callable[[], None] | None = None) -> None:
         self.on_failure = on_failure
+        self.on_invalid = on_invalid
         self.bilingual: SrtSession | None = None
         self.source: SrtSession | None = None
         try:
@@ -150,7 +154,13 @@ class CaptionArchive:
             return
         try:
             target.append(index, start, end, russian, chinese or "")
-        except (ValueError, OSError):
+        except ValueError:
+            # Validation happens before opening the file. Only this cue is bad.
+            diagnostic_logger().warning("Skipped invalid SRT cue; segment=%d source_only=%s",
+                                        index, chinese is None)
+            if self.on_invalid is not None:
+                self.on_invalid()
+        except OSError:
             if chinese is None:
                 self.source = None
             else:

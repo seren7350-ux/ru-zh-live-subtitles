@@ -2,7 +2,7 @@
 import time
 
 from ..asr.native_cpu import NativeCpuRecognizer
-from ..installed_assets import InstalledAssets, asset_directory
+from ..installed_assets import InstalledAssets, InstalledAssetsReport, asset_directory
 from ..realtime.native_segments import NativeSegmenter
 from ..translation.hy_mt import HyTranslator
 from .base import PipelinePrepareMetrics, PipelineTranslationError
@@ -18,10 +18,14 @@ class UnifiedPipeline:
         self.translator: HyTranslator | None = None
         self.prepare_metrics = None
 
-    def prepare(self, on_progress=None):
+    def prepare(self, on_progress=None, *, verified_assets: InstalledAssetsReport | None = None):
         if self.prepare_metrics is not None:
             return self.prepare_metrics
-        report = InstalledAssets(self.directory).refresh(verify=True)
+        # verify-install has just hashed these same files for its JSON report.
+        # A size-only snapshot or a report from another installation cannot qualify.
+        report = verified_assets
+        if report is None or not report.verified or report.model_root != self.directory.resolve():
+            report = InstalledAssets(self.directory).refresh(verify=True)
         if not report.ready:
             missing = ", ".join(e.model_id for e in report.missing_models)
             raise RuntimeError(f"Offline installation is incomplete or damaged: {missing}")

@@ -141,6 +141,7 @@ class SegmentProcessor:
         self._cached: tuple[int, str, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
         self._accepting = False
+        self._abandoned = False
         self._fatal_error: str | None = None
         # Keep the caption through result callbacks so errors can redact it.
         self._active_sensitive_text: tuple[str, ...] = ()
@@ -160,7 +161,8 @@ class SegmentProcessor:
 
     @property
     def results(self) -> tuple[LiveSubtitleResult, ...]:
-        return tuple(self._results)
+        with self._available:
+            return tuple(self._results)
 
     @property
     def fatal_error(self) -> str | None:
@@ -192,7 +194,8 @@ class SegmentProcessor:
         if self._cached and self._cached[:2] == (index, source):
             return
         self._active_sensitive_text = (source,)
-        self._pretranslations += 1
+        with self._available:
+            self._pretranslations += 1
         try:
             text, metrics = self.pipeline.translate_text(source, speculative=True)
         except PipelineTranslationError:
@@ -240,7 +243,8 @@ class SegmentProcessor:
         cached, self._cached = self._cached, None
         try:
             if cached and cached[:2] == (item.index, russian_text):
-                self._hits += 1
+                with self._available:
+                    self._hits += 1
                 chinese_text, translation_metrics = cached[2:]
             else:
                 chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
@@ -293,6 +297,14 @@ class SegmentProcessor:
         )
 
     def _record_result(self, result: LiveSubtitleResult) -> None:
+        with self._available:
+            if self._abandoned:
+                return
+            self._record_metrics(result)
+        if self.on_result is not None:
+            self.on_result(result)
+
+    def _record_metrics(self, result: LiveSubtitleResult) -> None:
         self._results.append(result)
         if result.succeeded:
             self._successful += 1
@@ -306,8 +318,6 @@ class SegmentProcessor:
             self._russian_latencies.add(result.russian_latency_seconds)
         if result.chinese_latency_seconds is not None:
             self._chinese_latencies.add(result.chinese_latency_seconds)
-        if self.on_result is not None:
-            self.on_result(result)
 
     def _worker(self) -> None:
         diagnostic_logger().info("Subtitle processing worker started")
@@ -322,7 +332,9 @@ class SegmentProcessor:
                 with self._available:
                     self._available.wait_for(ready, timeout=1.0 if poll_runtime else None)
                     item = self._pending.popleft() if self._pending else None
-                    if item is None and not self._accepting:
+                    if item is not None:
+                        self._dequeued += 1
+                    elif not self._accepting:
                         return
                     candidate, self._candidate = self._candidate, None
                 if item is None:
@@ -332,22 +344,21 @@ class SegmentProcessor:
                         # Never hold the VAD queue lock while talking to the backend.
                         poll_runtime()
                     continue
-                self._dequeued += 1
                 result = self._process(item)
                 self._record_result(result)
         except Exception as exc:
-            diagnostic_logger().exception(
-                "Subtitle processing worker failed; processed_segments=%d", self._dequeued,
-                extra={"sensitive_text": self._active_sensitive_text},
-            )
-            self._fatal_error = sanitize_diagnostic_text(
-                f"Subtitle processing worker failed ({type(exc).__name__}): {exc}",
-                sensitive_text=self._active_sensitive_text,
-            )
             self.fatal_event.set()
             with self._available:
                 self._accepting = False
                 self._pending.clear()
+            diagnostic_logger().exception(
+                "Subtitle processing worker failed; processed_segments=%d", self._dequeued,
+                extra={"sensitive_text": self._active_sensitive_text},
+            )
+            self._fatal_error = self._fatal_error or sanitize_diagnostic_text(
+                f"Subtitle processing worker failed ({type(exc).__name__}): {exc}",
+                sensitive_text=self._active_sensitive_text,
+            )
         finally:
             self._active_sensitive_text = ()
             self._cached = None
@@ -358,7 +369,7 @@ class SegmentProcessor:
                 self._dequeued,
             )
 
-    def finish(self) -> None:
+    def finish(self, *, deadline: float | None = None) -> None:
         """Stop accepting, drain complete segments, and join the worker."""
 
         with self._available:
@@ -368,14 +379,22 @@ class SegmentProcessor:
         thread = self._thread
         if thread is None:
             return
-        thread.join(self.join_timeout)
+        remaining = self.join_timeout if deadline is None else max(0.0, deadline - time.monotonic())
+        thread.join(remaining)
         if thread.is_alive():
-            self._fatal_error = (
+            self._fatal_error = self._fatal_error or (
                 f"Subtitle processing worker did not exit within {self.join_timeout:g} seconds."
             )
             self.fatal_event.set()
+            with self._available:
+                self._abandoned = True
+                self._pending.clear()
 
     def metrics(self) -> SegmentProcessorMetrics:
+        with self._available:
+            return self._metrics_snapshot()
+
+    def _metrics_snapshot(self) -> SegmentProcessorMetrics:
         _, queue_average, queue_median, queue_p95, _ = self._queue_waits.summary()
         _, processing_average, processing_median, processing_p95, _ = (
             self._processing_times.summary()

@@ -69,7 +69,7 @@ class NativeCpuRecognizer:
         if self.model_load_count:
             return self.model_load_seconds
         began = time.perf_counter()
-        manifest = json.loads((self.directory / "streaming.json").read_text())
+        manifest = json.loads((self.directory / "streaming.json").read_text(encoding="utf-8"))
         self._frame_ms = manifest["frame_shift_ms"]
         self.packet = int(manifest["future_context_ms"] / self._frame_ms) * manifest["subsampling_factor"]
         self.front_spec = manifest["frontend"]["states"]

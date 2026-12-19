@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -15,7 +16,7 @@ from ..diagnostic_logging import diagnostic_logger
 from .base import TranslationMetrics
 
 
-_REPEATED_UNIT = re.compile(r"(.{1,12}?)\1{5,}")
+_REPEATED_UNIT = re.compile(r"(.{1,12}?)\1{5,}", re.DOTALL)
 _HAN_OR_PUNCTUATION = re.compile(r"[\u3400-\u9fff，。！？、；：…,.!?]")
 
 
@@ -47,6 +48,19 @@ def _completion(response) -> tuple[str, str]:
     return text.strip(), reason
 
 
+def _terminology(entries: object) -> dict[str, str]:
+    if not isinstance(entries, dict) or len(entries) > 256:
+        raise ValueError("Expected a Russian to Chinese terminology dictionary.")
+    terms = {}
+    for key, value in entries.items():
+        for item in (key, value):
+            if (not isinstance(item, str) or not 0 < len(item.strip()) <= 160
+                    or re.search(r"[\0\r\n\ud800-\udfff]", item)):
+                raise ValueError("Invalid terminology entry.")
+        terms[key.strip()] = value.strip()
+    return terms
+
+
 class HyTranslator:
     engine = "hy-mt3"
 
@@ -63,17 +77,17 @@ class HyTranslator:
         self.total_load_seconds = 0.
         self.last_metrics: TranslationMetrics | None = None
         self.server = LlamaServer(self.executable, self.model, threads)
+        self._state_lock = threading.Lock()
+        self._closed = False
         self.runtime: TranslationRuntime | None = None
         self._cpu_reason: Reason | None = None
-        self._terms = {}
+        self._terms: dict[str, str] = {}
         if glossary is not None:
-            entries = json.loads(glossary.read_text(encoding="utf8"))
-            if not isinstance(entries, dict) or len(entries) > 256:
-                raise ValueError("Expected a Russian to Chinese terminology dictionary.")
-            for key, value in entries.items():
-                if not isinstance(value, str) or not 0 < len(key.strip()) <= 160 or not 0 < len(value.strip()) <= 160:
-                    raise ValueError("Invalid terminology entry.")
-                self._terms[key.casefold()] = value.strip()
+            try:
+                entries = json.loads(glossary.read_text(encoding="utf-8-sig"))
+            except RecursionError as exc:
+                raise ValueError("Invalid terminology dictionary nesting.") from exc
+            self._terms = {k.casefold(): v for k, v in _terminology(entries).items()}
         names = sorted(self._terms, key=len, reverse=True)
         self._matches = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I)
                          if names else None)
@@ -81,33 +95,47 @@ class HyTranslator:
     @property
     def actual_device(self) -> str:
         # CPU also disables speculative translation while recovering.
-        return self.runtime.device if self.runtime and self.runtime.accelerated else "cpu"
+        runtime = self.runtime
+        return runtime.device if runtime and runtime.accelerated else "cpu"
+
+    def _require_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("Local translator is closed.")
 
     def _publish(self, status: TranslationRuntime) -> None:
-        if self.runtime != status:
+        with self._state_lock:
+            self._require_open()
+            if self.runtime == status:
+                return
             self.runtime = status
-            if self.on_runtime is not None:
-                self.on_runtime(status)
+        # The IPC callback may block. Never make closing the server wait for it.
+        if self.on_runtime is not None and not self._closed:
+            self.on_runtime(status)
 
     def poll_runtime(self) -> None:
         """Invalidate a dead server between cues. Only the translation worker publishes state."""
-        if self.runtime and self.runtime.device and not self.server.running:
+        runtime = self.runtime
+        if runtime and runtime.device and not self.server.running:
             self._publish(TranslationRuntime(""))
-            self.server.close()
+            self.server.stop()
 
     def prepare(self) -> float:
+        self._require_open()
         if self.server.running:
             return self.total_load_seconds
-        if self.runtime and self.runtime.device:
+        runtime = self.runtime
+        if runtime and runtime.device:
             self._publish(TranslationRuntime(""))
-        self.server.close()
+        self.server.stop()
         started = time.perf_counter()
         env = os.environ.copy()
         mode = device_override(env.get(DEVICE_ENV)) or self.mode
         target = self._cpu_reason or probe(self.executable, env, mode)
+        self._require_open()
         try:
             status = self.server.start(env, target)
         except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+            self._require_open()
             if not isinstance(target, Adapter):
                 raise
             self._cpu_reason = (Reason.UNCONFIRMED if isinstance(exc, OffloadUnconfirmed)
@@ -125,14 +153,18 @@ class HyTranslator:
         path = "/v1/chat/completions"
         retry = not speculative
         while True:
+            self._require_open()
             try:
-                return _completion(self.server.request(path, payload, timeout=5 if speculative else 60))
+                response = self.server.request(path, payload, timeout=5 if speculative else 60)
+                self._require_open()
+                return _completion(response)
             except OSError as exc:
+                self._require_open()
                 accelerated = self.actual_device != "cpu"
                 if accelerated:
                     self._cpu_reason = Reason.DISCONNECTED
                 self._publish(TranslationRuntime("", reason=self._cpu_reason))
-                self.server.close()
+                self.server.stop()
                 # A reset can lose a cue on either backend. Do not double a
                 # CPU timeout or retry speculation while speech is arriving.
                 disconnected = isinstance(getattr(exc, "reason", exc), ConnectionError)
@@ -146,9 +178,18 @@ class HyTranslator:
             raise ValueError("Translation requires non-empty Russian text.")
         if len(source) > 2000:
             raise ValueError("Russian subtitle exceeds the input limit.")
-        self.prepare()
+        self._require_open()
+        if speculative:
+            # Do not start a cold backend or submit a five-second draft to CPU.
+            self.poll_runtime()
+            if self.actual_device == "cpu" or not self.server.running:
+                raise RuntimeError("Pretranslation requires an active GPU.")
+        else:
+            self.prepare()
         start = time.perf_counter()
-        if terms is None and self._matches:
+        if terms is not None:
+            terms = _terminology(terms)
+        elif self._matches:
             terms = {m.group(): self._terms[m.group().casefold()] for m in self._matches.finditer(source)
                      if m.group().casefold() in self._terms}
         prefix = ""
@@ -174,10 +215,15 @@ class HyTranslator:
                 raise RuntimeError("Local translator repeated the output after one retry.")
         if reason == "length":
             raise RuntimeError("Local translation exceeded its output limit.")
-        self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
-            time.perf_counter()-start, len(source), len(text), self.actual_device, self.dtype, 0, self.last_metrics is None)
+        with self._state_lock:
+            self._require_open()
+            self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
+                time.perf_counter()-start, len(source), len(text), self.actual_device, self.dtype, 0,
+                self.last_metrics is None)
         return text
 
     def close(self) -> None:
+        with self._state_lock:
+            self._closed = True
+            self.runtime = None
         self.server.close()
-        self.runtime = None

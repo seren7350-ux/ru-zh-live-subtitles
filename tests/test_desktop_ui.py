@@ -259,6 +259,154 @@ def test_panel_recreation_releases_search_and_reuses_slider_elements(desktop):
     assert len(rebuilt.reader.matches) == 1
 
 
+def test_combobox_popdown_focus_does_not_break_reader_or_page_navigation(desktop):
+    root, overlay, panel, state = desktop
+    panel.find()
+    root.update()
+    combo = panel.language_selector
+    try:
+        combo.tk.call("ttk::combobox::Post", str(combo))
+        root.update()
+        popdown = combo.tk.call("ttk::combobox::PopdownWindow", str(combo))
+        # Force the same internal Tcl listbox focus on headless Windows CI.
+        combo.tk.call("focus", "-force", f"{popdown}.f.l")
+        assert ".popdown" in str(combo.tk.call("focus"))
+        panel.reader._placeholder()
+        panel.nav.select("Appearance")
+        assert panel.nav.active == "Appearance"
+        assert state.settings_visible and not overlay.on_stop.called
+    finally:
+        combo.tk.call("ttk::combobox::Unpost", str(combo))
+
+
+@pytest.mark.parametrize("transparent", [True, False])
+def test_focus_recovery_initializes_new_settings_and_keeps_reader_live(desktop, monkeypatch, transparent):
+    root, overlay, original, state = desktop
+    original.window.destroy()
+    assert not state.settings_visible
+    if transparent:
+        overlay.set_opacity(0.)
+    else:
+        overlay.toggle_toolbar()
+    chrome = Mock()
+    fit = Mock()
+    monkeypatch.setattr(settings_panel.theme, "native_chrome", chrome)
+    monkeypatch.setattr(settings_panel.SettingsPanel, "_fit_into_workarea", fit)
+    event = SimpleNamespace(widget=root)
+    overlay._on_root_focus_out(event)
+    overlay._on_root_focus(event)
+    root.update()
+    panel = overlay.settings_panel
+    assert panel is not None and panel is not original
+    assert panel.is_visible() and state.settings_visible
+    chrome.assert_any_call(panel.window)
+    assert fit.called and panel.nav.active == "Appearance"
+    panel.select_page("Recent")
+    overlay.set_running(True)
+    state.add_subtitle(_cue(1))
+    overlay.set_running(True)
+    root.update()
+    assert [cue.index for cue in panel.reader.matches] == [1]
+    overlay._recover_controls()
+    assert panel.nav.active == "Recent"
+
+
+@pytest.mark.parametrize("surface", ["canvas", "_layer", "_hit_layer"] if sys.platform == "win32" else ["canvas"])
+@pytest.mark.parametrize("defer_blur", [False, True])
+def test_right_click_from_another_window_only_toggles_settings_on_release(desktop, surface, defer_blur):
+    root, overlay, panel, state = desktop
+    root.deiconify()
+    state.add_subtitle(_cue(1))
+    overlay.toggle_toolbar()
+    if surface == "_hit_layer":
+        overlay.set_opacity(0.)
+    root.update()
+    panel.hide()
+    root.update()
+    view = overlay.subtitle_view
+    target = view.canvas if surface == "canvas" else getattr(view, surface).window
+    assert target is not None and target.winfo_ismapped()
+    root.event_generate("<FocusOut>")
+    if not defer_blur:
+        root.update()
+    root.event_generate("<FocusIn>")
+    target.event_generate("<ButtonPress-3>", x=10, y=10)
+    root.update()
+    assert not panel.is_visible() and not state.settings_visible
+    target.event_generate("<ButtonRelease-3>", x=10, y=10)
+    root.update()
+    assert panel.is_visible() and state.settings_visible
+    # The second click closes Settings. Both focus changes and both mouse
+    # events can arrive during the same pass, before any idle callback runs.
+    root.event_generate("<FocusOut>")
+    root.event_generate("<FocusIn>")
+    target.event_generate("<ButtonPress-3>", x=10, y=10)
+    target.event_generate("<ButtonRelease-3>", x=10, y=10)
+    root.update()
+    assert not panel.is_visible()
+    root.event_generate("<FocusOut>")
+    root.update()
+    root.event_generate("<FocusIn>")
+    root.update()
+    assert panel.is_visible() and state.settings_visible
+
+
+def test_interrupted_right_click_does_not_block_explicit_reveal(desktop):
+    root, overlay, panel, state = desktop
+    root.deiconify()
+    overlay.toggle_toolbar()
+    root.update()
+    panel.hide()
+    root.update()
+    overlay.subtitle_view.canvas.event_generate("<ButtonPress-3>", x=10, y=10)
+    overlay.reveal()
+    root.update()
+    assert panel.is_visible() and state.settings_visible
+
+
+def test_destroying_panel_cancels_timers_without_another_tk_poll(desktop, monkeypatch):
+    root, overlay, panel, state = desktop
+    panel.select_page("Diagnostics")
+    root.update()
+    panel.diagnostics.save_diagnostics()
+    notice = panel.diagnostics._notice_timer
+    panel.select_page("More")
+    root.update()
+    monkeypatch.setattr("live_subtitles.gui.settings_controls.motion_enabled", lambda: True)
+    panel.toolbar_button.invoke()
+    panel.language_selector.event_generate("<Enter>")
+    hint = panel.hints.pending
+    panel.find()
+    jobs = {notice, hint, *panel._timers}
+    assert None not in jobs and len(jobs) >= 3
+    panel.window.destroy()
+    assert not jobs.intersection(root.tk.call("after", "info"))
+    assert not panel._timers and not state.settings_visible
+    overlay.set_running(True)
+    root.update()
+    assert not overlay.on_stop.called
+
+
+@pytest.mark.parametrize("dialog", ["color", "reset"])
+def test_no_widget_or_preference_updates_after_modal_owner_destroyed(desktop, monkeypatch, dialog):
+    root, overlay, panel, state = desktop
+    original = state.text_color
+
+    def destroy(*_args, **_kwargs):
+        panel.window.destroy()
+        return (None, "#abcdef") if dialog == "color" else True
+
+    if dialog == "color":
+        monkeypatch.setattr("tkinter.colorchooser.askcolor", destroy)
+        panel._choose_color("Text color", "text_color")
+    else:
+        monkeypatch.setattr("tkinter.messagebox.askyesno", destroy)
+        panel._confirm_reset("Appearance", overlay.on_restore_defaults)
+    assert state.text_color == original
+    overlay.on_restore_defaults.assert_not_called()
+    root.update()
+
+
 def test_reader_never_reuses_selection_when_sessions_change_between_polls(desktop):
     root, overlay, panel, state = desktop
     state.add_subtitle(_cue(1))

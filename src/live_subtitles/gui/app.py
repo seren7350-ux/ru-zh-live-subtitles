@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio.recording import AudioDeviceError
-from ..diagnostic_logging import diagnostic_logger
+from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
 from ..installed_assets import InstalledAssets, InstalledAssetsReport, display_path
 from ..runtime_paths import bundled_resource_path, is_frozen, subtitle_directory
 from ..subtitles import CaptionArchive
@@ -40,7 +40,7 @@ from .process_controller import (
 )
 from .session_progress import SessionProgress
 from .shutdown import ShutdownProgress
-from .state import DEFAULT_OUTLINE_COLOR, SubtitleViewState
+from .state import DEFAULT_OUTLINE_COLOR, SRT_SKIPPED, SubtitleViewState
 from .session_view import apply_session_event
 
 if TYPE_CHECKING:
@@ -90,6 +90,7 @@ def _add_gui_arguments(parser: argparse.ArgumentParser) -> None:
 def add_gui_subcommands(subparsers: Any) -> None:
     demo = subparsers.add_parser(
         "overlay-demo",
+        allow_abbrev=False,
         help="show a model-free, microphone-free bilingual overlay demo",
     )
     demo.add_argument(
@@ -100,6 +101,7 @@ def add_gui_subcommands(subparsers: Any) -> None:
 
     live = subparsers.add_parser(
         "live-overlay",
+        allow_abbrev=False,
         help="show offline VAD/ASR/translation in an always-on-top Tk overlay",
         description="Offline Russian speech recognition and Chinese subtitles.",
     )
@@ -174,7 +176,7 @@ class GuiRuntime:
         self._queue_fatal_seen = False
         self._logger = diagnostic_logger()
         self.preferences = preferences
-        self._preference_snapshot: dict[str, Any] | None = None
+        self._preference_snapshot = dict(saved_preferences or {})
         self._preference_check_at = self.clock()
         self.progress = SessionProgress(self.clock())
         microphone_callbacks = None
@@ -231,11 +233,12 @@ class GuiRuntime:
             extra={"sensitive_text": self._caption_texts()},
         )
         self.exit_code = 2
-        self._fatal_message = f"GUI error: {type(exception).__name__}: {sanitize_message(exception)}"
+        detail = sanitize_diagnostic_text(exception, sensitive_text=self._caption_texts())
+        self._fatal_message = self._fatal_message or f"GUI error: {type(exception).__name__}: {detail}"
         self.state.set_status("Fatal error")
         self.state.latest_error = self._fatal_message
         try:
-            self.overlay.set_running(self.controller.running, closing=self.closing)
+            self.overlay.set_running(self._session_active(), closing=self.closing)
             self.overlay.render()
         except Exception:
             self._logger.exception(
@@ -249,10 +252,17 @@ class GuiRuntime:
             self._logger.exception("Unable to request stop after Tk callback failure")
 
     def _caption_texts(self) -> tuple[str, ...]:
-        return (self.state.russian_line,) + tuple(
-            text for entry in self.state.entries
-            for text in (entry.russian_text, entry.chinese_text) if text
-        )
+        state = self.state
+        texts = {state.preview, state._source}
+        for entry in (*state.entries, *state.visible_entries, *state.reading.pending):
+            texts.update((entry.russian_text, entry.chinese_text))
+        texts.discard("")
+        return tuple(texts)
+
+    def _session_active(self) -> bool:
+        """A dead process still owns the session until the receiver drains its tail."""
+        complete = getattr(self.controller, "shutdown_complete", None)
+        return bool(self.controller.running) if complete is None else not complete
 
     def save_preferences(self) -> None:
         if self.preferences is None or self._destroyed:
@@ -260,7 +270,12 @@ class GuiRuntime:
         values = {key: getattr(self.state, key) for key in (*BOOL_FIELDS, *NUM_FIELDS, *COLOR_FIELDS)}
         values["ui_language"] = self.state.ui_language
         values["translation_mode"] = self.state.translation_mode
-        values["window_rect"] = list(self.overlay.window_rectangle(for_preferences=True))
+        if (self.root.winfo_ismapped() and self.root.state() == "normal"
+                and self.root.winfo_width() > 1 and self.root.winfo_height() > 1
+                and not self.overlay.windows.transition_pending):
+            values["window_rect"] = list(self.overlay.window_rectangle(for_preferences=True))
+        elif "window_rect" in self._preference_snapshot:
+            values["window_rect"] = self._preference_snapshot["window_rect"]
         if self.microphone_selector is not None:
             values["microphone_name"] = self.microphone_selector.preference_name()
             values["microphone_host_api"] = self.microphone_selector.preference_host_api()
@@ -276,7 +291,7 @@ class GuiRuntime:
     def restore_defaults(self, page: str) -> None:
         if page not in {"Appearance", "General", "More"}:
             raise ValueError(f"Unknown settings page: {page}")
-        if page == "General" and not self.can_change_microphone():
+        if self.closing or self._destroyed or (page == "General" and not self.can_change_microphone()):
             return
         if self.preferences is None and self.microphone_selector is not None:
             self.preferences = Preferences()
@@ -293,9 +308,19 @@ class GuiRuntime:
                     toggle()
             self.state.toolbar_visible = defaults.toolbar_visible
             overlay._sync_toolbar()
-            def reset_geometry() -> None:
-                overlay.restore_geometry((self.root.winfo_x(), self.root.winfo_y(), 900, 0))
+
+            def position_after_layout() -> None:
+                if self.closing or self._destroyed:
+                    return
                 overlay.set_position("bottom")
+                self.root.after_idle(self.save_preferences)
+
+            def reset_geometry() -> None:
+                if self.closing or self._destroyed:
+                    return
+                overlay.restore_geometry((self.root.winfo_x(), self.root.winfo_y(), 900, 0))
+                self.root.after_idle(position_after_layout)
+
             self.root.after_idle(reset_geometry)
         else:
             self.state.auto_start = defaults.auto_start
@@ -303,12 +328,13 @@ class GuiRuntime:
                 self.select_microphone(None)
         overlay.render()
         # Frame changes finish at idle; save after their geometry reconciliation.
-        self.root.after_idle(self.save_preferences)
+        if page != "More":
+            self.root.after_idle(self.save_preferences)
 
     def can_change_microphone(self) -> bool:
         return not (
             self.closing
-            or self.controller.running
+            or self._session_active()
             or self.state.preparing
             or self.state.stopping
         )
@@ -387,7 +413,7 @@ class GuiRuntime:
         self.root.after(100, finish)
 
     def _show_model_report(self, report: InstalledAssetsReport) -> InstalledAssetsReport:
-        if self.controller.running or self.state.stopping:
+        if self._session_active() or self.state.stopping:
             # The presence of files on disk describes the next launch. Do not
             # knock a running worker out of its listening or cancellation state.
             self.overlay.render()
@@ -427,7 +453,10 @@ class GuiRuntime:
         from ..diagnostic_logging import configure_diagnostic_logging
         from ..fault_diagnostics import dump_threads
         # Retry if the logs folder was unavailable at launch.
-        configure_diagnostic_logging()
+        if isinstance(self.controller, DemoOverlayController):
+            configure_diagnostic_logging(filename="demo.log")
+        else:
+            configure_diagnostic_logging()
         if not dump_threads():
             return False
         request = getattr(self.controller, "request_diagnostics", None)
@@ -448,12 +477,16 @@ class GuiRuntime:
         directory = Path(self.state.srt_path).parent if self.state.srt_path else self.srt_directory
         self._open_path(directory)
 
+    def _srt_skipped(self) -> None:
+        if not self.state.srt_error:
+            self.state.srt_error = SRT_SKIPPED
+
     def _srt_failure(self, source: bool) -> None:
         self._logger.exception("SRT saving failed; source_only=%s", source,
                                extra={"sensitive_text": self._caption_texts()})
         self.exit_code = 2
         # Each archive reports its first failure once per session, independently.
-        if self.state.srt_error:
+        if self.state.srt_error and self.state.srt_error != SRT_SKIPPED:
             self.state.srt_error = "SRT saving failed for both Russian and bilingual captions."
         else:
             self.state.srt_error = (
@@ -461,7 +494,7 @@ class GuiRuntime:
             )
 
     def start(self) -> None:
-        if self.closing or self.controller.running:
+        if self.closing or self._destroyed or self._session_active():
             return
         # A finished demo/thread can still have queued tail captions. Save them
         # to the previous session before resetting indices and opening a new SRT.
@@ -512,12 +545,12 @@ class GuiRuntime:
         if not started:
             self.state.set_status("Stopping...")
             self.state.latest_error = "The previous subtitle session is still shutting down."
-            self.overlay.set_running(self.controller.running)
+            self.overlay.set_running(self._session_active())
             return
         self.shutdown = ShutdownProgress()
         self._queue_fatal_seen = False
         self.state.begin_session()
-        self.archive = CaptionArchive(self.srt_directory, self._srt_failure)
+        self.archive = CaptionArchive(self.srt_directory, self._srt_failure, on_invalid=self._srt_skipped)
         if self.archive.bilingual is not None:
             self.state.srt_path = str(self.archive.bilingual.path)
         self.overlay.set_running(True)
@@ -547,14 +580,17 @@ class GuiRuntime:
         if self.closing:
             return
         self._logger.info("Application close requested")
-        self.save_preferences()
         self.closing = True
+        try:
+            self.save_preferences()
+        except Exception:
+            self._logger.exception("Could not save preferences during shutdown")
         self.shutdown.begin(self.clock())
         self.state.set_status("Stopping...")
         try:
             if self.instance_lease is not None:
                 self.instance_lease.begin_close()
-            self.overlay.set_running(self.controller.running, closing=True)
+            self.overlay.set_running(self._session_active(), closing=True)
             close_popover = getattr(self.overlay, "close_popover", None)
             if callable(close_popover):
                 close_popover()
@@ -570,8 +606,9 @@ class GuiRuntime:
         if action is not None:
             self.exit_code = 2
             if action == "terminate":
-                self._fatal_message = "Shutdown timed out after 35 seconds; terminating the engine."
-                self._logger.error(self._fatal_message)
+                timeout = "Shutdown timed out after 35 seconds; terminating the engine."
+                self._fatal_message = self._fatal_message or timeout
+                self._logger.error(timeout)
             else:
                 self._logger.error("Engine still alive after terminate; requesting kill")
             self.shutdown.execute(self.controller, action, now)
@@ -592,10 +629,7 @@ class GuiRuntime:
                 self._consume_events()
             except Exception as exc:
                 self._handle_tk_callback_exception(type(exc), exc, exc.__traceback__)
-            shutdown_complete = getattr(
-                self.controller, "shutdown_complete", not self.controller.running
-            )
-            if shutdown_complete:
+            if not self._session_active():
                 dispose = getattr(self.controller, "dispose", None)
                 if callable(dispose):
                     dispose()
@@ -652,7 +686,7 @@ class GuiRuntime:
                 extra={"sensitive_text": self._caption_texts()},
             )
             self.exit_code = 2
-            if self.shutdown.terminate_started_at is None:
+            if not self._fatal_message:
                 self._fatal_message = event.message
         # A final event can precede a stalled native cleanup. The disabled
         # Stop button must not leave the overlay waiting forever in that case.
@@ -660,7 +694,7 @@ class GuiRuntime:
             self.shutdown.begin(self.clock())
         subtitle_added = apply_session_event(
             self.state, self.progress, event,
-            running=self.controller.running, closing=self.closing,
+            running=self._session_active(), closing=self.closing,
             fatal_message=self._fatal_message,
         )
         if isinstance(event, RussianPreview):
@@ -686,19 +720,19 @@ class GuiRuntime:
             self._logger.error("GUI event transport failure; error=%s", fatal_message)
             self._queue_fatal_seen = True
             self.exit_code = 2
-            self._fatal_message = fatal_message
+            self._fatal_message = self._fatal_message or fatal_message
             self.state.set_status("Fatal error")
             self.state.latest_error = fatal_message
             self.controller.request_stop("GUI event transport failure")
         if self._fatal_message:
             self.state.set_status("Fatal error")
             self.state.latest_error = self._fatal_message
-        elif self.state.stopping and not self.controller.running:
+        elif self.state.stopping and not self._session_active():
             self.state.set_status("Stopped")
         shown = None
-        if self.overlay.subtitle_view.chinese_finished():
-            shown = self.state.reading.advance(self.clock(), in_progress=self.state.translation_in_progress)
-        self.overlay.set_running(self.controller.running, closing=self.closing)
+        if self.state.reading.pending and self.overlay.subtitle_view.chinese_finished():
+            shown = self.state.reading.advance(self.clock())
+        self.overlay.set_running(self._session_active(), closing=self.closing)
         if shown is not None:
             rendered_at = self.clock()
             self.state.reading.started = rendered_at

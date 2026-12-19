@@ -10,11 +10,12 @@ import os
 import re
 import tempfile
 from collections.abc import Iterable
+from functools import lru_cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TextIO, cast
 
-from .runtime_paths import log_directory
+from .runtime_paths import log_directory, user_data_directory
 
 LOGGER_NAME = "live_subtitles"
 LOG_FILENAME = "application.log"
@@ -43,16 +44,58 @@ def safe_text_stream(stream: TextIO | None) -> TextIO:
     return stream if stream is not None else cast(TextIO, NullTextStream())
 
 
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _text_variants(text: str) -> set[str]:
     """Include the common escaped forms used in exception messages."""
 
-    return {
-        text,
-        repr(text)[1:-1],
-        ascii(text)[1:-1],
-        json.dumps(text, ensure_ascii=False)[1:-1],
-        json.dumps(text, ensure_ascii=True)[1:-1],
-    }
+    forms = {text}
+    if "\n" in text or "\r" in text:
+        # Escaped line breaks in repr/JSON survive normalization of the message.
+        normalized = _normalize_newlines(text)
+        forms.update((normalized, normalized.replace("\n", "\r\n"), normalized.replace("\n", "\r")))
+    variants = set(forms)
+    for form in forms:
+        variants.update((
+            repr(form)[1:-1],
+            ascii(form)[1:-1],
+            json.dumps(form, ensure_ascii=False)[1:-1],
+            json.dumps(form, ensure_ascii=True)[1:-1],
+        ))
+    # repr() chooses its delimiter. Other libraries always escape apostrophes.
+    return variants | {variant.replace("'", "\\'") for variant in variants if "'" in variant}
+
+
+def _short_path(path: Path) -> str:
+    if os.name != "nt":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+    get_short = ctypes.WinDLL("kernel32").GetShortPathNameW
+    get_short.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    get_short.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(32768)
+    size = get_short(str(path), buffer, len(buffer))
+    return buffer.value if 0 < size < len(buffer) else ""
+
+
+@lru_cache(maxsize=8)
+def _path_pattern(*roots: Path) -> str:
+    names = set()
+    for path in roots:
+        names.add(str(path))
+        try:
+            names.update((str(path.resolve()), _short_path(path)))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    variants = set()
+    for name in names:
+        if name and name != Path(name).anchor and name != ".":
+            variants.update(_text_variants(name))
+            variants.update(_text_variants(name.replace("\\", "/")))
+    return "|".join(map(re.escape, sorted(variants, key=len, reverse=True)))
 
 
 def sanitize_diagnostic_text(
@@ -63,41 +106,45 @@ def sanitize_diagnostic_text(
 ) -> str:
     """Redact tokens and user-specific roots from infrastructure diagnostics."""
 
-    text = str(value)
-    # Callers handling translation errors know the input caption.  Redact it
-    # before formatting because an upstream exception can echo that input.
+    text = _normalize_newlines(str(value))
+    # Match the original text once. A later one-letter caption must not match
+    # inside an earlier replacement, or break a path/token before we redact it.
+    data = user_data_directory()
+    paths = _path_pattern(Path.home(), Path(tempfile.gettempdir()), data, data.parent)
+    patterns = [
+        r"(?P<marker><redacted-(?:path|caption|token)>)",
+        r"(?P<bearer>(?i:\bBearer\s+[A-Za-z0-9._~+/=-]+))",
+        r"(?P<huggingface>\bhf_[A-Za-z0-9]{8,}\b)",
+    ]
+    if paths:
+        patterns.append(f"(?P<path>(?i:{paths}))")
+    secrets = set()
+    for variable in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "LLAMA_API_KEY"):
+        token = os.environ.get(variable)
+        if token:
+            secrets.update(_text_variants(token))
+    if secrets:
+        patterns.append("(?P<token>" + "|".join(map(re.escape, sorted(secrets, key=len, reverse=True))) + ")")
     variants: set[str] = set()
     for sensitive in sensitive_text:
         if sensitive:
-            variants.update(_text_variants(sensitive))
-    for sensitive in sorted(variants, key=len, reverse=True):
-        text = text.replace(sensitive, "<redacted-caption>")
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
+            variants.update(v for v in _text_variants(sensitive) if v in text)
+    if variants:
+        patterns.append("(?P<caption>" + "|".join(map(re.escape, sorted(variants, key=len, reverse=True))) + ")")
+
+    def replace(match: re.Match[str]) -> str:
+        if match.lastgroup == "marker":
+            return match.group()
+        if match.lastgroup == "bearer":
+            return "Bearer <redacted-token>"
+        if match.lastgroup == "huggingface":
+            return "<redacted-token>"
+        return f"<redacted-{match.lastgroup}>"
+
+    text = re.sub("|".join(patterns), replace, text)
     if not preserve_newlines:
         text = text.replace("\n", " ")
     text = text.strip()
-    roots = (Path.home(), Path(tempfile.gettempdir()))
-    for root in roots:
-        raw = str(root)
-        if raw:
-            path_variants = _text_variants(raw) | _text_variants(raw.replace("\\", "/"))
-            for path_variant in sorted(path_variants, key=len, reverse=True):
-                text = re.sub(
-                    re.escape(path_variant), "<redacted-path>", text,
-                    flags=re.IGNORECASE,
-                )
-    text = re.sub(r"\bhf_[A-Za-z0-9]{8,}\b", "<redacted-token>", text)
-    text = re.sub(
-        r"\bBearer\s+[A-Za-z0-9._~+/=-]+",
-        "Bearer <redacted-token>",
-        text,
-        flags=re.IGNORECASE,
-    )
-    for variable in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
-        token = os.environ.get(variable)
-        if token:
-            for variant in sorted(_text_variants(token), key=len, reverse=True):
-                text = text.replace(variant, "<redacted-token>")
     return text or "No diagnostic detail."
 
 
@@ -138,6 +185,13 @@ class _PrivateFileHandler(RotatingFileHandler):
 def diagnostic_write_failures() -> int | None:
     """Return a counter for the active file, or None when logging is unavailable."""
     return next((h.failures for h in diagnostic_logger().handlers if isinstance(h, _PrivateFileHandler)), None)
+
+
+def launcher_error_logger() -> logging.Logger:
+    """Record a launch failure without competing with the elected GUI for its file."""
+    if diagnostic_write_failures() is None:
+        return configure_diagnostic_logging(filename=f"launcher-{os.getpid()}.log")
+    return diagnostic_logger()
 
 
 def configure_diagnostic_logging(

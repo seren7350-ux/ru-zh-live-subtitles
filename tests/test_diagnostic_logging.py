@@ -206,7 +206,8 @@ def test_windowed_launcher_records_failure_when_stderr_is_a_sink(
     monkeypatch.setattr(sys, "stderr", None)
     with pytest.raises(RuntimeError, match="synthetic launcher failure"):
         frozen_entry.main([])
-    content = (isolated_logs / "application.log").read_text(encoding="utf-8")
+    assert not (isolated_logs / "application.log").exists()
+    content = (isolated_logs / f"launcher-{os.getpid()}.log").read_text(encoding="utf-8")
     assert "Unhandled launcher failure" in content
     assert "Traceback" in content and "RuntimeError: synthetic launcher failure" in content
 
@@ -348,3 +349,147 @@ def test_vad_worker_records_exception_stack_without_loading_model(isolated_logs:
     content = (isolated_logs / "worker.log").read_text(encoding="utf-8")
     assert "VAD worker failed; processed_blocks=0" in content
     assert "Traceback" in content and "RuntimeError: synthetic VAD failure" in content
+
+
+def test_short_captions_never_rewrite_placeholders_or_break_token_redaction(monkeypatch):
+    monkeypatch.setenv("LLAMA_API_KEY", "test-bearer-key")
+    source = f"{Path.home()} Bearer other-secret test-bearer-key caption c"
+    masked = diagnostic_logging.sanitize_diagnostic_text(
+        source, sensitive_text=(*"acdeinoprt", "caption"))
+    assert masked == ("<redacted-path> Bearer <redacted-token> <redacted-token> "
+                      "<redacted-caption> <redacted-caption>")
+    assert len(masked) <= 18 * len(source)
+
+
+@pytest.mark.parametrize("message_break,caption_break", [("\r\n", "\n"), ("\n", "\r\n"), ("\r", "\n")])
+def test_multiline_redaction_normalizes_newlines_before_matching(message_break, caption_break):
+    message = f"before\r\nfirst{message_break}second\rafter"
+    captions = (f"first{caption_break}second",)
+    sanitize = diagnostic_logging.sanitize_diagnostic_text
+    assert sanitize(message, sensitive_text=captions) == "before <redacted-caption> after"
+    assert sanitize(message, preserve_newlines=True, sensitive_text=captions) == (
+        "before\n<redacted-caption>\nafter")
+    escaped = f"first{message_break}second"
+    assert sanitize(repr(escaped), sensitive_text=captions) == "'<redacted-caption>'"
+    assert sanitize(json.dumps(escaped), sensitive_text=captions) == '"<redacted-caption>"'
+
+
+def test_redirected_short_and_escaped_paths_and_quotes_are_redacted(tmp_path, monkeypatch):
+    root = tmp_path / "OtherProfile" / "LocalAppData"
+    monkeypatch.setenv("LOCALAPPDATA", str(root))
+    monkeypatch.setattr(diagnostic_logging, "_short_path", lambda _: r"X:\OTHERP~1")
+    text = rf"{root} x:\otherp~1 it\'s private"
+    assert diagnostic_logging.sanitize_diagnostic_text(text, sensitive_text=("it's private",)) == (
+        "<redacted-path> <redacted-path> <redacted-caption>")
+
+
+@pytest.mark.parametrize("command", ["live-overlay", "overlay-demo"])
+def test_frozen_duplicate_does_not_open_any_log(command, isolated_logs, monkeypatch):
+    from live_subtitles.gui import single_instance
+
+    monkeypatch.setattr(single_instance, "acquire_instance",
+                        lambda **_: SimpleNamespace(primary=False, close=lambda: None))
+    assert frozen_entry.main([command]) == 0
+    assert not isolated_logs.exists()
+
+
+def test_demo_does_not_own_live_process_log(isolated_logs, monkeypatch):
+    from live_subtitles import fault_diagnostics
+    from live_subtitles.gui import app, single_instance
+
+    monkeypatch.setattr(single_instance, "acquire_instance",
+                        lambda **_: SimpleNamespace(primary=True, close=lambda: None))
+    monkeypatch.setattr(fault_diagnostics, "enable_fault_diagnostics", lambda _: None)
+    monkeypatch.setattr(app, "_overlay_demo", lambda args: 0)
+    assert frozen_entry.main(["overlay-demo"]) == 0
+    assert [p.name for p in isolated_logs.iterdir()] == ["demo.log"]
+
+
+def test_windowless_election_failure_goes_to_its_own_log(isolated_logs, monkeypatch):
+    from live_subtitles.gui import single_instance
+
+    def fail(**_):
+        raise TimeoutError("election timed out")
+
+    monkeypatch.setattr(single_instance, "acquire_instance", fail)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert frozen_entry.main([]) == 1
+    assert not (isolated_logs / "application.log").exists()
+    assert "election timed out" in (isolated_logs / f"launcher-{os.getpid()}.log").read_text("utf8")
+
+
+def test_windowless_usage_error_records_no_raw_arguments(isolated_logs, monkeypatch):
+    monkeypatch.setattr(sys, "stderr", None)
+    with pytest.raises(SystemExit) as error:
+        frozen_entry.main(["live-overlay", "--private-test-name"])
+    assert error.value.code == 2
+    text = (isolated_logs / f"launcher-{os.getpid()}.log").read_text("utf8")
+    assert "Command line rejected" in text and "private-test-name" not in text
+
+
+def test_prune_only_old_managed_files_with_no_live_owner(tmp_path, monkeypatch):
+    from live_subtitles import fault_diagnostics as diag
+
+    monkeypatch.setattr(diag, "_RETAIN_FILES", 1)
+    monkeypatch.setattr(diag, "_process_alive", lambda pid: pid == 123)
+    names = ["worker-123.log", "worker-456.log.1", "worker-789.log",
+             "application.log", "fault-worker-111.log", "worker-notpid.log", "worker-111.log.txt"]
+    for i, name in enumerate(names):
+        path = tmp_path / name
+        path.touch()
+        os.utime(path, (1000+i, 1000+i))
+    diag._prune_logs(tmp_path)
+    assert {p.name for p in tmp_path.iterdir()} == set(names) - {"worker-456.log.1"}
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, PermissionError])
+def test_log_stat_failure_does_not_skip_other_files(tmp_path, monkeypatch, error):
+    from live_subtitles import fault_diagnostics as diag
+
+    monkeypatch.setattr(diag, "_RETAIN_FILES", 1)
+    monkeypatch.setattr(diag, "_process_alive", lambda pid: False)
+    old, recent = tmp_path / "worker-101.log", tmp_path / "worker-102.log"
+    old.touch()
+    os.utime(old, (1000, 1000))
+    recent.touch()
+
+    def unavailable(*args, **kwargs):
+        raise error("log changed during cleanup")
+
+    # Metadata can become inaccessible between enumerating a name and reading its timestamp.
+    broken = SimpleNamespace(name="fault-worker-103.log", is_file=lambda: True,
+                             is_symlink=lambda: False, stat=unavailable, lstat=unavailable)
+    directory = SimpleNamespace(iterdir=lambda: iter((broken, old, recent)))
+    diag._prune_logs(directory)
+    assert not old.exists() and recent.exists()
+
+
+@pytest.mark.parametrize("crash", [True, False])
+def test_empty_fault_files_cleaned_but_dumps_survive(tmp_path, monkeypatch, crash):
+    from live_subtitles import fault_diagnostics as diag
+
+    monkeypatch.setattr(diag, "log_directory", lambda: tmp_path)
+    for name in ("enable", "disable", "cancel_dump_traceback_later"):
+        monkeypatch.setattr(diag.faulthandler, name, lambda **_: None)
+    diag.enable_fault_diagnostics("worker")
+    try:
+        if crash:
+            diag._sink.write(b"stack frames\n")
+    finally:
+        diag.close_fault_diagnostics()
+    assert (tmp_path / f"fault-worker-{os.getpid()}.log").exists() == crash
+
+
+def test_nested_modal_watchdog_only_rearms_after_last_dialog(monkeypatch):
+    from live_subtitles import fault_diagnostics as diag
+
+    actions = []
+    monkeypatch.setattr(diag, "_sink", object())
+    monkeypatch.setattr(diag.faulthandler, "cancel_dump_traceback_later", lambda: actions.append("pause"))
+    monkeypatch.setattr(diag.faulthandler, "dump_traceback_later", lambda t, **_: actions.append(t))
+    with pytest.raises(RuntimeError), diag.pause_gui_watchdog():
+        with diag.pause_gui_watchdog():
+            diag.arm_gui_watchdog()
+        assert actions == ["pause"]
+        raise RuntimeError
+    assert actions == ["pause", 15]

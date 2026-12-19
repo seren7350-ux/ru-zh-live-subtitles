@@ -29,6 +29,9 @@ from live_subtitles.gui.microphone_selector import (
 
 
 class FakeWidget:
+    def winfo_exists(self):
+        return not self.destroyed
+
     def option_add(self, *args):
         pass
     def winfo_children(self):
@@ -734,6 +737,75 @@ def test_click_subtitle_activates_once_without_opening_settings() -> None:
     assert root.options["lift_calls"] == 1
 
 
+@pytest.mark.parametrize("x", [101, 350])
+@pytest.mark.parametrize("opacity,toolbar", [(0., True), (.9, False)])
+def test_caption_click_does_not_recover_settings_during_drag_or_resize(x, opacity, toolbar):
+    overlay, root = overlay_stub()
+    overlay.state.opacity, overlay.state.toolbar_visible = opacity, toolbar
+    overlay.settings_panel = panel = FakePanel(overlay.state)
+    panel.hide()
+    overlay.subtitle_view.set_cursor = Mock()
+    focus_event = SimpleNamespace(widget=root)
+    overlay._on_root_focus(focus_event)
+    overlay.windows.activate_from_pointer = lambda: overlay._on_root_focus(focus_event)
+    overlay._begin_pointer_action(pointer(x, 700))
+    root.run_idle()
+    assert not panel.is_visible()
+    if x == 101:
+        assert overlay.subtitle_view.set_cursor.call_args.args[0]
+    overlay._end_pointer_action(pointer(300, 700))
+    overlay.subtitle_view.set_cursor.assert_called_with("")
+    overlay._on_root_focus_out(focus_event)
+    overlay._on_root_focus(focus_event)
+    root.run_idle()
+    assert panel.is_visible()
+
+
+def test_iconic_settings_reopen_and_do_not_overwrite_normal_geometry():
+    overlay, _ = overlay_stub()
+    panel, _, _, _ = build_panel(state=overlay.state)
+    overlay.settings_panel = panel
+    panel.last_geometry = "720x500+10+10"
+    panel.window._state = "iconic"
+    assert not panel.is_visible()
+    overlay.toggle_settings_panel()
+    assert panel.is_visible()
+    panel.window._state = "zoomed"
+    panel.window.options["y"] = 10000
+    panel.show()
+    assert panel.window.state() == "zoomed"
+    panel._on_hide = Mock()
+    panel.hide()
+    panel.hide()
+    panel._on_hide.assert_called_once()
+    assert panel.last_geometry == "720x500+10+10"
+
+
+def test_caption_refresh_drops_destroyed_settings_panel():
+    overlay, _ = overlay_stub()
+    overlay.set_running(True)
+    panel = FakePanel(overlay.state)
+    panel.show()
+    overlay.settings_panel = panel
+    panel.window.destroy()
+    overlay.set_running(True)
+    assert overlay.settings_panel is None and not overlay.state.settings_visible
+
+
+@pytest.mark.parametrize("failure", ["overrideredirect", "attributes"])
+def test_failed_decoration_change_never_blocks_a_later_toggle(failure, monkeypatch):
+    overlay, root = overlay_stub()
+    with monkeypatch.context() as patch:
+        patch.setattr(root, failure, Mock(side_effect=RuntimeError("failed transition")))
+        with pytest.raises(RuntimeError, match="failed transition"):
+            overlay.toggle_borderless()
+            root.run_idle()
+        assert not overlay.windows.transition_pending
+    overlay.toggle_borderless()
+    root.run_idle()
+    assert not overlay.windows.transition_pending
+
+
 def test_settings_rechecks_position_after_async_saved_geometry(monkeypatch) -> None:
     from live_subtitles.gui import workarea
     monkeypatch.setattr(workarea, "work_area", lambda *_args: (0, 0, 1920, 1040))
@@ -922,6 +994,8 @@ def overlay_stub() -> tuple[SubtitleOverlay, FakeRoot]:
         settings=overlay._existing_settings_panel, closing=lambda: overlay.closing,
     )
     overlay._dragging = False
+    overlay._focus_recovery_ready = True
+    overlay._context_pressed = False
     overlay._drag_origin = None
     overlay._drag_moved = False
     overlay._resize_session = None
@@ -1349,6 +1423,7 @@ def test_reveal_or_focus_recovers_opaque_settings_without_resetting_zero_alpha()
     root.state = lambda: "normal"
     root.lift = lambda: None
     overlay._on_root_focus(SimpleNamespace(widget=root))
+    root.run_idle()
     assert panel.is_visible() and ("-alpha", 1.0) in panel.window.attribute_calls
     panel.hide()
     overlay.reveal()
@@ -1366,9 +1441,11 @@ def test_dismissing_settings_does_not_immediately_reopen_on_returned_focus() -> 
     panel.show()
     panel.hide()
     overlay._on_root_focus(SimpleNamespace(widget=root))
+    root.run_idle()
     assert not panel.is_visible()
     overlay._on_root_focus_out(SimpleNamespace(widget=root))
     overlay._on_root_focus(SimpleNamespace(widget=root))
+    root.run_idle()
     assert panel.is_visible()
 
 

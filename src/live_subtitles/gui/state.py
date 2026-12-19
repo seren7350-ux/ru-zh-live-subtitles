@@ -18,6 +18,7 @@ DEFAULT_RUSSIAN_COLOR = "#d8dbe2"
 DEFAULT_CHINESE_COLOR = "#ffffff"
 DEFAULT_OUTLINE_COLOR = "#000000"
 POSITION_PRESETS = ("top", "bottom", "floating")
+SRT_SKIPPED = "An invalid SRT cue was skipped. Recording continues."
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,7 @@ class SubtitleViewState:
         self.borderless = borderless
         self.position = position
         self.status = "Ready"
+        self._session_ended = False
         self.settings_visible = False
         self.listening = False
         self.preparing = False
@@ -110,7 +112,7 @@ class SubtitleViewState:
         self._cleared_through = 0
         self._source = ""
         self.preview = ""
-        self.reading = ReadingQueue()
+        self.reading = ReadingQueue(retain_current=True)
 
     @property
     def background_opacity(self) -> float:
@@ -146,21 +148,28 @@ class SubtitleViewState:
 
     @property
     def russian_line(self) -> str:
+        if pair := self._final_pair:
+            return pair.russian_text
         return self.preview or self._source
+
+    @property
+    def _final_pair(self) -> SubtitleEntry | None:
+        # A trailing preview or failed translation may be ahead of the last
+        # bilingual cue. Keep the live source until queued translations drain.
+        if self._session_ended and not self.reading.pending:
+            return self.reading.current
+        return None
 
     @property
     def chinese_line(self) -> str:
         return self.reading.current.chinese_text if self.reading.current else ""
 
     @property
-    def translation_in_progress(self) -> bool:
-        return (self.listening and not self.latest_error
-                and (bool(self.preview) or self._last_source > max(self._last_translation, self._cleared_through)))
-
-    @property
     def visible_ids(self) -> tuple[int, int]:
         shown = self.reading.current
         chinese = shown.index if shown else 0
+        if self._final_pair:
+            return chinese, chinese
         return self._last_source + int(bool(self.preview)), chinese
 
     def confirm_source(self, index: int, text: str) -> bool:
@@ -209,6 +218,12 @@ class SubtitleViewState:
         self.preparing = status.startswith(("Preparing", "Models ready"))
         self.listening = status.startswith("Listening")
         self.stopping = status.startswith("Stopping")
+        # A failed preflight may change a completed session's status to Ready
+        # or Model setup required. Keep its paired caption until a new session.
+        if status in ("Stopped", "Fatal error"):
+            self._session_ended = True
+        elif self.preparing or self.listening:
+            self._session_ended = False
         if not (self.preparing or self.listening):
             self.translation_runtime = None
 
@@ -217,7 +232,7 @@ class SubtitleViewState:
         self._entries.clear()
         self.revision += 1
         self.cleared_at = self.revision
-        self.reading = ReadingQueue()
+        self.reading = ReadingQueue(retain_current=True)
         self._source = self.preview = ""
         self.latest_error = ""
 

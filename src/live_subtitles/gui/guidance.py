@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from . import artwork
 from . import settings_theme as theme
 from .i18n import translate
 from .recent import elapsed_label
+from .state import SRT_SKIPPED
 from .workarea import fit_rectangle, work_area
 
 
@@ -16,15 +18,17 @@ class Tooltips:
     def __init__(self, ui, state):
         self.ui, self.state = ui, state
         self.tip = self.pending = None
+        self._owner: Any = None
 
     def bind(self, widget, text=None, shortcut=""):
         def request(_e):
             self.dismiss()
+            self._owner = widget
             self.pending = self.ui.root.after(480, show)
 
         def show():
             self.pending = None
-            if not widget.winfo_viewable():
+            if self._owner is not widget or not widget.winfo_exists() or not widget.winfo_viewable():
                 return
             label = text() if callable(text) else text or widget.cget("text")
             label = translate(label, self.state.ui_language)
@@ -37,7 +41,7 @@ class Tooltips:
                      background="#353841", foreground=theme.TEXT, font=self.ui.small,
                      padx=px(10), pady=px(5), wraplength=px(360)).pack(padx=1, pady=1)
             tip.update_idletasks()
-            if self.tip is not tip:
+            if self.tip is not tip or not tip.winfo_exists() or not widget.winfo_exists():
                 return
             w, h = tip.winfo_reqwidth(), tip.winfo_reqheight()
             x = widget.winfo_rootx() + (widget.winfo_width() - w) // 2
@@ -53,16 +57,19 @@ class Tooltips:
 
         for event in ("<Enter>", "<FocusIn>"):
             widget.bind(event, request)
-        for event in ("<Leave>", "<ButtonPress>", "<FocusOut>", "<Unmap>"):
+        for event in ("<Leave>", "<ButtonPress>", "<FocusOut>", "<Unmap>", "<Destroy>"):
             widget.bind(event, self.dismiss)
 
     def dismiss(self, _event=None):
+        if _event is not None and _event.widget is not self._owner:
+            return
+        self._owner = None
         if self.pending:
             self.ui.root.after_cancel(self.pending)
             self.pending = None
-        if self.tip:
-            self.tip.destroy()
-            self.tip = None
+        tip, self.tip = self.tip, None
+        if tip is not None and tip.winfo_exists():
+            tip.destroy()
 
 
 def issue_action(state):
@@ -76,6 +83,8 @@ def issue_action(state):
         if error.startswith("translation is catching up"):
             return "Translation is catching up", "Diagnostics"
         return "View error details", "Diagnostics"
+    if state.srt_error == SRT_SKIPPED:
+        return "Skipped an invalid caption", "More"
     if state.srt_error:
         return "Captions could not be saved", "More"
     return "", ""
@@ -88,6 +97,13 @@ class SessionClock:
         self.label = label
         self._started = None
         self._scheduled = None
+        label.bind("<Destroy>", self._dispose)
+
+    def _dispose(self, _event):
+        if self._scheduled:
+            self.label.after_cancel(self._scheduled)
+            self._scheduled = None
+        self._started = None
 
     def update(self, state):
         if state.listening and self._started is None:
@@ -197,12 +213,15 @@ class Stage:
             mark = self.ui.icon("alert", 28, theme.AMBER)
             if page == "General":
                 title, hint = "No audio input", "Select an available microphone and try again."
+            elif action == "Skipped an invalid caption":
+                title, hint = action, SRT_SKIPPED
             elif page == "More":
                 title, hint = "Save error", "Check the output folder before restarting."
             elif action == "Check model files":
                 title, hint = "Offline models unavailable", "Reinstall the missing files and check again."
             else:
-                title, hint = state.status, "Open details below to resolve this issue."
+                title = "Listening" if state.listening else state.status
+                hint = "Open details below to resolve this issue."
         if not wide:
             if state.preparing or state.stopping:
                 hint = tr(state.status).partition(" · ")[2]

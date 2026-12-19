@@ -101,6 +101,14 @@ class CaptionLayer:
         self._closed = False
         self._suspended = False
         self._syncing = False
+        self._resync_needed = False
+        self._cursor = ""
+
+    def set_cursor(self, cursor: str) -> None:
+        if cursor != self._cursor:
+            self._cursor = cursor
+            if self.window is not None and self._exists():
+                self.window.configure(cursor=cursor)
 
     def set_pointer_handlers(self, handlers: dict[str, Callable[..., Any]]) -> None:
         self._handlers = dict(handlers)
@@ -118,6 +126,8 @@ class CaptionLayer:
         self.window = self.tk.Toplevel(self.root)
         self.window.withdraw()
         self.window.overrideredirect(True)
+        if self._cursor:
+            self.window.configure(cursor=self._cursor)
         # On Windows, Tk combines override-redirect + transient into WS_CHILD
         # (with the desktop as parent), rather than an owned WS_POPUP. Setting
         # GWLP_HWNDPARENT on that child then reparents it: screen coordinates
@@ -152,6 +162,9 @@ class CaptionLayer:
         visible = bool(specs) and opacity > 0
         if self._closed or self._suspended:
             return
+        if self._syncing:
+            self._resync_needed = True
+            return
         if resized or visible != was_visible or not self._exists():
             self.sync_window()
         elif visible and self.window is not None and self.window.state() == "normal":
@@ -171,28 +184,59 @@ class CaptionLayer:
         if pixels != self._offsets:
             self._offsets = pixels
             self._painted_size = None
-            if self.window is not None and self._exists() and not self._suspended and self.window.state() == "normal":
+            if self._syncing:
+                self._resync_needed = True
+            elif self.window is not None and self._exists() and not self._suspended and self.window.state() == "normal":
                 self._paint((self.anchor.winfo_width(), self.anchor.winfo_height()))
 
     def sync_window(self, *, resume: bool = False) -> None:
-        if self._closed or self._syncing:
+        if self._closed:
             return
         if resume:
             self._suspended = False
         if self._suspended:
             return
+        if self._syncing:
+            self._resync_needed = True
+            return
         self._syncing = True
         try:
-            self._sync_window()
+            # Mapping dispatches arbitrary idle work, including another
+            # configure or a new owner. Coalesce it without spinning in Tk.
+            for _ in range(3):
+                self._resync_needed = False
+                self._sync_window()
+                if self._closed or self._suspended or not self._resync_needed:
+                    break
         finally:
             self._syncing = False
 
-    def _sync_window(self) -> None:
-        if not self.root.winfo_ismapped() or self.root.state() in {"withdrawn", "iconic"}:
+    def _can_show(self) -> bool:
+        return (not self._closed and not self._suspended and self.root.winfo_ismapped()
+                and self.root.state() not in {"withdrawn", "iconic"} and self.anchor.winfo_ismapped()
+                and (self._hit_enabled if self._hit_only else bool(self._specs) and self._opacity > 0))
+
+    def _settle_mapping(self, popup: Any, size: tuple[int, int]) -> bool:
+        try:
+            popup.update_idletasks()
+        except self.tk.TclError:
+            if popup is self.window and self._exists():
+                raise
+            return False
+        if popup is not self.window or not self._exists():
+            return False
+        if not self._can_show():
             self.hide_window()
-            return
-        has_content = self._hit_enabled if self._hit_only else bool(self._specs) and self._opacity > 0
-        if not self.anchor.winfo_ismapped() or not has_content:
+            return False
+        if (size != (self.anchor.winfo_width(), self.anchor.winfo_height())
+                or (not self._hit_only and size != self._frame_size)):
+            self.hide_window()
+            self._resync_needed = True
+            return False
+        return True
+
+    def _sync_window(self) -> None:
+        if not self._can_show():
             self.hide_window()
             return
         if not self._exists():
@@ -218,14 +262,17 @@ class CaptionLayer:
         if self.window.state() == "withdrawn" or not self._native.visible(self.window):
             # Windows can hide an owned popup while keeping Tk's state normal
             # when the owner is minimized. Remap through Tcl so it reappears.
-            self.window.withdraw()
-            self.window.update_idletasks()
+            popup = self.window
+            popup.withdraw()
+            if not self._settle_mapping(popup, (width, height)):
+                return
             # Install NOACTIVATE and ownership before exposing the popup.
-            self._native.attach(self.window, self.root)
+            self._native.attach(popup, self.root)
             self._painted_size = None
             self._paint((width, height))
-            self.window.state("normal")
-            self.window.update_idletasks()
+            popup.state("normal")
+            if not self._settle_mapping(popup, (width, height)):
+                return
         self._native.attach(self.window, self.root)
         self._paint((width, height))
         if (self.hit_surface is not None and self.hit_surface.window is not None and self.hit_surface._exists()
