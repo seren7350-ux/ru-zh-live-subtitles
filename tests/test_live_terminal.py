@@ -49,7 +49,11 @@ def test_translation_failure_preserves_source_and_audio_clock_and_drains_next():
     assert (first.start_seconds, first.end_seconds, first.russian_text) == (10, 11, "Russian 10")
     assert first.error_stage == "translation"
     assert second.succeeded and second.index == 2
-    assert processor.metrics().queue_final_depth == 0
+    metrics = processor.metrics()
+    assert metrics.queue_final_depth == metrics.abandoned_segments == 0
+    assert metrics.failed_segments == metrics.successful_segments == 1
+    assert metrics.p95_asr_seconds == metrics.median_asr_seconds == .01
+    assert metrics.p95_translation_seconds == metrics.median_translation_seconds == .02
 
 
 def test_latency_timestamps_and_metrics_use_one_monotonic_clock() -> None:
@@ -92,7 +96,9 @@ def test_expired_shared_deadline_discards_late_translation_and_backlog():
         processor.enqueue(1, segment())
         assert entered.wait(2)
         processor.enqueue(2, segment(1))
+        assert processor.metrics().abandoned_segments == 0
         processor.finish(deadline=time.monotonic() - 1)
+        assert processor.metrics().abandoned_segments == 2
         assert "did not exit" in processor.fatal_error
         assert processor.fatal_event.is_set()
         assert not processor.metrics().worker_exited
@@ -102,7 +108,23 @@ def test_expired_shared_deadline_discards_late_translation_and_backlog():
     metrics = processor.metrics()
     assert metrics.worker_exited and metrics.queue_final_depth == 0
     assert metrics.dequeued_segments == 1 and metrics.successful_segments == 0
+    assert metrics.abandoned_segments == 2 and not metrics.failed_segments and not metrics.skipped_segments
     assert not published and not processor.results
+
+
+def test_unexpected_translation_exception_is_accounted_for_separately():
+    class Fault(FakePipeline):
+        def translate_text(self, text):
+            raise RuntimeError("worker failure")
+
+    processor = SegmentProcessor(Fault())
+    processor.start()
+    processor.enqueue(1, segment())
+    processor.finish()
+    metrics = processor.metrics()
+    assert processor.fatal_error and metrics.worker_exited
+    assert metrics.enqueued_segments == metrics.abandoned_segments == 1
+    assert metrics.skipped_segments == metrics.failed_segments == metrics.successful_segments == 0
 
 
 def test_metrics_are_readable_while_user_callback_is_blocked():

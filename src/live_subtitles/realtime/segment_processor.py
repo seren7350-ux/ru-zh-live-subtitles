@@ -107,6 +107,11 @@ class SegmentProcessorMetrics:
     skipped_segments: int = 0
     pretranslations: int = 0
     pretranslation_hits: int = 0
+    abandoned_segments: int = 0
+    median_asr_seconds: float = 0.
+    p95_asr_seconds: float = 0.
+    median_translation_seconds: float = 0.
+    p95_translation_seconds: float = 0.
 
 
 class SegmentProcessor:
@@ -168,6 +173,8 @@ class SegmentProcessor:
         self._skipped_segments = 0
         self._queue_waits = TimingAccumulator()
         self._processing_times = TimingAccumulator()
+        self._asr_times = TimingAccumulator()
+        self._translation_times = TimingAccumulator()
         self._rtfs = TimingAccumulator()
         self._russian_latencies = TimingAccumulator()
         self._chinese_latencies = TimingAccumulator()
@@ -380,6 +387,11 @@ class SegmentProcessor:
             self._failed += 1
         self._queue_waits.add(result.queue_wait_seconds)
         self._processing_times.add(result.processing_seconds)
+        if result.asr_seconds is not None:
+            self._asr_times.add(result.asr_seconds)
+        if result.translation_seconds is not None:
+            # Includes inference done in advance for successful predictions.
+            self._translation_times.add(result.translation_seconds)
         if result.rtf is not None:
             self._rtfs.add(result.rtf)
         if result.russian_latency_seconds is not None:
@@ -418,6 +430,7 @@ class SegmentProcessor:
             self.fatal_event.set()
             with self._available:
                 self._accepting = False
+                self._abandoned = True
                 self._pending.clear()
             diagnostic_logger().exception(
                 "Subtitle processing worker failed; processed_segments=%d", self._dequeued,
@@ -475,6 +488,11 @@ class SegmentProcessor:
         _, chinese_average, chinese_median, chinese_p95, _ = (
             self._chinese_latencies.summary()
         )
+        _, _, asr_median, asr_p95, _ = self._asr_times.summary()
+        _, _, mt_median, mt_p95, _ = self._translation_times.summary()
+        # A fatal worker exit or expired drain deadline can discard both
+        # queued and in-flight work. Never count a live request as abandoned.
+        unfinished = self._enqueued - self._successful - self._failed - self._skipped_segments
         return SegmentProcessorMetrics(
             queue_capacity=self.queue_size,
             enqueued_segments=self._enqueued,
@@ -483,6 +501,11 @@ class SegmentProcessor:
             queue_final_depth=len(self._pending),
             backlog_failures=self._backlog_failures,
             skipped_segments=self._skipped_segments,
+            abandoned_segments=unfinished if self._abandoned else 0,
+            median_asr_seconds=asr_median,
+            p95_asr_seconds=asr_p95,
+            median_translation_seconds=mt_median,
+            p95_translation_seconds=mt_p95,
             pretranslations=self._pretranslations,
             pretranslation_hits=self._hits,
             successful_segments=self._successful,
