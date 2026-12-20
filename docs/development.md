@@ -51,7 +51,7 @@ python benchmarks/evaluate_computing.py $assets "$run/text.json" --split dev tun
 
 [字幕稳定性验证](reading-080.md) 说明如何重放两个版本、对比逐句上屏记录及两份 SRT。[加速配置](low-latency.md) 另列可选 Vulkan 组件、CPU 回退和早期版本的性能数据。
 
-固定录音为 `dangrebenkin/long_audio_youtube_lectures` 的 `a25340ff06f52197571e93bed55435d57f4825ca`，回放前验证整个 parquet 的 SHA-256。数学课为 savvateev，语言学课为 zaliznyak。短句质量评测使用固定版本 FLEURS 的 24 条俄语音频和对齐中文参考。以下示例中的 `$lecture` 指向录音，`$run` 指向新的本地实验目录。回放器以真实时钟替代麦克风输入，保留 GUI、子进程、ONNX、llama.cpp、字幕动画和 SRT。[录音读取与校验](../benchmarks/replay_lecture.py)
+固定录音为 `dangrebenkin/long_audio_youtube_lectures` 的 `a25340ff06f52197571e93bed55435d57f4825ca`，回放前验证整个 parquet 的 SHA-256。数学课为 savvateev，语言学课为 zaliznyak。短句质量评测使用固定版本 FLEURS 的 24 条俄语音频和对齐中文参考。以下示例中的 `$lecture` 指向录音，`$run` 指向新的本地实验目录。回放器以真实时钟替代麦克风输入，保留 GUI、子进程、ONNX、llama.cpp、静态字幕分页和 SRT。[录音读取与校验](../benchmarks/replay_lecture.py)
 
 ```powershell
 $assets = "output/classroom/assets"
@@ -64,6 +64,13 @@ $env:HF_HUB_OFFLINE = "1"
 $env:TRANSFORMERS_OFFLINE = "1"
 python benchmarks/replay_gui_incident.py "$run/class.wav" "$assets/vad/silero_vad.onnx" "$run/class" --seconds 260 --resources
 python benchmarks/check_classroom_release.py "$run/class" "$run/audit.json"
+```
+
+扩大普通俄语对照时，保留上述 24 条基线，另取固定版 FLEURS 测试集里全部 343 个能配对的题目，每题只取第一次出现的录音。两组有重叠，不能相加。下载仅用于准备评测数据。对比时两版应有相同的 `manifest_sha256`，并逐条核对实际翻译设备。评测脚本逐文件校验音频哈希和声道。识别的替换、删除、插入三个计数之和等于原有编辑距离，同成本时优先对角对齐。删除数包含分词和书写差异，不能直接等同于漏听了多少知识点。
+
+```powershell
+python benchmarks/fetch_fleurs.py "$run/fleurs-all" --count 343
+python benchmarks/evaluate_release.py $assets "$run/fleurs-all" $lecture "$run/expanded.json" --smart-segments
 ```
 
 GUI 默认模拟全新配置，双行中文、无俄文行。`--layout single --show-russian` 检查单行和原文。`--no-smart-segments`、`--no-pretranslate`、`--width` 和 `--height` 用于单项对照。检查器从两份真实 SRT 和页面提交记录核对正文、时间、显示顺序、行数、停留时间与完整性。`loss_counts` 分列音频、空识别、翻译、上屏和归档。识别遗漏需用参考转写另测。逐词比较使用相同的基线词尾文件，遇到增删词或跳过上屏会中止。

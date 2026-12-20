@@ -127,8 +127,8 @@ def test_paired_review_is_bound_to_exact_inputs_and_outputs(bench):
 
 def test_speech_replay_counts_missing_words_without_normalizing_raw_wer(bench):
     from itertools import product
-    from compare_asr import distance
-    from replay_computing import aligned_errors, score
+    from compare_asr import aligned_errors, distance
+    from replay_computing import score
 
     for expected, actual in product(([], ["а"], ["а", "два"], ["б", "а", "2"]), repeat=2):
         errors = aligned_errors(expected, actual)
@@ -163,3 +163,24 @@ def test_speech_replay_verifies_boundaries_and_does_not_truncate_existing_audio(
     assert group_cues(cues, edges, 0) == ["два узла", ""]
     with pytest.raises(ValueError, match="boundary"):
         group_cues([("00:00:00,990 --> 00:00:01,400", ("а", "好"))], edges, 0)
+
+
+def test_release_rechecks_audio_bytes_and_shape_before_scoring(bench, tmp_path):
+    import hashlib
+    import numpy as np
+    import soundfile as sf
+    from evaluate_release import read_sample
+
+    path = tmp_path / "123.wav"
+    sf.write(path, np.zeros(16000, dtype="float32"), 16000)
+    row = {"id": "probe", "file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    assert len(read_sample(tmp_path, row)) == 16000
+    with pytest.raises(ValueError, match="local FLEURS"):
+        read_sample(tmp_path, dict(row, file="../123.wav"))
+    with pytest.raises(ValueError, match="recording changed"):
+        read_sample(tmp_path, dict(row, sha256="0" * 64))
+    for name, rate, shape in (("fast", 44100, 16000), ("two", 16000, (16000, 2)), ("empty", 16000, 0)):
+        sample = tmp_path / f"{name}.wav"
+        sf.write(sample, np.zeros(shape, dtype="float32"), rate)
+        with pytest.raises(ValueError, match="16 kHz mono"):
+            read_sample(tmp_path, dict(row, file=sample.name, sha256=hashlib.sha256(sample.read_bytes()).hexdigest()))

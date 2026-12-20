@@ -1,6 +1,7 @@
 """Evaluate the installed model set on aligned FLEURS audio and two continuous lectures."""
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import time
@@ -9,12 +10,27 @@ from unittest.mock import patch
 import soundfile as sf
 from sacrebleu import corpus_chrf
 
-from compare_asr import words, distance
+from compare_asr import aligned_errors, words
 from replay_lecture import read_lecture, blocks
+from live_subtitles import __version__
 from live_subtitles.pipeline.unified import UnifiedPipeline
 from live_subtitles.realtime.vad_model import SileroOnnxVad
 from live_subtitles.realtime.segment_processor import SegmentProcessor
 from live_subtitles.realtime.upstream_segments import UpstreamSegmenter
+
+
+def read_sample(directory: Path, entry: dict):
+    """Decode the bytes we verified. The original fetcher stores mono PCM16 files."""
+    path = (directory / entry["file"]).resolve()
+    if path.parent != directory.resolve() or path.suffix.lower() != ".wav":
+        raise ValueError("Expected a local FLEURS WAV")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        raise ValueError(f"FLEURS recording changed: {entry['id']}")
+    audio, rate = sf.read(io.BytesIO(data), dtype="float32")
+    if rate != 16000 or audio.ndim != 1 or not len(audio):
+        raise ValueError(f"Expected 16 kHz mono audio for {entry['id']}")
+    return audio
 
 
 def main():
@@ -32,6 +48,10 @@ def main():
         parser.error("The upstream valley search requires at least four blocks.")
     if args.report.exists():
         parser.error("Choose a new report path.")
+    manifest = (args.fleurs / "manifest.json").read_bytes().replace(b"\r\n", b"\n")
+    prompts = json.loads(manifest)["samples"]
+    if not prompts or len({row["id"] for row in prompts}) != len(prompts):
+        raise ValueError("Expected distinct FLEURS prompts")
     pipeline = UnifiedPipeline(args.assets)
     vad = SileroOnnxVad(args.assets/"vad/silero_vad.onnx")
     vad.prepare()
@@ -54,7 +74,7 @@ def main():
         ref = words(reference)
         recognized = words(text)
         signature = hashlib.sha256(" ".join(recognized).encode("utf8")).hexdigest()
-        return items, dict(audio_seconds=len(samples)/16000, words=len(ref), edits=distance(ref, recognized),
+        return items, dict(audio_seconds=len(samples)/16000, **aligned_errors(ref, recognized),
                            recognized_words=len(recognized), recognized_sha256=signature,
                            wall=elapsed,cpu=cpu_seconds, empty=segments.empty_transcripts, segments=len(items),
                            release_wait_seconds=release_delays)
@@ -84,9 +104,8 @@ def main():
             comparison = patch.object(UpstreamSegmenter, "valley_window_blocks", args.valley_window_blocks)
             comparison.start()
         pipeline.prepare()
-        for entry in json.loads((args.fleurs/"manifest.json").read_text("utf8"))["samples"]:
-            audio, rate = sf.read(args.fleurs/entry["file"],dtype="float32")
-            assert rate == 16000
+        for entry in prompts:
+            audio = read_sample(args.fleurs, entry)
             items, row = recognize(audio, entry["ru"])
             zh = translate(items)
             rows.append(dict(id=entry["id"], translation=zh, reference=entry["zh"],
@@ -98,7 +117,8 @@ def main():
         pipeline.close()
         if comparison is not None:
             comparison.stop()
-    report = dict(fleurs=rows, cascade_chrf=corpus_chrf([r["translation"] for r in rows],
+    report = dict(version=__version__, manifest_sha256=hashlib.sha256(manifest).hexdigest(),
+                  fleurs=rows, cascade_chrf=corpus_chrf([r["translation"] for r in rows],
                   [[r["reference"] for r in rows]]).score, lectures=lectures,
                   valley_window_blocks=args.valley_window_blocks, smart_segments=args.smart_segments)
     with args.report.open("x",encoding="utf8") as out:
