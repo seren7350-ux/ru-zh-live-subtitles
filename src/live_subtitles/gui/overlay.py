@@ -320,6 +320,7 @@ class SubtitleOverlay:
         self._compact_tools = False
         self._status_text = ""
         self.display_clock = time.perf_counter
+        self.on_jump: Callable[[], None] | None = None
         self.control_bar.bind("<Configure>", self._fit_toolbar)
         self.status = tk.Label(self.control_bar, background=theme.BAR, foreground=theme.MUTED,
                                padx=0, pady=0, anchor="w", font=ui.small)
@@ -425,6 +426,9 @@ class SubtitleOverlay:
             self.state.pause_display(not self.state.reading.paused, self.display_clock())
         elif action == "latest":
             self.state.go_live(self.display_clock())
+            if self.state.reading.jump_requested and self.on_jump is not None:
+                self.on_jump()
+                return
         else:
             self.state.captions = self.state.captions.for_mode(action)
         self.render()
@@ -450,6 +454,10 @@ class SubtitleOverlay:
         if state.reading.paused:
             return translate("Resume display", state.ui_language) + "    F9"
         return translate("Caption behaviour", state.ui_language)
+
+    def refresh_caption_controls(self) -> None:
+        if self.renderer.stage is not None:
+            self._sync_caption_controls(self.control_bar.winfo_width())
 
     def _sync_caption_controls(self, width: int) -> None:
         state, ui = self.state, self.ui
@@ -936,7 +944,7 @@ class SubtitleOverlay:
         theme.session_action(ui, self.start_stop_button, state, self.running, theme.BAR, closing=self.closing)
         self._status_text = self.status.cget("text")
         self._size_tools(self.control_bar.winfo_width())
-        self._sync_caption_controls(self.control_bar.winfo_width())
+        self.refresh_caption_controls()
 
     def set_running(self, running: bool, *, closing: bool = False) -> None:
         snapshot = (running, closing, self.state.status, self.state.preparing, self.state.stopping,
@@ -946,8 +954,7 @@ class SubtitleOverlay:
         self.closing = closing
         if snapshot == self._session_controls:
             self.renderer.render_captions(self.state)
-            if self.renderer.stage is not None:
-                self._sync_caption_controls(self.control_bar.winfo_width())
+            self.refresh_caption_controls()
             if self.settings_panel is not None:
                 panel = self._existing_settings_panel()
                 if self.state.settings_visible and panel is not None and panel.is_visible():

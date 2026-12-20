@@ -175,3 +175,33 @@ def test_samples_until_packet_accounts_for_remaining_window_overlap(tmp_path):
     assert rec.samples_until_packet == 10240
     rec.pending = np.empty((1, 64, 62))
     assert rec.samples_until_packet == 320
+
+
+@pytest.mark.parametrize("suffix", ["»", ")", "!", "ся", '»"'])
+@pytest.mark.parametrize("next_word", [True, False])
+def test_early_question_preserves_late_attached_pieces_and_incremental_text(tmp_path, suffix, next_word):
+    rec = native_cpu.NativeCpuRecognizer(tmp_path)
+    rec.tokenizer = _Pieces()
+    rec.tokenizer.pieces += ("?", *suffix)
+    rec.packet, rec._frame_ms, rec._samples = 64, 40, 16000
+    rec.pending = np.empty((1, 64, 0), dtype=np.float32)
+    rec.early_questions = True
+    state = rec.state = native_cpu._DecoderState(tokens=[0, 1, 7], frames=[1, 2, 3], offset=8)
+    chunks = [rec._advance(False)]
+    assert chunks[0].text == "Привет?"
+    for i in range(len(suffix)):
+        state.tokens.append(8+i)
+        state.frames.append(9+i)
+        chunks.append(rec._advance(False))
+    if next_word:
+        state.tokens.extend([2, 3])
+        state.frames.extend([12, 13])
+        chunks.append(rec._advance(False))
+    chunks.append(rec.finish())
+    expected = "Привет?" + suffix + (" мир!" if next_word else "")
+    emitted = [w for chunk in chunks for w in chunk.words]
+    assert "".join(w.text for w in emitted) == expected.replace(" ", "")
+    assert "".join(chunk.text for chunk in chunks) == state.published == expected
+    assert len(emitted) == state.published_words
+    assert emitted[1].start == pytest.approx(.36)
+    assert all(a.end <= b.start for a, b in zip(emitted, emitted[1:]))

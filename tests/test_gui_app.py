@@ -35,6 +35,9 @@ class FakeOverlay:
         self.on_start = callbacks["on_start"]
         self.on_stop = callbacks["on_stop"]
 
+    def refresh_caption_controls(self) -> None:
+        pass
+
     def render(self) -> None:
         self.render_count += 1
 
@@ -1617,3 +1620,34 @@ def test_restore_behaviour_preserves_appearance_and_session(runtime):
     gui.restore_defaults("Behaviour")
     assert gui.state.captions == CaptionOptions()
     assert gui.state.chinese_font_size == 26 and gui.state.chinese_line == "第一句"
+
+
+def test_paused_f10_paints_only_newest_and_updates_latency_in_same_callback(runtime):
+    from live_subtitles.gui.overlay import SubtitleOverlay
+
+    gui, _, controller = runtime
+    now = [0.]
+    gui.clock = lambda: now[0]
+    gui.state.captions = gui.state.captions.for_mode("study").updated("show_latency", True)
+    gui.start()
+    controller.events.put(SubtitleEvent(1, "Один.", "一句", 1., None, .2, 0., 0., 1.))
+    gui.poll()
+    gui.state.pause_display(True, .5)
+    for i in (2, 3):
+        controller.events.put(SubtitleEvent(i, "Текст.", str(i), 1., None, .2, .5, i, i+1))
+    now[0] = 3.
+    gui.poll()
+    seen, badges = [], []
+
+    def paint():
+        seen.append(gui.state.visible_ids)
+        now[0] += .075
+
+    gui.overlay.render = paint
+    gui.overlay.refresh_caption_controls = lambda: badges.append(gui.state.reading.first_shown_at)
+    SubtitleOverlay.caption_action(gui.overlay, "latest")
+    assert seen == [(3, 3)]
+    assert badges == [pytest.approx(3.075)]
+    assert controller.metrics.snapshot().manual_skipped_displays == 1
+    gui.poll()
+    assert controller.metrics.snapshot().displayed_subtitles == 2

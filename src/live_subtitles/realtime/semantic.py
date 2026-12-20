@@ -167,17 +167,20 @@ class SemanticRules:
         tail = [_key(w.text) for w in words[-6:]]
         # Carry the connector with a few tail words, e.g. "что если там".
         count = 0
-        if "если" in tail[-4:] and "то" not in tail[tail.index("если") + 1:]:
-            count = len(tail) - tail.index("если")
+        for size, token in enumerate(reversed(tail[-4:]), 1):
+            if token == "то":
+                break
+            if token == "если":
+                count = size
+                break
         if tail[-2:] == ["потому", "что"]:
-            count = 2
+            count = max(count, 2)
         if tail[-1] in ("не", "ни"):
             # Keep a short negated clause, including its subject, intact.
             for size in range(1, min(6, len(words))):
                 if words[-size-1].text.endswith((",", ";", ":")):
-                    count = size
-                    if tail[-size-1] in _TRANSITIONS and size < 5:
-                        count += 1
+                    include_transition = tail[-size-1] in _TRANSITIONS and size < 5
+                    count = max(count, size + int(include_transition))
                     break
         while count < len(tail):
             size = self._open_tail(tail[:len(tail) - count])
@@ -207,7 +210,11 @@ class SemanticRules:
             # Only published words reach this path. The decoder has already
             # seen a following token or finalized the acoustic stream.
             if text.endswith(("?", "!")):
-                return i
+                # An attachment received after an early question is not
+                # itself another question. Keep it with the following words.
+                if any(tokens[:i]):
+                    return i
+                continue
             following = tokens[i] if i < len(tokens) else ""
             # "так, а ..." closes a contrast. It cannot be the first half
             # of "так как" or "так что". Respect longer glossary prefixes.
@@ -305,7 +312,7 @@ class SemanticRules:
             return None
         text = words[-1].text.rstrip('»”")')
         if text.endswith((".", "?", "!", "…")):
-            return 1
+            return 1 if any(_key(w.text) for w in words) else None
         if len(words) < 4 or self._open_tail([_key(w.text) for w in words]):
             return None
         if text.endswith((",", ";", ":")):

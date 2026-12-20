@@ -6,6 +6,7 @@ import subprocess
 import threading
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.error import URLError
 
 import pytest
 
@@ -139,14 +140,30 @@ def test_repetitive_pretranslation_never_occupies_a_retry(gpu_translator, monkey
     assert request.call_count == 1
 
 
-def test_stalled_pretranslation_leaves_cpu_recovery_to_the_confirmed_cue(gpu_translator, monkeypatch):
+@pytest.mark.parametrize("error", [TimeoutError("gpu"), URLError(TimeoutError("gpu"))])
+def test_speculation_timeout_keeps_live_gpu_for_confirmed_cue(gpu_translator, monkeypatch, error):
     translator = gpu_translator
-    request = Mock(side_effect=[TimeoutError("gpu"), completion("确定。")])
+    logger = Mock()
+    monkeypatch.setattr("live_subtitles.translation.hy_mt.diagnostic_logger", lambda: logger)
+    request = Mock(side_effect=[error, completion("确定。")])
     monkeypatch.setattr(translator.server, "request", request)
-    with pytest.raises(TimeoutError):
+    with pytest.raises(type(error)):
         translator.translate("Да.", speculative=True)
-    assert request.call_count == 1 and translator._cpu_reason == Reason.DISCONNECTED
+    assert request.call_count == 1 and translator._cpu_reason is None
+    assert translator.server.running and translator.actual_device == "Vulkan0"
+    logger.warning.assert_called_once()
+    assert "Да." not in str(logger.warning.call_args)
     assert translator.translate("Да.") == "确定。"
+    assert [call.kwargs["timeout"] for call in request.call_args_list] == [5, 60]
+
+
+def test_speculation_disconnect_still_invalidates_gpu(gpu_translator, monkeypatch):
+    request = Mock(side_effect=URLError(ConnectionResetError()))
+    monkeypatch.setattr(gpu_translator.server, "request", request)
+    with pytest.raises(URLError):
+        gpu_translator.translate("Да.", speculative=True)
+    assert request.call_count == 1 and gpu_translator._cpu_reason == Reason.DISCONNECTED
+    assert not gpu_translator.server.running
 
 
 @pytest.mark.parametrize("backend", ["cpu", "Vulkan0"])

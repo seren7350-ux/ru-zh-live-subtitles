@@ -373,3 +373,67 @@ def test_context_accompanies_explicit_explanations(intro, continuation):
     assert worker._context(2, continuation) == intro
     assert not worker._context(2, "Независимая фраза.")
     assert not worker._context(2, continuation, at=12.)
+
+
+@pytest.mark.parametrize("phrase,expected", [
+    ("если завтра то потом если дождь", 2),
+    ("если завтра будет холодно если дождь", 2),
+    ("если он потому что", 4),
+    ("если, он, не", 3),
+    ("если завтра, ни", 3),
+    ("если завтра то всё хорошо", 0),
+])
+def test_forced_cut_keeps_latest_unfinished_premise_and_longest_tail(phrase, expected):
+    assert SemanticRules().carry_count(words(phrase)) == expected
+
+
+def test_silence_drain_allows_same_preview_again():
+    seen = []
+    segmenter = NativeSegmenter(None, on_preview=seen.append, smart_segments=True)
+    segmenter._carry = ConfirmedSpeech(0, 16000, 0., 1., True, "не", .1)
+    segmenter._preview()
+    assert len(segmenter._drain_carry()) == 1
+    segmenter.words = words("не")
+    segmenter._preview()
+    assert seen == ["не", "не"]
+
+
+@pytest.mark.parametrize("gap", [4., 8., 8.01])
+@pytest.mark.parametrize("carry", [True, False])
+def test_prediction_uses_same_speech_start_as_confirmation(gap, carry):
+    calls = []
+    done = threading.Event()
+
+    class Pipeline:
+        translator = SimpleNamespace(actual_device="Vulkan0")
+
+        def translate_text(self, source, *, speculative=False, previous=""):
+            calls.append((source, previous))
+            done.set()
+            return "答案", SimpleNamespace(translation_seconds=.01)
+
+    start = 101. + gap
+    worker = SegmentProcessor(Pipeline(), smart_segments=True, clock=lambda: start + 5.)
+    model = NativeSegmenter(None, smart_segments=True, on_prediction=worker.pretranslate)
+    model.endpoint.origin = 100.
+    model.cue_start = round((start - 100. + (1. if carry else 0.))*16000)
+    if carry:
+        model._carry = ConfirmedSpeech(0, 16000, start, start+1., True, "А", .01)
+    worker.start()
+    try:
+        worker.enqueue(1, ConfirmedSpeech(0, 16000, 100., 101., False, "Пример.", .01))
+        assert done.wait(2.)
+        done.clear()
+        model._predict(words("почему?" if carry else "А почему?"), paused=False)
+        assert done.wait(2.)
+        worker.enqueue(2, ConfirmedSpeech(0, 80000, start, start+5., False, "А почему?", .01))
+    finally:
+        worker.finish()
+    assert calls == [("Пример.", ""), ("А почему?", "Пример." if gap <= 8 else "")]
+    assert worker.metrics().pretranslation_hits == 1
+
+
+def test_late_punctuation_does_not_trigger_another_early_translation():
+    assert cut("! Следующее слово") == 0
+    assert cut("! А потом?") == 3
+    assert SemanticRules().prediction(words("!»"), paused=True) is None

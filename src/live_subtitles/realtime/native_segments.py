@@ -105,6 +105,7 @@ class NativeSegmenter:
         if not self._carry:
             return ()
         cue, self._carry = self._carry, None
+        self.preview = ""
         return (cue,)
 
     def _preview(self):
@@ -217,7 +218,10 @@ class NativeSegmenter:
         if priority is None:
             return
         self.pause_text = self._with_carry(" ".join(w.text for w in words))
-        self.on_prediction(self.pause_text, priority=priority)
+        origin = self.endpoint.origin
+        assert origin is not None
+        started_at = self._carry.started_at if self._carry else origin + self.cue_start / 16000
+        self.on_prediction(self.pause_text, priority=priority, started_at=started_at)
         self.pause_text = ""
 
     def _pause(self):

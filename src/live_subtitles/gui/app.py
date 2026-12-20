@@ -212,6 +212,7 @@ class GuiRuntime:
         )
         self.root.report_callback_exception = self._handle_tk_callback_exception
         self.overlay.display_clock = lambda: self.clock()
+        self.overlay.on_jump = self._advance_display
         self.overlay.on_restore_defaults = self.restore_defaults
         self.overlay.on_open_logs = self.open_logs_folder
         self.overlay.on_dump_threads = self.dump_diagnostics
@@ -774,6 +775,8 @@ class GuiRuntime:
         queue.started = rendered_at
         if shown is not None:
             queue.first_shown_at = rendered_at
+            if self.state.captions.show_latency:
+                self.overlay.refresh_caption_controls()
             metrics.displayed_subtitles += 1
             metrics.render_latencies.add(max(0., rendered_at - shown.received_at))
             aligned_source = self.state.captions.mode == "study" or self.state.show_russian

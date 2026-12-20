@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from ..vendor.gigaam_timestamps import TranscriptionResult, _publish
+from ..vendor.gigaam_timestamps import TranscriptionResult, _publish, frames_to_words
 
 
 @dataclass
@@ -21,6 +21,7 @@ class _DecoderState:
     frames: list = field(default_factory=list)
     published: str = ""
     published_words: int = 0
+    published_tokens: int = 0
     offset: int = 0
     prediction: np.ndarray | None = None
     hidden: tuple | None = None
@@ -164,7 +165,41 @@ class NativeCpuRecognizer:
         question = (self.early_questions and bool(state.tokens)
                     and (state.offset - state.frames[-1] - 1) * self._frame_ms >= 120
                     and self.tokenizer.id_to_str(state.tokens[-1]) == "?")
-        return _publish(self, self.tokenizer, state, final or question)
+        if state.published_tokens:
+            return self._publish_after_question(final or question)
+        result = _publish(self, self.tokenizer, state, final or question)
+        if question and not final:
+            state.published_tokens = len(state.tokens)
+        return result
+
+    def _publish_after_question(self, flush: bool) -> TranscriptionResult:
+        # An early '?' seals the published prefix. A later closing quote or
+        # suffix can otherwise be grouped into an already emitted word. Keep
+        # the full token history for RNNT and decode only new word timestamps.
+        state = self.state
+        start, stop = state.published_tokens, len(state.tokens)
+        if not flush:
+            while stop > start:
+                piece = self.tokenizer.id_to_str(state.tokens[stop-1])
+                if piece == " ":
+                    break
+                stop -= 1
+                if piece.startswith("▁"):
+                    break
+        if stop == start:
+            return TranscriptionResult("", [])
+        words = frames_to_words(self.tokenizer, state.tokens[start:stop], state.frames[start:stop],
+                                self._frame_ms / 1000)
+        if flush:
+            for word in words:
+                word.end = min(word.end, self._samples / self.sample_rate)
+        # Decode with the original prefix so SentencePiece retains spaces.
+        text = self.tokenizer.decode(state.tokens[:stop])
+        delta = text[len(state.published):]
+        state.published = text
+        state.published_tokens = stop
+        state.published_words += len(words)
+        return TranscriptionResult(delta, words)
 
     @property
     def samples_until_packet(self) -> int:

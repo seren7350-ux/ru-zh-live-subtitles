@@ -2419,5 +2419,72 @@
       "all_checks_passed": true
     }
   },
-  "final_verification_note": "Separate post-build runs with the final sources, checking SRT identity and timing against the same fixed recording. Earlier runs remain above."
+  "final_verification_note": "Separate post-build runs before the review fixes. Earlier runs remain above.",
+  "review_verification": {
+    "live": {
+      "sentence": {
+        "n": 35,
+        "median": 0.687,
+        "p95": 1.797,
+        "maximum": 3.476
+      },
+      "word": {
+        "n": 456,
+        "median": 3.215,
+        "p95": 6.357,
+        "maximum": 8.456
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.027,
+        "p95": 0.988,
+        "maximum": 1.048
+      },
+      "targets": {
+        "reference_sample": true,
+        "sentence_median": true,
+        "sentence_p95": true,
+        "word_median": true,
+        "word_p95": true,
+        "ready_to_paint_p95": true
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 57,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "identical_bilingual_srt": true,
+      "identical_russian_srt": true,
+      "processed_blocks": 8125,
+      "lost_blocks": 0,
+      "pages": 60,
+      "shortest_page_hold": 1.506,
+      "overflow_cues": 0,
+      "all_checks_passed": true,
+      "pretranslations": 66,
+      "pretranslation_hits": 29
+    },
+    "pause_and_jump": {
+      "from_cue": 4,
+      "to_cue": 7,
+      "display_audit": {
+        "skipped": [
+          5,
+          6
+        ],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 11,
+        "skipped_fraction": 0.18181818181818182,
+        "alignment_checked": 9,
+        "alignment_mismatches": []
+      },
+      "passed": true
+    }
+  },
+  "review_verification_note": "After the review fixes, the 260-second live replay was checked against the same baseline and both earlier SRT files. The separate 46-second study exercise includes a manual jump from cue 4 to cue 7."
 }

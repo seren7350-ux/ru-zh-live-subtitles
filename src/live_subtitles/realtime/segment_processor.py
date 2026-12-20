@@ -41,6 +41,14 @@ class QueuedSegment:
 
 
 @dataclass(frozen=True)
+class _Prediction:
+    index: int
+    source: str
+    priority: int
+    started_at: float | None
+
+
+@dataclass(frozen=True)
 class LiveSubtitleResult:
     index: int
     segment_start_at: float
@@ -140,7 +148,7 @@ class SegmentProcessor:
         self._thread: threading.Thread | None = None
         self._worker_exited = threading.Event()
         self.on_confirmed = on_confirmed
-        self._candidate: tuple[int, str, int] | None = None
+        self._candidate: _Prediction | None = None
         self._pretranslations = self._hits = 0
         self._cached: tuple[int, str, str, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
@@ -183,15 +191,15 @@ class SegmentProcessor:
         )
         self._thread.start()
 
-    def pretranslate(self, source: str, *, priority: int = 1) -> None:
+    def pretranslate(self, source: str, *, priority: int = 1, started_at: float | None = None) -> None:
         """One replaceable idle slot. Confirmations always win the next dispatch."""
         if priority not in (1, 2, 3):
             raise ValueError("Prediction priority must be 1, 2 or 3")
         with self._available:
             if not source or not self._accepting or self._pending:
                 self._candidate = None
-            elif self._candidate is None or priority <= self._candidate[2]:
-                self._candidate = self._enqueued + 1, source, priority
+            elif self._candidate is None or priority <= self._candidate.priority:
+                self._candidate = _Prediction(self._enqueued + 1, source, priority, started_at)
                 self._available.notify()
 
     def _context(self, index: int, source: str, at: float | None = None) -> str:
@@ -217,11 +225,11 @@ class SegmentProcessor:
                 return previous
         return ""
 
-    def _pretranslate(self, index: int, source: str) -> None:
+    def _pretranslate(self, index: int, source: str, started_at: float | None = None) -> None:
         translator = self.pipeline.translator
         if not translator or translator.actual_device == "cpu":
             return
-        previous = self._context(index, source)
+        previous = self._context(index, source, started_at)
         if self._cached and self._cached[:3] == (index, source, previous):
             return
         self._active_sensitive_text = (source, previous) if previous else (source,)
@@ -375,7 +383,7 @@ class SegmentProcessor:
                     candidate, self._candidate = self._candidate, None
                 if item is None:
                     if candidate is not None:
-                        self._pretranslate(candidate[0], candidate[1])
+                        self._pretranslate(candidate.index, candidate.source, candidate.started_at)
                     elif poll_runtime:
                         # Never hold the VAD queue lock while talking to the backend.
                         poll_runtime()

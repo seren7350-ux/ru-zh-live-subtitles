@@ -164,6 +164,12 @@ class HyTranslator:
                 return _completion(response)
             except OSError as exc:
                 self._require_open()
+                cause = getattr(exc, "reason", exc)
+                # The five-second prediction budget is much shorter than the
+                # confirmed request timeout. A live server may still be busy.
+                if speculative and isinstance(cause, TimeoutError) and self.server.running:
+                    diagnostic_logger().warning("GPU pretranslation timed out. Discarding prediction.")
+                    raise
                 accelerated = self.actual_device != "cpu"
                 if accelerated:
                     self._cpu_reason = Reason.DISCONNECTED
@@ -171,7 +177,7 @@ class HyTranslator:
                 self.server.stop()
                 # A reset can lose a cue on either backend. Do not double a
                 # CPU timeout or retry speculation while speech is arriving.
-                disconnected = isinstance(getattr(exc, "reason", exc), ConnectionError)
+                disconnected = isinstance(cause, ConnectionError)
                 if not retry or not (accelerated or disconnected):
                     raise
                 retry = False
