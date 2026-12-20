@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
+TERMINOLOGY = ROOT / "resources/terminology.json"
 LLAMA_BINARIES = {"llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "llama.dll", "mtmd.dll",
                   "ggml.dll", "ggml-base.dll", "libomp.dll", "LICENSE-LLVM-OpenMP"}
 
@@ -92,7 +93,7 @@ def _stage_assets(args, lock: dict, target: Path) -> None:
         if source.stat().st_size != size:
             raise ValueError(f"Asset fingerprint mismatch: {key}")
         files[key] = source
-    files.update({"terminology.json": ROOT / "benchmarks/mathematics_glossary.json",
+    files.update({"terminology.json": TERMINOLOGY,
                   "licenses/GigaAM-model.txt": args.asr / "LICENSE",
                   "licenses/GigaAM-export-Apache.txt": args.asr / "LICENSE-APACHE-2.0",
                   "licenses/GigaAM-NOTICE.txt": args.asr / "NOTICE",
@@ -117,6 +118,10 @@ def _stage_assets(args, lock: dict, target: Path) -> None:
         dest = target / key
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source, dest)
+    _write_manifest(target, lock)
+
+
+def _write_manifest(target: Path, lock: dict) -> None:
     entries = []
     for path in sorted(target.rglob("*")):
         if not path.is_file():

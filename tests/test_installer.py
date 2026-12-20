@@ -234,3 +234,32 @@ def test_failed_final_directory_rename_rolls_back_only_new_backend(stage_source,
     assert not dest.exists()
     assert list(keep.parent.iterdir()) == [keep] and keep.read_bytes() == b"keep"
     assert not list(dest.parent.glob(".stage-*"))
+
+
+def test_restage_reuses_verified_weights_and_replaces_only_owned_resource(stage_source, monkeypatch):
+    from live_subtitles import installed_assets
+
+    stage, _, dest = stage_source
+    stage.main()
+    old = json.loads((dest / "manifest.json").read_text("utf8"))
+    # Simulate the old distribution's flat mathematics glossary.
+    original = dest / "terminology.json"
+    original.write_bytes(b'{"x":"y"}')
+    entry = next(e for e in old["files"] if e["path"] == original.name)
+    entry.update(bytes=original.stat().st_size, sha256=stage.digest(original))
+    (dest / "manifest.json").write_text(json.dumps(old), encoding="utf8")
+    monkeypatch.setattr(installed_assets, "REQUIRED_FILES", {"mt/model.gguf", "terminology.json"})
+    restage = importlib.import_module("restage_classroom").restage
+    location = dest.parent.parent / "classroom"
+    with pytest.raises(ValueError, match="new directory"):
+        restage(dest, dest)
+    target = restage(dest, location)
+    assert original.read_bytes() == b'{"x":"y"}'
+    assert (target / original.name).read_bytes() == (ROOT / "resources/terminology.json").read_bytes()
+    assert (location / "accelerators/ggml-vulkan.dll").read_bytes() == b"source"
+    assert installed_assets.InstalledAssets(target).refresh(verify=True).ready
+    assert not (target / "mt/model.gguf").samefile(dest / "mt/model.gguf")
+    (target / original.name).write_bytes(b"x" * (target / original.name).stat().st_size)
+    assert not installed_assets.InstalledAssets(target).refresh(verify=True).ready
+    with pytest.raises(ValueError, match="manifest"):
+        restage(target, location.parent / "invalid")

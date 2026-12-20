@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
-from stage_assets import digest as sha256, is_llama_runtime_file
+from stage_assets import TERMINOLOGY, digest as sha256, is_llama_runtime_file
 from windows_resources import write_icon
 
 HERE = Path(__file__).resolve().parent
@@ -90,7 +90,7 @@ def inputs(dist: Path, assets: Path) -> dict[str, Path]:
         path = staged[key]
         if path.stat().st_size != entry["bytes"] or sha256(path) != entry["sha256"]:
             raise ValueError(f"Damaged staged asset: {key}")
-    if sha256(ROOT / "benchmarks/mathematics_glossary.json") != entries["terminology.json"]["sha256"]:
+    if sha256(TERMINOLOGY) != entries["terminology.json"]["sha256"]:
         raise ValueError("Restage assets to include the current glossary.")
     files.update({"assets/" + key: path for key, path in staged.items()})
     backend = assets.parent / "accelerators/ggml-vulkan.dll"

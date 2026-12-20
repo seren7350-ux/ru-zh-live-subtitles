@@ -51,7 +51,10 @@ def _manifest_files(path: Path) -> list[dict]:
 def asset_directory() -> Path:
     if is_frozen():
         return application_executable().parent / "assets"
-    return Path(__file__).resolve().parents[2] / "output" / "unified-assets"
+    output = Path(__file__).resolve().parents[2] / "output"
+    # Keep a pre-upgrade development stage intact for paired replays.
+    classroom = output / "classroom" / "assets"
+    return classroom if classroom.is_dir() else output / "unified-assets"
 
 
 @dataclass(frozen=True)
