@@ -209,6 +209,10 @@ class SegmentProcessor:
         _, end, previous = self._previous
         if (self._clock() if at is None else at) - end > 8.:
             return ""
+        translator = getattr(self.pipeline, "translator", None)
+        use_background = getattr(translator, "uses_background", None)
+        if use_background and use_background(source, previous) is True:
+            return previous
         # A question with its own lead-in already provides local context.
         # Supplying another clause can make the model repeat it as an answer.
         if (source.endswith("?") and len(source.split()) <= 6

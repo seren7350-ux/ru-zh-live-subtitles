@@ -11,6 +11,12 @@ from .inflection import inflections
 _TOKEN = re.compile(r"\w+")
 _JOIN = re.compile(r"[\s/‐‑–-]+")
 _FEW = re.compile(r"(?:два|две|три|четыре|(?:\d*[02-9])?[234])")
+# Only short references to an antecedent. An imperative, an explicit new
+# subject or a self-contained operation should not inherit the previous task.
+_REFERENCE = re.compile(
+    r"^(?:а )?(?:(?:в|из|у|с|к|о|на|для|по) )?"
+    r"(?:он[аио]?|его|ее|им|ему|их|нем|ней|него|нее|нему|ними|них|кажд(?:ый|ая|ое) из них)\b"
+)
 MAX_HINTS = 6
 HINT_BUDGET = 240
 
@@ -208,6 +214,12 @@ class Terminology:
                     break
                 node = node.branches.get(words[end])
         return found
+
+    def refers_back(self, text: str, previous: str) -> bool:
+        if (not previous or len(text.split()) > 12 or len(previous) > 240
+                or not _REFERENCE.match(fold(text.strip()))):
+            return False
+        return bool(self._matches(previous, [], []))
 
     def plan(self, text: str, *, previous: str = "", lesson: LessonContext | None = None) -> Plan:
         prior = _TOKEN.findall(fold(previous[-320:]))

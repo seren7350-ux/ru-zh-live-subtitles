@@ -170,12 +170,19 @@ class HyTranslator:
                 retry = False
                 self.prepare()
 
+    def uses_background(self, source: str, previous: str) -> bool:
+        return self.terminology.refers_back(source, previous)
+
     def _prompt(self, source: str, previous: str, terms: dict[str, str]) -> str:
-        prefix = ""
-        if previous:
-            prefix += "参考上文：\n" + previous[-320:] + "\n\n"
+        hints = "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items())
+        if self.uses_background(source, previous):
+            # Hy-MT3 structured background separates the referent from the
+            # text to translate. A plain prefix can repeat the entire last cue.
+            return (f"【背景信息】\n{previous}\n{hints}\n\n"
+                    f"请结合背景信息将以下文本翻译为中文。\n\n【待翻译文本】\n{source}")
+        prefix = "参考上文：\n" + previous[-320:] + "\n\n" if previous else ""
         if terms:
-            prefix += "参考下面的翻译：\n" + "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items()) + "\n\n"
+            prefix += f"参考下面的翻译：\n{hints}\n\n"
         language = "" if self.actual_device == "cpu" else "俄语"
         return prefix + f"将以下{language}文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n" + source
 

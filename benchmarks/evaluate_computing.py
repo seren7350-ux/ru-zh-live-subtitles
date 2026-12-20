@@ -237,9 +237,13 @@ def evaluate(pipeline, items: list[Case], context: str = "production", sources=N
             "rows": details}
 
 
-def pipeline_for(assets: Path, glossary: Path | None, device: str, *, structured: bool = False):
+def pipeline_for(assets: Path, glossary: Path | None, device: str, *, context: str = "production"):
     from live_subtitles.pipeline.unified import UnifiedPipeline
     from live_subtitles.translation.hy_mt import HyTranslator
+
+    class PlainPrompt(HyTranslator):
+        def uses_background(self, source, previous):
+            return False
 
     class BackgroundPrompt(HyTranslator):
         def _prompt(self, source, previous, terms):
@@ -250,7 +254,7 @@ def pipeline_for(assets: Path, glossary: Path | None, device: str, *, structured
                     f"请结合背景信息将以下文本翻译为中文。\n\n【待翻译文本】\n{source}")
 
     pipeline = UnifiedPipeline(assets)
-    cls = BackgroundPrompt if structured else HyTranslator
+    cls = {"structured": BackgroundPrompt, "last": PlainPrompt, "two": PlainPrompt}.get(context, HyTranslator)
     pipeline.translator = cls(
         assets / "llama" / "llama-server.exe", assets / "mt" / "Hy-MT3-1.8B-Q8_0.gguf",
         mode=device, glossary=glossary or assets / "terminology.json")
@@ -270,7 +274,7 @@ def main():
     parser.add_argument("--device", choices=["auto", "cpu"], default="auto")
     parser.add_argument("--require-gpu", action="store_true")
     args = parser.parse_args()
-    pipeline = pipeline_for(args.assets, args.glossary, args.device, structured=args.context == "structured")
+    pipeline = pipeline_for(args.assets, args.glossary, args.device, context=args.context)
     try:
         model = pipeline.translator
         if args.variant != "full":

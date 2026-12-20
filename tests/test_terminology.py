@@ -182,3 +182,30 @@ def test_larger_valid_overlap_and_explicit_priority():
         {"ru": "ключ", "zh": "a"}, {"ru": "ключ", "zh": "b", "priority": 5},
     ]}}
     assert Terminology(entries).plan("ключ").hints == (("ключ", "b"),)
+
+
+@pytest.mark.parametrize("utterance", ["В нём повторите чтение.", "Он завершится позже.",
+                                        "Каждый из них получает запрос.", "Из него читают данные."])
+def test_short_reference_uses_only_confirmed_technical_background(utterance):
+    from live_subtitles.pipeline.unified import UnifiedPipeline
+    from live_subtitles.realtime.segment_processor import SegmentProcessor
+
+    pipeline = UnifiedPipeline()
+    model = pipeline.translator = HyTranslator(VOCAB, VOCAB, glossary=VOCAB)
+    worker = SegmentProcessor(pipeline, smart_segments=True)
+    try:
+        prior = "Покажите журнал транзакций."
+        worker._previous = (2, 5., prior)
+        assert worker._context(3, utterance, 5.5) == prior
+        assert not worker._context(3, utterance, 14.)
+        assert not worker._context(4, utterance, 5.5)
+        assert not worker._context(3, "Укажите точку с запятой.", 6.)
+        prompt = model._prompt(utterance, prior, {})
+        assert prompt.startswith("【背景信息】\n" + prior)
+        assert prompt.endswith("【待翻译文本】\n" + utterance)
+        worker._previous = (2, 5., "Завтра лекция.")
+        assert not worker._context(3, utterance, 6.)
+        assert not model.uses_background(utterance, prior * 20)
+        assert not model.uses_background(utterance + " ещё" * 20, prior)
+    finally:
+        pipeline.close()
