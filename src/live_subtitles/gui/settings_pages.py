@@ -12,6 +12,7 @@ from .workarea import fit_rectangle, work_area
 PAGES = {
     "Recent": ("Recent captions", "history", "#008c80"),
     "Appearance": ("Subtitles", "captions", "#1172e0"),
+    "Behaviour": ("Caption behaviour", "play", "#147e96"),
     "General": ("Microphone", "mic", "#e03d57"),
     "More": ("Window & files", "window", "#8653de"),
     "Diagnostics": ("Diagnostics", "activity", "#626d82"),
@@ -126,7 +127,7 @@ class Navigation:
         self.list.pack(fill="x", padx=px(10))
         self.bottom = tk.Frame(self.rail, background=theme.SIDEBAR)
         self.bottom.pack(side="bottom", fill="x", padx=px(16), pady=(0, px(17)))
-        for i, (name, (label, icon, color)) in enumerate(PAGES.items()):
+        for name, (label, icon, color) in PAGES.items():
             button = ui.button(self.list, label, lambda key=name: select_page(key), kind="nav",
                                base=theme.SIDEBAR, image=ui.icon(icon, 23, "#ffffff", color))
             button.pack(fill="x", pady=px(1))
@@ -134,7 +135,10 @@ class Navigation:
             self.pages[name] = Page(self.content, ui, label, scrollable=name != "Recent")
             button.bind("<Up>", lambda _e: self.step(-1))
             button.bind("<Down>", lambda _e: self.step(1))
-            window.bind(f"<Control-Key-{i + 1}>", lambda _e, key=name: self.activate(key))
+        # Ctrl+1 through Ctrl+3 now select caption modes. Keep the
+        # remaining 1.1.1 destinations even after inserting a new page.
+        for key, page in (("4", "More"), ("5", "Diagnostics"), ("6", "Shortcuts")):
+            window.bind(f"<Control-Key-{key}>", lambda _e, target=page: self.activate(target))
         window.bind("<Control-Tab>", lambda _e: self.step(1))
         window.bind("<Control-Shift-Tab>", lambda _e: self.step(-1))
         window.bind("<MouseWheel>", self._wheel)
@@ -146,7 +150,7 @@ class Navigation:
     def _resize(self, _event):
         px = self.ui.px
         height, width = self.window.winfo_height(), self.window.winfo_width()
-        small, narrow = height < px(465), width < px(670)
+        small, narrow = height < px(512), width < px(670)
         if (small, narrow) == (self.small, self.narrow):
             return
         self.small, self.narrow = small, narrow
@@ -161,7 +165,7 @@ class Navigation:
                             before=self.list)
             self.list.pack_configure(pady=0)
         for name, button in self.buttons.items():
-            button.configure(padding=(px(6 if narrow else 10), px(3 if small else 8)))
+            button.configure(padding=(px(6 if narrow else 10), px(2 if small else 8)))
         self.bottom.pack_configure(pady=(0, px(8 if small else 17)))
         for page in self.pages.values():
             page.header.pack_configure(padx=px(16 if narrow else 26),

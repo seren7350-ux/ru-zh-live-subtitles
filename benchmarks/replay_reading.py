@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_right
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import math
@@ -91,9 +91,12 @@ class Trial(ReadingQueue):
     def __init__(self, mode):
         super().__init__(retain_current=True)
         self.mode = mode
+        # Only this synthetic control bypasses the shipped minimum hold.
+        if mode == "immediate":
+            self.options = replace(self.options, min_hold=0.)
         self.rate = 5.5
 
-    def hold(self, now):
+    def hold(self, now, *, more_pages=False):
         if self.mode in ("immediate", "upstream", "floor"):
             return 0.0 if self.mode == "immediate" else 1.5
         if self.mode == "fast":
@@ -114,7 +117,7 @@ class Trial(ReadingQueue):
             "length",
         ):
             return reading_seconds(self.units, self.rate)
-        return super().hold(now)
+        return super().hold(now, more_pages=more_pages)
 
 
 def pct95(values):

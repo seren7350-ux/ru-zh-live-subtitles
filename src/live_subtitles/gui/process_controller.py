@@ -61,6 +61,8 @@ class LiveWorkerConfig:
     glossary: Path | None = None
     selected_device: AudioDevice | None = None
     translation_mode: str = "auto"
+    smart_segments: bool = True
+    pretranslate: bool = True
 
 
 def _session_metrics(result: Any) -> SessionMetricsSnapshot:
@@ -118,7 +120,8 @@ def _build_session(
         on_listening=on_listening,
         on_confirmed=confirmed,
         on_preview=lambda text: emit(RussianPreview(text, time.perf_counter())),
-        pretranslate=True,
+        pretranslate=config.pretranslate,
+        smart_segments=config.smart_segments,
         on_skipped=lambda index: emit(SegmentErrorEvent(index, "backlog", "Translation queue is full.", time.perf_counter())),
         retain_results=False,
         pipeline=UnifiedPipeline(
@@ -380,6 +383,10 @@ class LiveProcessOverlayController:
     def set_translation_mode(self, mode: str) -> None:
         if self.shutdown_complete:
             self.config = replace(self.config, translation_mode=mode)
+
+    def set_caption_engine(self, *, smart_segments: bool, pretranslate: bool) -> None:
+        if self.shutdown_complete:
+            self.config = replace(self.config, smart_segments=smart_segments, pretranslate=pretranslate)
 
     def start(self) -> bool:
         if self.running:

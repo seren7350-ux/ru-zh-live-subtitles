@@ -50,9 +50,13 @@ class UnifiedPipeline:
         self.prepare_metrics = PipelinePrepareMetrics(finished-mt_ready, mt_ready-started, finished-started)
         return self.prepare_metrics
 
-    def segmenter(self, *, on_pause=None, **settings):
+    def segmenter(self, *, on_pause=None, on_prediction=None, **settings):
+        self.recognizer.early_questions = bool(settings.get("smart_segments"))
+        if settings.get("smart_segments") and self.translator:
+            settings["terms"] = self.translator.glossary_phrases
         if self.translator and self.translator.actual_device != "cpu":
             settings["on_pause"] = on_pause
+            settings["on_prediction"] = on_prediction
             settings["can_pretranslate"] = self._can_pretranslate
         return NativeSegmenter(self.recognizer, **settings)
 
@@ -63,11 +67,12 @@ class UnifiedPipeline:
         if self.translator is not None:
             self.translator.poll_runtime()
 
-    def translate_text(self, text, *, speculative=False):
+    def translate_text(self, text, *, speculative=False, previous=""):
         if self.translator is None:
             raise PipelineTranslationError("Translation model has not been prepared.")
         try:
-            translated = self.translator.translate(text, speculative=speculative)
+            context = {"previous": previous} if previous else {}
+            translated = self.translator.translate(text, speculative=speculative, **context)
         except (OSError, RuntimeError, ValueError, KeyError) as exc:
             raise PipelineTranslationError(str(exc)) from exc
         return translated, self.translator.last_metrics

@@ -19,3 +19,13 @@ def bind_start_stop(window: Any, command: Callable[[], None]) -> None:
 
     for sequence in ("<F8>", "<Control-space>"):
         window.bind(sequence, invoke)
+
+
+def bind_caption_commands(window: Any, command: Callable[[str], None]) -> None:
+    def invoke(_event: Any, action: str) -> str:
+        command(action)
+        return "break"
+
+    for key, action in (("F9", "pause"), ("F10", "latest"), ("Control-Key-1", "live"),
+                        ("Control-Key-2", "reading"), ("Control-Key-3", "study")):
+        window.bind(f"<{key}>", lambda event, name=action: invoke(event, name))

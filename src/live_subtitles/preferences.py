@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from .caption_options import CaptionOptions
 from .runtime_paths import user_data_directory
 from .translation.devices import MODES
 
@@ -24,6 +26,8 @@ def validated(values: Any) -> dict[str, Any]:
     if not isinstance(values, dict):
         return {}
     result = {key: values[key] for key in BOOL_FIELDS if type(values.get(key)) is bool}
+    if isinstance(values.get("captions"), dict):
+        result["captions"] = asdict(CaptionOptions.load(values["captions"]))
     for key, (minimum, maximum) in NUM_FIELDS.items():
         value = values.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and minimum <= value <= maximum:
@@ -51,8 +55,10 @@ def validated(values: Any) -> dict[str, Any]:
 class Preferences:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or user_data_directory() / "preferences.json"
+        self.existing = False
 
     def load(self) -> dict[str, Any]:
+        self.existing = False
         try:
             document = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
@@ -64,6 +70,7 @@ class Preferences:
             raise ValueError("Unsupported preferences format")
         if not isinstance(document.get("preferences"), dict):
             raise ValueError("Invalid preferences object")
+        self.existing = True
         return validated(document["preferences"])
 
     def save(self, values: dict[str, Any]) -> None:

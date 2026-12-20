@@ -111,6 +111,8 @@ def _glyph(d, name):
                          path((9, 15), (3, 21))])
     if name == "play":
         return np.maximum(6 - x, (x - 20 + 1.65 * np.abs(y - 12)) / 1.93) - 0.8
+    if name == "pause":
+        return np.minimum(box(5, 4, 10, 20, 1.6), box(14, 4, 19, 20, 1.6))
     if name == "stop":
         return box(4, 4, 20, 20, 3.4)
     if name == "close":

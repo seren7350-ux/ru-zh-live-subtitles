@@ -131,7 +131,7 @@ class CaptionBitmap:
             raise c.WinError(c.get_last_error())
 
     def _draw(self, size, bits, specs, offsets, anchor):
-        """Composite the two retained glyph strips into a complete premultiplied frame."""
+        """Composite the visible glyph strips into a complete premultiplied frame."""
         width, height = size
         dest = bits.value
         bands = tuple(spec.get("band", (0, height)) for spec in specs)

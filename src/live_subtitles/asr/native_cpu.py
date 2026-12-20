@@ -64,6 +64,7 @@ class NativeCpuRecognizer:
         self.threads = threads
         self.model_load_count = 0
         self.model_load_seconds = 0.
+        self.early_questions = False
 
     def prepare(self):
         if self.model_load_count:
@@ -155,7 +156,22 @@ class NativeCpuRecognizer:
                 signal, length, self.position, self.valid, *self.caches)
             self._decode(encoded, int(valid[0]))
         self.finished = final
-        return _publish(self, self.tokenizer, self.state, final)
+        # The greedy decoder only appends tokens. A literal question mark
+        # followed by at least 120 ms of blank frames ends a word even if
+        # nobody has started answering. Flush the word publisher only, never
+        # the encoder, the remaining audio, or a speculative tail decode.
+        state = self.state
+        question = (self.early_questions and bool(state.tokens)
+                    and (state.offset - state.frames[-1] - 1) * self._frame_ms >= 120
+                    and self.tokenizer.id_to_str(state.tokens[-1]) == "?")
+        return _publish(self, self.tokenizer, state, final or question)
+
+    @property
+    def samples_until_packet(self) -> int:
+        # A 20 ms window with a 10 ms stride needs an extra half window
+        # for the first packet. Do not wait another full 640 ms for it.
+        frames = self.packet - self.pending.shape[2]
+        return max(1, (frames + 1) * 160 - len(self.wave))
 
     def accept(self, audio):
         if self.finished:

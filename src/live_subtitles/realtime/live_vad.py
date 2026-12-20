@@ -237,6 +237,7 @@ class LiveVadSession:
         self._fatal_event.set()
         sensitive = self._active_sensitive_text + (
             getattr(segmenter, "preview", ""), getattr(segmenter, "pause_text", ""),
+            getattr(segmenter, "carried_text", ""),
         )
         diagnostic_logger().exception("%s; processed_blocks=%d", message, self._processed_blocks,
                                       extra={"sensitive_text": sensitive})

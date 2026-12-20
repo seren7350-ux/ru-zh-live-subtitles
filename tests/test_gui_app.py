@@ -1547,3 +1547,73 @@ def test_open_subtitles_folder_uses_resolved_output_path(runtime, tmp_path, monk
     assert opened == [str(gui.srt_directory.resolve(strict=True))]
     args = build_parser().parse_args(["live-overlay", "--srt-dir", str(gui.srt_directory)])
     assert args.srt_dir == gui.srt_directory
+
+
+@pytest.mark.parametrize("action", ["jump", "automatic", "resume"])
+def test_display_backlog_never_consumes_history_or_rewrites_a_caption(runtime, action):
+    from live_subtitles.caption_options import CaptionOptions
+
+    gui, _, controller = runtime
+    now = [0.]
+    gui.clock = lambda: now[0]
+    state = gui.state
+    state.captions = CaptionOptions()
+    gui.start()
+    controller.events.put(ListeningEvent("test", 0.))
+    controller.events.put(SubtitleEvent(1, "Один.", "第一句", 1., None, None, 0., 0., 1.))
+    gui.poll()
+    state.pause_display(action != "automatic", .5)
+    gui.overlay.subtitle_view.has_next_page = True
+    for i in range(2, 30):
+        controller.events.put(RussianConfirmed(i, f"Русский {i}.", i, i + 1, .5))
+        controller.events.put(SubtitleEvent(i, f"Русский {i}.", f"第{i}句", 1., .1, .2, .6, i, i+1))
+    now[0] = .7
+    gui.poll()
+    assert state.visible_ids == ((29, 1) if action == "automatic" else (1, 1))
+    assert len(state.entries) == 20 and state.session_count == 29
+    assert state.reading.current.index == 1 and len(state.reading.pending) == 28
+    path = Path(gui.state.srt_path)
+    before = path.read_text(encoding="utf8")
+    assert before.count(" --> ") == 29 and before.count("第29句") == 1
+    now[0] = 10.
+    if action != "automatic":
+        gui.poll()
+        assert state.visible_ids == (1, 1)
+        assert state.display_wait == pytest.approx(9.4)
+    if action == "jump":
+        state.go_live(now[0])
+    elif action == "resume":
+        state.pause_display(False, now[0])
+        gui.overlay.subtitle_view.has_next_page = False
+        gui.poll()
+        assert state.chinese_line == "第一句"
+        now[0] += 1.1
+    gui.poll()
+    metrics = controller.metrics.snapshot()
+    assert state.chinese_line == ("第2句" if action == "resume" else "第29句")
+    assert metrics.auto_skipped_displays == (27 if action == "automatic" else 0)
+    assert metrics.manual_skipped_displays == (27 if action == "jump" else 0)
+    assert metrics.auto_skip_fraction == (27 / 29 if action == "automatic" else 0.)
+    assert metrics.auto_interrupted_displays == int(action == "automatic")
+    assert metrics.manual_interrupted_displays == int(action == "jump")
+    assert metrics.displayed_subtitles == 2
+    assert state.session_count == 29 and "第2句" in gui._caption_texts()
+    assert path.read_text(encoding="utf8") == before
+    assert controller.running and controller.started == 1 and controller.stop_reasons == []
+    gui.clear()
+    assert not state.session_entries
+    assert path.read_text(encoding="utf8") == before
+
+
+def test_restore_behaviour_preserves_appearance_and_session(runtime):
+    from live_subtitles.caption_options import CaptionOptions
+
+    gui, root, controller = runtime
+    root.after_idle = lambda callback: callback()
+    gui.state.chinese_font_size = 26
+    gui.state.captions = CaptionOptions().for_mode("study").updated("min_hold", 2.)
+    controller.events.put(SubtitleEvent(1, "Раз.", "第一句", 1., None, None, 0., 0., 1.))
+    gui.poll()
+    gui.restore_defaults("Behaviour")
+    assert gui.state.captions == CaptionOptions()
+    assert gui.state.chinese_font_size == 26 and gui.state.chinese_line == "第一句"

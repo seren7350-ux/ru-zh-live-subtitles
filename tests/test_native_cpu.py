@@ -139,3 +139,39 @@ def test_decoder_caps_repeated_nonblank_tokens_per_frame(tmp_path):
     rec._decode(np.zeros((1, 1, 2)), 2)
     assert rec.state.frames == [11] * 10 + [12] * 10
     assert rec.state.offset == 13
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_only_stable_question_marks_publish_a_word_before_the_answer(tmp_path, enabled):
+    recognizer = native_cpu.NativeCpuRecognizer(tmp_path)
+    recognizer.tokenizer = _Pieces()
+    recognizer.tokenizer.pieces += ("?",)
+    recognizer.packet, recognizer._frame_ms = 64, 40
+    recognizer._samples = 16000
+    recognizer.pending = np.empty((1, 64, 0), dtype=np.float32)
+    recognizer.early_questions = enabled
+    state = recognizer.state = native_cpu._DecoderState(tokens=[0, 1, 7], frames=[1, 2, 3], offset=4)
+    assert not recognizer._advance(False).words
+    state.offset = 8
+    question = recognizer._advance(False)
+    assert [word.text for word in question.words] == (["Привет?"] if enabled else [])
+    assert not recognizer.finished and not recognizer._advance(False).words
+    state.tokens.extend([2, 3])
+    state.frames.extend([9, 10])
+    state.offset = 15
+    next_packet = recognizer._advance(False)
+    assert [word.text for word in next_packet.words] == ([] if enabled else ["Привет?"])
+    assert [w.text for w in recognizer.finish().words] == ["мир!"]
+    assert recognizer.finished and state.published_words == 2
+
+
+def test_samples_until_packet_accounts_for_remaining_window_overlap(tmp_path):
+    rec = native_cpu.NativeCpuRecognizer(tmp_path)
+    rec.wave = np.empty(0)
+    rec.pending = np.empty((1, 64, 0))
+    rec.packet = 64
+    assert rec.samples_until_packet == 10400
+    rec.wave = np.empty(160)
+    assert rec.samples_until_packet == 10240
+    rec.pending = np.empty((1, 64, 62))
+    assert rec.samples_until_packet == 320

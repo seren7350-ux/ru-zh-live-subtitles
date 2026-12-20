@@ -93,6 +93,10 @@ class HyTranslator:
                          if names else None)
 
     @property
+    def glossary_phrases(self) -> tuple[str, ...]:
+        return tuple(self._terms)
+
+    @property
     def actual_device(self) -> str:
         # CPU also disables speculative translation while recovering.
         runtime = self.runtime

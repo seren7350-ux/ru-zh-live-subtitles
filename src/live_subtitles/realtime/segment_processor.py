@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from ..translation.base import TranslationMetrics
 from .metrics import TimingAccumulator
 from .confirmed_speech import ConfirmedSpeech
+from .semantic import introduces_examples
 from .vad_model import SAMPLE_RATE
 
 DEFAULT_SEGMENT_QUEUE_SIZE = 8
@@ -109,6 +110,7 @@ class SegmentProcessor:
         *,
         queue_size: int = DEFAULT_SEGMENT_QUEUE_SIZE,
         skip_on_backlog: bool = False,
+        smart_segments: bool = False,
         fatal_event: threading.Event | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
         on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
@@ -127,6 +129,8 @@ class SegmentProcessor:
         self.pipeline = pipeline
         self.queue_size = queue_size
         self.skip_on_backlog = skip_on_backlog
+        self.smart_segments = smart_segments
+        self._previous: tuple[int, float, str] | None = None
         self.fatal_event = fatal_event or threading.Event()
         self.on_result = on_result
         self._clock = clock
@@ -136,9 +140,9 @@ class SegmentProcessor:
         self._thread: threading.Thread | None = None
         self._worker_exited = threading.Event()
         self.on_confirmed = on_confirmed
-        self._candidate: tuple[int, str] | None = None
+        self._candidate: tuple[int, str, int] | None = None
         self._pretranslations = self._hits = 0
-        self._cached: tuple[int, str, str, TranslationMetrics] | None = None
+        self._cached: tuple[int, str, str, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
         self._accepting = False
         self._abandoned = False
@@ -179,28 +183,56 @@ class SegmentProcessor:
         )
         self._thread.start()
 
-    def pretranslate(self, source: str) -> None:
-        """Keep only the latest pause. Speculative text never leaves this worker."""
+    def pretranslate(self, source: str, *, priority: int = 1) -> None:
+        """One replaceable idle slot. Confirmations always win the next dispatch."""
+        if priority not in (1, 2, 3):
+            raise ValueError("Prediction priority must be 1, 2 or 3")
         with self._available:
-            self._candidate = None
-            if self._accepting and source and not self._pending:
-                self._candidate = self._enqueued + 1, source
+            if not source or not self._accepting or self._pending:
+                self._candidate = None
+            elif self._candidate is None or priority <= self._candidate[2]:
+                self._candidate = self._enqueued + 1, source, priority
                 self._available.notify()
+
+    def _context(self, index: int, source: str, at: float | None = None) -> str:
+        """Only a neighboring confirmed source may disambiguate a short fragment."""
+        if not self._previous or self._previous[0] != index - 1:
+            return ""
+        _, end, previous = self._previous
+        if (self._clock() if at is None else at) - end > 8.:
+            return ""
+        # A question with its own lead-in already provides local context.
+        # Supplying another clause can make the model repeat it as an answer.
+        if (source.endswith("?") and len(source.split()) <= 6
+                and not any(mark in source[:-1] for mark in ",.;:?!…")):
+            return previous
+        lead = source.casefold()
+        if previous.endswith(":") and lead.startswith("что "):
+            return previous
+        if previous.endswith(","):
+            if lead.startswith(("потому что ", "поэтому ", "значит,", "и, соответственно,",
+                                "как обычно,", "как всегда,", "как правило,")):
+                return previous
+            if lead.startswith("как ") and introduces_examples(previous.split()):
+                return previous
+        return ""
 
     def _pretranslate(self, index: int, source: str) -> None:
         translator = self.pipeline.translator
         if not translator or translator.actual_device == "cpu":
             return
-        if self._cached and self._cached[:2] == (index, source):
+        previous = self._context(index, source)
+        if self._cached and self._cached[:3] == (index, source, previous):
             return
-        self._active_sensitive_text = (source,)
+        self._active_sensitive_text = (source, previous) if previous else (source,)
         with self._available:
             self._pretranslations += 1
         try:
-            text, metrics = self.pipeline.translate_text(source, speculative=True)
+            context = {"previous": previous} if previous else {}
+            text, metrics = self.pipeline.translate_text(source, speculative=True, **context)
         except PipelineTranslationError:
             return
-        self._cached = index, source, text, metrics
+        self._cached = index, source, previous, text, metrics
 
     def enqueue(self, vad_index: int, segment: ConfirmedSpeech) -> None:
         """Put one complete immutable segment without blocking the VAD worker."""
@@ -238,26 +270,30 @@ class SegmentProcessor:
         segment = item.segment
         russian_text = segment.russian_text
         error: str | None
-        self._active_sensitive_text = (russian_text,)
+        previous = self._context(item.index, russian_text, segment.started_at)
+        self._active_sensitive_text = (russian_text, previous) if previous else (russian_text,)
         diagnostic_logger().info("Translation stage started; segment=%d", item.index)
         cached, self._cached = self._cached, None
         try:
-            if cached and cached[:2] == (item.index, russian_text):
+            if cached and cached[:3] == (item.index, russian_text, previous):
                 with self._available:
                     self._hits += 1
-                chinese_text, translation_metrics = cached[2:]
+                chinese_text, translation_metrics = cached[3:]
             else:
-                chinese_text, translation_metrics = self.pipeline.translate_text(russian_text)
+                context = {"previous": previous} if previous else {}
+                chinese_text, translation_metrics = self.pipeline.translate_text(russian_text, **context)
         except PipelineTranslationError as exc:
             diagnostic_logger().exception(
                 "Translation stage failed; segment=%d", item.index,
-                extra={"sensitive_text": (russian_text,)},
+                extra={"sensitive_text": self._active_sensitive_text},
             )
             finished = self._clock()
-            error = sanitize_diagnostic_text(exc, sensitive_text=(russian_text,))
+            error = sanitize_diagnostic_text(exc, sensitive_text=self._active_sensitive_text)
             chinese_text = ""
             translation_seconds = None
         else:
+            if self.smart_segments:
+                self._previous = item.index, segment.ended_at, russian_text
             self._active_sensitive_text = (russian_text, chinese_text)
             finished = self._clock()
             error = None
@@ -339,7 +375,7 @@ class SegmentProcessor:
                     candidate, self._candidate = self._candidate, None
                 if item is None:
                     if candidate is not None:
-                        self._pretranslate(*candidate)
+                        self._pretranslate(candidate[0], candidate[1])
                     elif poll_runtime:
                         # Never hold the VAD queue lock while talking to the backend.
                         poll_runtime()
@@ -362,6 +398,7 @@ class SegmentProcessor:
         finally:
             self._active_sensitive_text = ()
             self._cached = None
+            self._previous = None
             self._worker_exited.set()
             diagnostic_logger().info(
                 "Subtitle processing worker exited; reason=%s; processed_segments=%d",

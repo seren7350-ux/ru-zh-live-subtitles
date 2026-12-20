@@ -1,0 +1,2423 @@
+{
+  "version": "1.2.0",
+  "platform": "Windows 11 x64",
+  "translation_gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "lecture_dataset": "dangrebenkin/long_audio_youtube_lectures",
+  "lecture_dataset_revision": "a25340ff06f52197571e93bed55435d57f4825ca",
+  "reference_version": "1.0.0",
+  "word_clock_sha256": "9413ce35419fdc47a958c10a49ec1807ce300cf33c566bd89559a68f4f26ad80",
+  "excerpts": [
+    [
+      "zaliznyak",
+      1380,
+      128
+    ],
+    [
+      "savvateev",
+      288,
+      128
+    ]
+  ],
+  "gap_seconds": 4,
+  "wav_sha256": "36c36590b094061c7029c506f3f74b2948e3d1b4544d7b7bd84823a32b9fb0cf",
+  "measurement": "Seconds from a Russian word or sentence end to the first display of its cue. Inclusive P95. No draft or skipped displays.",
+  "baseline_report_version": "1.1.0",
+  "baseline_note": "Local run before the 1.1.1 version bump. See docs/review-regression.md",
+  "baseline": {
+    "cues": 41,
+    "display_gap": {
+      "n": 40,
+      "median": 5.232,
+      "p95": 13.289,
+      "maximum": 22.257
+    },
+    "gaps_over_9s": 6,
+    "continuous_gap": {
+      "n": 34,
+      "median": 5.012,
+      "p95": 11.99,
+      "maximum": 13.194
+    },
+    "continuous_gaps_over_9s": 4,
+    "shortest_hold": 1.613,
+    "delays": {
+      "words": {
+        "confirmed_ready": {
+          "n": 456,
+          "median": 3.482,
+          "p95": 10.22,
+          "maximum": 14.451
+        },
+        "translated_ready": {
+          "n": 456,
+          "median": 3.719,
+          "p95": 10.655,
+          "maximum": 14.453
+        },
+        "translation": {
+          "n": 456,
+          "median": 4.547,
+          "p95": 10.705,
+          "maximum": 14.505
+        },
+        "over_9s": 51,
+        "zaliznyak": {
+          "n": 226,
+          "median": 6.334,
+          "p95": 12.095,
+          "maximum": 14.505
+        },
+        "savvateev": {
+          "n": 230,
+          "median": 3.564,
+          "p95": 8.015,
+          "maximum": 11.35
+        }
+      },
+      "sentences": {
+        "confirmed_ready": {
+          "n": 35,
+          "median": 0.68,
+          "p95": 4.809,
+          "maximum": 6.404
+        },
+        "translated_ready": {
+          "n": 35,
+          "median": 0.71,
+          "p95": 5.099,
+          "maximum": 6.552
+        },
+        "translation": {
+          "n": 35,
+          "median": 1.145,
+          "p95": 5.798,
+          "maximum": 7.899
+        },
+        "over_9s": 0,
+        "zaliznyak": {
+          "n": 9,
+          "median": 1.572,
+          "p95": 4.24,
+          "maximum": 4.962
+        },
+        "savvateev": {
+          "n": 26,
+          "median": 0.848,
+          "p95": 5.868,
+          "maximum": 7.899
+        }
+      }
+    },
+    "first_paint": 11.652,
+    "longest_chinese": 70,
+    "overflow_cues": 22,
+    "queue_wait": {
+      "n": 41,
+      "median": 0.051,
+      "p95": 3.077,
+      "maximum": 4.344
+    },
+    "processed": 8125,
+    "backend": "Vulkan0",
+    "cpu_seconds": 110.36,
+    "checks": {
+      "clean_exit": true,
+      "all_blocks": true,
+      "continuous": true,
+      "all_sources": true,
+      "all_translations": true,
+      "same_filename": true,
+      "valid_timeline": true,
+      "complete_cues": true,
+      "no_backlog": true,
+      "delivered": true,
+      "drained": true
+    }
+  },
+  "modes": {
+    "live": {
+      "measurements": {
+        "cues": 57,
+        "display_gap": {
+          "n": 56,
+          "median": 4.227,
+          "p95": 7.565,
+          "maximum": 24.088
+        },
+        "gaps_over_9s": 2,
+        "continuous_gap": {
+          "n": 50,
+          "median": 3.802,
+          "p95": 6.58,
+          "maximum": 8.603
+        },
+        "continuous_gaps_over_9s": 0,
+        "shortest_hold": 1.502,
+        "delays": {
+          "words": {
+            "confirmed_ready": {
+              "n": 456,
+              "median": 2.844,
+              "p95": 6.24,
+              "maximum": 8.434
+            },
+            "translated_ready": {
+              "n": 456,
+              "median": 3.016,
+              "p95": 6.351,
+              "maximum": 8.435
+            },
+            "translation": {
+              "n": 456,
+              "median": 3.236,
+              "p95": 6.371,
+              "maximum": 8.451
+            },
+            "over_9s": 0,
+            "zaliznyak": {
+              "n": 226,
+              "median": 3.815,
+              "p95": 6.772,
+              "maximum": 8.136
+            },
+            "savvateev": {
+              "n": 230,
+              "median": 2.582,
+              "p95": 5.568,
+              "maximum": 8.451
+            }
+          },
+          "sentences": {
+            "confirmed_ready": {
+              "n": 35,
+              "median": 0.616,
+              "p95": 1.049,
+              "maximum": 3.267
+            },
+            "translated_ready": {
+              "n": 35,
+              "median": 0.625,
+              "p95": 1.259,
+              "maximum": 3.461
+            },
+            "translation": {
+              "n": 35,
+              "median": 0.692,
+              "p95": 1.819,
+              "maximum": 3.474
+            },
+            "over_9s": 0,
+            "zaliznyak": {
+              "n": 9,
+              "median": 0.948,
+              "p95": 1.231,
+              "maximum": 1.244
+            },
+            "savvateev": {
+              "n": 26,
+              "median": 0.65,
+              "p95": 1.902,
+              "maximum": 3.474
+            }
+          }
+        },
+        "first_paint": 6.471,
+        "longest_chinese": 51,
+        "overflow_cues": 0,
+        "queue_wait": {
+          "n": 57,
+          "median": 0.026,
+          "p95": 0.959,
+          "maximum": 1.072
+        },
+        "processed": 8125,
+        "backend": "Vulkan0",
+        "cpu_seconds": 85.48,
+        "checks": {
+          "clean_exit": true,
+          "all_blocks": true,
+          "continuous": true,
+          "all_sources": true,
+          "all_translations": true,
+          "same_filename": true,
+          "valid_timeline": true,
+          "complete_cues": true,
+          "no_backlog": true,
+          "delivered": true,
+          "drained": true,
+          "archived": true,
+          "no_display_skips": true,
+          "complete_display": true,
+          "aligned": true,
+          "stable_chinese": true,
+          "static_pages": true
+        },
+        "display_audit": {
+          "skipped": [],
+          "partial_pages": [],
+          "history_complete": true,
+          "archived_count": 57,
+          "skipped_fraction": 0.0,
+          "alignment_checked": 0,
+          "alignment_mismatches": []
+        },
+        "caption_options": {
+          "mode": "live",
+          "layout": "double",
+          "long_text": "pages",
+          "strict": false,
+          "separate_preview": false,
+          "preview_label": true,
+          "smart_segments": true,
+          "adaptive": true,
+          "pretranslate": true,
+          "show_latency": false,
+          "backlog_hint": true,
+          "min_hold": 1.5,
+          "catchup_after": 3.0
+        },
+        "target_checks": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "pages": 60,
+        "page_hold": {
+          "n": 59,
+          "median": 3.771,
+          "p95": 7.357,
+          "maximum": 24.088
+        },
+        "shortest_page_hold": 1.502,
+        "last_page_wait": {
+          "n": 57,
+          "median": 0.027,
+          "p95": 1.162,
+          "maximum": 2.443
+        }
+      },
+      "paired": {
+        "words": {
+          "earlier_over_1s": 216,
+          "later_over_1s": 5,
+          "best_gain": 9.683,
+          "worst_gain": -5.061
+        },
+        "sentences": {
+          "earlier_over_1s": 13,
+          "later_over_1s": 0,
+          "best_gain": 6.135,
+          "worst_gain": 0.015
+        }
+      },
+      "pipeline": {
+        "recorded_seconds": 260,
+        "viewport": [
+          760,
+          260
+        ],
+        "translation_device": "Vulkan0",
+        "translation_model_loads": 1,
+        "capture": {
+          "captured_blocks": 8125,
+          "processed_blocks": 8125,
+          "dropped_blocks": 0,
+          "sequence_gaps": 0
+        },
+        "translation": {
+          "successful_segments": 57,
+          "skipped_segments": 0,
+          "failed_segments": 0,
+          "pretranslations": 65,
+          "pretranslation_hits": 28
+        },
+        "gui": {
+          "displayed_subtitles": 57,
+          "auto_skipped_displays": 0,
+          "manual_skipped_displays": 0,
+          "auto_skip_fraction": 0.0,
+          "auto_interrupted_displays": 0,
+          "manual_interrupted_displays": 0,
+          "page_turns": 3,
+          "alignment_mismatches": 0
+        },
+        "archived_russian": 57,
+        "archived_bilingual": 57,
+        "history_complete": true,
+        "bilingual_srt_sha256": "487a614234ced911cd0eb55d18e5c248a1b33c9b282ca31733db5694685e9f85",
+        "russian_srt_sha256": "df6ff9c4587d498d7d78602f613acca9520c4845b8033a59091a7883553f3034"
+      },
+      "question_end_to_first_paint": 0.742
+    },
+    "reading": {
+      "measurements": {
+        "cues": 57,
+        "display_gap": {
+          "n": 56,
+          "median": 4.312,
+          "p95": 7.595,
+          "maximum": 23.998
+        },
+        "gaps_over_9s": 2,
+        "continuous_gap": {
+          "n": 50,
+          "median": 4.102,
+          "p95": 6.553,
+          "maximum": 8.597
+        },
+        "continuous_gaps_over_9s": 0,
+        "shortest_hold": 1.514,
+        "delays": {
+          "words": {
+            "confirmed_ready": {
+              "n": 456,
+              "median": 2.836,
+              "p95": 6.233,
+              "maximum": 8.431
+            },
+            "translated_ready": {
+              "n": 456,
+              "median": 3.001,
+              "p95": 6.313,
+              "maximum": 8.432
+            },
+            "translation": {
+              "n": 456,
+              "median": 3.379,
+              "p95": 6.507,
+              "maximum": 8.447
+            },
+            "over_9s": 0,
+            "zaliznyak": {
+              "n": 226,
+              "median": 3.979,
+              "p95": 6.739,
+              "maximum": 8.185
+            },
+            "savvateev": {
+              "n": 230,
+              "median": 2.637,
+              "p95": 5.547,
+              "maximum": 8.447
+            }
+          },
+          "sentences": {
+            "confirmed_ready": {
+              "n": 35,
+              "median": 0.614,
+              "p95": 1.045,
+              "maximum": 3.266
+            },
+            "translated_ready": {
+              "n": 35,
+              "median": 0.617,
+              "p95": 1.179,
+              "maximum": 3.449
+            },
+            "translation": {
+              "n": 35,
+              "median": 0.69,
+              "p95": 2.413,
+              "maximum": 3.484
+            },
+            "over_9s": 0,
+            "zaliznyak": {
+              "n": 9,
+              "median": 0.907,
+              "p95": 1.829,
+              "maximum": 2.185
+            },
+            "savvateev": {
+              "n": 26,
+              "median": 0.656,
+              "p95": 2.487,
+              "maximum": 3.484
+            }
+          }
+        },
+        "first_paint": 6.295,
+        "longest_chinese": 51,
+        "overflow_cues": 25,
+        "queue_wait": {
+          "n": 57,
+          "median": 0.025,
+          "p95": 1.275,
+          "maximum": 1.917
+        },
+        "processed": 8125,
+        "backend": "Vulkan0",
+        "cpu_seconds": 88.61,
+        "checks": {
+          "clean_exit": true,
+          "all_blocks": true,
+          "continuous": true,
+          "all_sources": true,
+          "all_translations": true,
+          "same_filename": true,
+          "valid_timeline": true,
+          "complete_cues": true,
+          "no_backlog": true,
+          "delivered": true,
+          "drained": true,
+          "archived": true,
+          "no_display_skips": true,
+          "complete_display": true,
+          "aligned": true,
+          "stable_chinese": true
+        },
+        "display_audit": {
+          "skipped": [],
+          "partial_pages": [],
+          "history_complete": true,
+          "archived_count": 57,
+          "skipped_fraction": 0.0,
+          "alignment_checked": 0,
+          "alignment_mismatches": []
+        },
+        "caption_options": {
+          "mode": "reading",
+          "layout": "single",
+          "long_text": "scroll",
+          "strict": false,
+          "separate_preview": false,
+          "preview_label": true,
+          "smart_segments": true,
+          "adaptive": true,
+          "pretranslate": true,
+          "show_latency": false,
+          "backlog_hint": true,
+          "min_hold": 1.5,
+          "catchup_after": 3.0
+        },
+        "target_checks": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "pages": 0
+      },
+      "paired": {
+        "words": {
+          "earlier_over_1s": 228,
+          "later_over_1s": 5,
+          "best_gain": 9.718,
+          "worst_gain": -5.041
+        },
+        "sentences": {
+          "earlier_over_1s": 12,
+          "later_over_1s": 0,
+          "best_gain": 5.78,
+          "worst_gain": -0.396
+        }
+      },
+      "pipeline": {
+        "recorded_seconds": 260,
+        "viewport": [
+          760,
+          260
+        ],
+        "translation_device": "Vulkan0",
+        "translation_model_loads": 1,
+        "capture": {
+          "captured_blocks": 8125,
+          "processed_blocks": 8125,
+          "dropped_blocks": 0,
+          "sequence_gaps": 0
+        },
+        "translation": {
+          "successful_segments": 57,
+          "skipped_segments": 0,
+          "failed_segments": 0,
+          "pretranslations": 67,
+          "pretranslation_hits": 29
+        },
+        "gui": {
+          "displayed_subtitles": 57,
+          "auto_skipped_displays": 0,
+          "manual_skipped_displays": 0,
+          "auto_skip_fraction": 0.0,
+          "auto_interrupted_displays": 0,
+          "manual_interrupted_displays": 0,
+          "page_turns": 0,
+          "alignment_mismatches": 0
+        },
+        "archived_russian": 57,
+        "archived_bilingual": 57,
+        "history_complete": true,
+        "bilingual_srt_sha256": "487a614234ced911cd0eb55d18e5c248a1b33c9b282ca31733db5694685e9f85",
+        "russian_srt_sha256": "df6ff9c4587d498d7d78602f613acca9520c4845b8033a59091a7883553f3034"
+      },
+      "question_end_to_first_paint": 1.623
+    },
+    "study": {
+      "measurements": {
+        "cues": 57,
+        "display_gap": {
+          "n": 56,
+          "median": 4.292,
+          "p95": 7.632,
+          "maximum": 23.866
+        },
+        "gaps_over_9s": 2,
+        "continuous_gap": {
+          "n": 50,
+          "median": 3.887,
+          "p95": 6.615,
+          "maximum": 8.626
+        },
+        "continuous_gaps_over_9s": 0,
+        "shortest_hold": 1.512,
+        "delays": {
+          "words": {
+            "confirmed_ready": {
+              "n": 456,
+              "median": 2.842,
+              "p95": 6.233,
+              "maximum": 8.443
+            },
+            "translated_ready": {
+              "n": 456,
+              "median": 2.995,
+              "p95": 6.324,
+              "maximum": 8.444
+            },
+            "translation": {
+              "n": 456,
+              "median": 3.264,
+              "p95": 6.349,
+              "maximum": 8.471
+            },
+            "over_9s": 0,
+            "zaliznyak": {
+              "n": 226,
+              "median": 3.818,
+              "p95": 6.744,
+              "maximum": 8.147
+            },
+            "savvateev": {
+              "n": 230,
+              "median": 2.592,
+              "p95": 5.54,
+              "maximum": 8.471
+            }
+          },
+          "sentences": {
+            "confirmed_ready": {
+              "n": 35,
+              "median": 0.617,
+              "p95": 1.043,
+              "maximum": 3.264
+            },
+            "translated_ready": {
+              "n": 35,
+              "median": 0.622,
+              "p95": 1.112,
+              "maximum": 3.467
+            },
+            "translation": {
+              "n": 35,
+              "median": 0.705,
+              "p95": 2.167,
+              "maximum": 3.503
+            },
+            "over_9s": 0,
+            "zaliznyak": {
+              "n": 9,
+              "median": 0.943,
+              "p95": 1.383,
+              "maximum": 1.466
+            },
+            "savvateev": {
+              "n": 26,
+              "median": 0.653,
+              "p95": 2.316,
+              "maximum": 3.503
+            }
+          }
+        },
+        "first_paint": 6.292,
+        "longest_chinese": 51,
+        "overflow_cues": 0,
+        "queue_wait": {
+          "n": 57,
+          "median": 0.028,
+          "p95": 1.041,
+          "maximum": 1.592
+        },
+        "processed": 8125,
+        "backend": "Vulkan0",
+        "cpu_seconds": 86.34,
+        "checks": {
+          "clean_exit": true,
+          "all_blocks": true,
+          "continuous": true,
+          "all_sources": true,
+          "all_translations": true,
+          "same_filename": true,
+          "valid_timeline": true,
+          "complete_cues": true,
+          "no_backlog": true,
+          "delivered": true,
+          "drained": true,
+          "archived": true,
+          "no_display_skips": true,
+          "complete_display": true,
+          "aligned": true,
+          "stable_chinese": true,
+          "alignment_checked": true,
+          "static_pages": true
+        },
+        "display_audit": {
+          "skipped": [],
+          "partial_pages": [],
+          "history_complete": true,
+          "archived_count": 57,
+          "skipped_fraction": 0.0,
+          "alignment_checked": 57,
+          "alignment_mismatches": []
+        },
+        "caption_options": {
+          "mode": "study",
+          "layout": "double",
+          "long_text": "pages",
+          "strict": false,
+          "separate_preview": false,
+          "preview_label": true,
+          "smart_segments": true,
+          "adaptive": true,
+          "pretranslate": true,
+          "show_latency": false,
+          "backlog_hint": true,
+          "min_hold": 1.5,
+          "catchup_after": 3.0
+        },
+        "target_checks": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "pages": 60,
+        "page_hold": {
+          "n": 59,
+          "median": 3.829,
+          "p95": 7.433,
+          "maximum": 23.866
+        },
+        "shortest_page_hold": 1.512,
+        "last_page_wait": {
+          "n": 57,
+          "median": 0.031,
+          "p95": 1.67,
+          "maximum": 3.155
+        }
+      },
+      "paired": {
+        "words": {
+          "earlier_over_1s": 228,
+          "later_over_1s": 5,
+          "best_gain": 9.694,
+          "worst_gain": -4.938
+        },
+        "sentences": {
+          "earlier_over_1s": 12,
+          "later_over_1s": 0,
+          "best_gain": 6.091,
+          "worst_gain": -0.429
+        }
+      },
+      "pipeline": {
+        "recorded_seconds": 260,
+        "viewport": [
+          760,
+          260
+        ],
+        "translation_device": "Vulkan0",
+        "translation_model_loads": 1,
+        "capture": {
+          "captured_blocks": 8125,
+          "processed_blocks": 8125,
+          "dropped_blocks": 0,
+          "sequence_gaps": 0
+        },
+        "translation": {
+          "successful_segments": 57,
+          "skipped_segments": 0,
+          "failed_segments": 0,
+          "pretranslations": 67,
+          "pretranslation_hits": 29
+        },
+        "gui": {
+          "displayed_subtitles": 57,
+          "auto_skipped_displays": 0,
+          "manual_skipped_displays": 0,
+          "auto_skip_fraction": 0.0,
+          "auto_interrupted_displays": 0,
+          "manual_interrupted_displays": 0,
+          "page_turns": 3,
+          "alignment_mismatches": 0
+        },
+        "archived_russian": 57,
+        "archived_bilingual": 57,
+        "history_complete": true,
+        "bilingual_srt_sha256": "487a614234ced911cd0eb55d18e5c248a1b33c9b282ca31733db5694685e9f85",
+        "russian_srt_sha256": "df6ff9c4587d498d7d78602f613acca9520c4845b8033a59091a7883553f3034"
+      },
+      "question_end_to_first_paint": 1.314
+    }
+  },
+  "fleurs": {
+    "samples": 24,
+    "seconds": 281.88,
+    "reference_words": 450,
+    "translation_device": "Vulkan0",
+    "same_recognized_tokens": true,
+    "smart_off": {
+      "segments": 31,
+      "word_edits": 25,
+      "chrf": 29.93
+    },
+    "smart_on": {
+      "segments": 35,
+      "word_edits": 25,
+      "chrf": 30.0661
+    },
+    "changed_translations": 4
+  },
+  "lectures": {
+    "savvateev": {
+      "seconds": 1033.23425,
+      "reference_words": 2016,
+      "same_recognized_tokens": true,
+      "smart_off": {
+        "edits": 345,
+        "segments": 209,
+        "recognized_words": 2055
+      },
+      "smart_on": {
+        "edits": 345,
+        "segments": 259,
+        "recognized_words": 2055
+      }
+    },
+    "zaliznyak": {
+      "seconds": 1810.7691875,
+      "reference_words": 2758,
+      "same_recognized_tokens": true,
+      "smart_off": {
+        "edits": 317,
+        "segments": 270,
+        "recognized_words": 2742
+      },
+      "smart_on": {
+        "edits": 317,
+        "segments": 348,
+        "recognized_words": 2742
+      }
+    }
+  },
+  "exercise_note": "These scenarios are separate from the latency targets. audit_exceptions lists every failed standard no-skip check. all_translations and alignment_checked in that gate require every archived cue to have reached the screen. study_pause_jump includes an explicit jump. live_small_window deliberately exceeds reading capacity. The timing sample counts only visible cues. See display_audit for any unshown or interrupted cues.",
+  "exercises": {
+    "study_pause_jump": {
+      "recorded_seconds": 46,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 1438,
+        "processed_blocks": 1438,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 11,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 5,
+        "pretranslation_hits": 4
+      },
+      "gui": {
+        "displayed_subtitles": 9,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 2,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 0,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 11,
+      "archived_bilingual": 11,
+      "history_complete": true,
+      "options": {
+        "mode": "study",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [
+          5,
+          6
+        ],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 11,
+        "skipped_fraction": 0.18181818181818182,
+        "alignment_checked": 9,
+        "alignment_mismatches": []
+      },
+      "page_count": 9,
+      "shortest_page_hold": 1.535,
+      "translated_ready_to_first_paint": {
+        "n": 9,
+        "median": 0.677,
+        "p95": 4.947,
+        "maximum": 6.095
+      },
+      "audit_exceptions": [
+        "all_translations",
+        "no_display_skips",
+        "alignment_checked"
+      ],
+      "samples": {
+        "first": {
+          "cue": 1,
+          "paused": true,
+          "latest": 1,
+          "pending": 0,
+          "saved": 1,
+          "history": 1
+        },
+        "resume": {
+          "cue": 1,
+          "paused": true,
+          "latest": 3,
+          "pending": 2,
+          "saved": 3,
+          "history": 3
+        },
+        "next": {
+          "cue": 2,
+          "paused": false,
+          "latest": 3,
+          "pending": 1,
+          "saved": 3,
+          "history": 3
+        },
+        "second": {
+          "cue": 4,
+          "paused": true,
+          "latest": 4,
+          "pending": 0,
+          "saved": 4,
+          "history": 4
+        },
+        "jump": {
+          "cue": 4,
+          "paused": true,
+          "latest": 7,
+          "pending": 3,
+          "saved": 7,
+          "history": 7
+        },
+        "latest": {
+          "cue": 7,
+          "paused": false,
+          "latest": 7,
+          "pending": 0,
+          "saved": 7,
+          "history": 7
+        }
+      },
+      "actions": "Freeze on 1, resume at 2. Freeze on 4, jump to 7."
+    },
+    "live_small_window": {
+      "recorded_seconds": 68,
+      "viewport": [
+        460,
+        348
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 2125,
+        "processed_blocks": 2125,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 18,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 24,
+        "pretranslation_hits": 14
+      },
+      "gui": {
+        "displayed_subtitles": 12,
+        "auto_skipped_displays": 6,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.3333333333333333,
+        "auto_interrupted_displays": 2,
+        "manual_interrupted_displays": 0,
+        "page_turns": 6,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 18,
+      "archived_bilingual": 18,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 4.0,
+        "catchup_after": 2.0
+      },
+      "display_audit": {
+        "skipped": [
+          3,
+          4,
+          8,
+          10,
+          13,
+          14
+        ],
+        "partial_pages": [
+          2,
+          7
+        ],
+        "history_complete": true,
+        "archived_count": 18,
+        "skipped_fraction": 0.3333333333333333,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 18,
+      "shortest_page_hold": 4.008,
+      "translated_ready_to_first_paint": {
+        "n": 12,
+        "median": 0.873,
+        "p95": 3.737,
+        "maximum": 4.886
+      },
+      "audit_exceptions": [
+        "all_translations",
+        "no_display_skips",
+        "complete_display"
+      ],
+      "excerpt_start": 192,
+      "chinese_font_size": 56
+    },
+    "cpu": {
+      "recorded_seconds": 46,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "cpu",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 1438,
+        "processed_blocks": 1438,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 11,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 0,
+        "pretranslation_hits": 0
+      },
+      "gui": {
+        "displayed_subtitles": 11,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 1,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 11,
+      "archived_bilingual": 11,
+      "history_complete": true,
+      "options": {
+        "mode": "study",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 11,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 11,
+        "alignment_mismatches": []
+      },
+      "page_count": 12,
+      "shortest_page_hold": 1.584,
+      "translated_ready_to_first_paint": {
+        "n": 11,
+        "median": 0.064,
+        "p95": 1.202,
+        "maximum": 1.383
+      },
+      "audit_exceptions": []
+    },
+    "restart": {
+      "recorded_seconds": 40,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 2,
+      "capture": {
+        "captured_blocks": 1250,
+        "processed_blocks": 1250,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 9,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 4,
+        "pretranslation_hits": 3
+      },
+      "gui": {
+        "displayed_subtitles": 9,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 1,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 9,
+      "archived_bilingual": 9,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": true,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 9,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 9,
+        "alignment_mismatches": []
+      },
+      "page_count": 10,
+      "shortest_page_hold": 1.54,
+      "translated_ready_to_first_paint": {
+        "n": 9,
+        "median": 0.05,
+        "p95": 1.249,
+        "maximum": 1.395
+      },
+      "audit_exceptions": [],
+      "kill_translation_server_after": 1
+    },
+    "linguistics_initial": {
+      "recorded_seconds": 300,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 9375,
+        "processed_blocks": 9375,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 53,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 98,
+        "pretranslation_hits": 28
+      },
+      "gui": {
+        "displayed_subtitles": 53,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 14,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 53,
+      "archived_bilingual": 53,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 53,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 67,
+      "shortest_page_hold": 1.532,
+      "translated_ready_to_first_paint": {
+        "n": 53,
+        "median": 0.052,
+        "p95": 1.992,
+        "maximum": 3.002
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak from 0 s",
+      "note": "Earlier live pacing. The waiting time observed here informed the final live schedule.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "123057545198e8ad270dc313e3cbd7c84379679a5d86063875900433f8e70dbd",
+        "wav_sha256": "a94ba86db3a228b4b192e16f287ca777add4e0853318611b5ae76f843a817c1c",
+        "sentences": {
+          "n": 32,
+          "median": 0.883,
+          "p95": 3.109,
+          "maximum": 3.628
+        },
+        "words": {
+          "n": 517,
+          "median": 4.209,
+          "p95": 9.519,
+          "maximum": 14.874
+        },
+        "wait": {
+          "n": 53,
+          "median": 0.052,
+          "p95": 1.992,
+          "maximum": 3.002
+        },
+        "last_page_wait": {
+          "n": 53,
+          "median": 0.201,
+          "p95": 3.391,
+          "maximum": 4.219
+        },
+        "words_waited_9s": 37,
+        "longest_continuous_gap": 10.572
+      }
+    },
+    "linguistics_pacing": {
+      "recorded_seconds": 300,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 9375,
+        "processed_blocks": 9375,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 53,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 98,
+        "pretranslation_hits": 28
+      },
+      "gui": {
+        "displayed_subtitles": 53,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 14,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 53,
+      "archived_bilingual": 53,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 53,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 67,
+      "shortest_page_hold": 1.508,
+      "translated_ready_to_first_paint": {
+        "n": 53,
+        "median": 0.035,
+        "p95": 1.332,
+        "maximum": 3.026
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak from 0 s",
+      "note": "With a shorter reading budget on subsequent pages. Same transcript and translations as the first run.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "123057545198e8ad270dc313e3cbd7c84379679a5d86063875900433f8e70dbd",
+        "wav_sha256": "a94ba86db3a228b4b192e16f287ca777add4e0853318611b5ae76f843a817c1c",
+        "sentences": {
+          "n": 32,
+          "median": 0.872,
+          "p95": 2.812,
+          "maximum": 3.643
+        },
+        "words": {
+          "n": 517,
+          "median": 4.011,
+          "p95": 9.505,
+          "maximum": 14.844
+        },
+        "wait": {
+          "n": 53,
+          "median": 0.035,
+          "p95": 1.332,
+          "maximum": 3.026
+        },
+        "last_page_wait": {
+          "n": 53,
+          "median": 0.049,
+          "p95": 3.001,
+          "maximum": 3.493
+        },
+        "words_waited_9s": 36,
+        "longest_continuous_gap": 10.603
+      }
+    },
+    "linguistics_initial_cuts": {
+      "recorded_seconds": 300,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 9375,
+        "processed_blocks": 9375,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 66,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 95,
+        "pretranslation_hits": 30
+      },
+      "gui": {
+        "displayed_subtitles": 66,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 7,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 66,
+      "archived_bilingual": 66,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 66,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 73,
+      "shortest_page_hold": 1.512,
+      "translated_ready_to_first_paint": {
+        "n": 66,
+        "median": 0.033,
+        "p95": 1.028,
+        "maximum": 2.539
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak from 0 s",
+      "note": "Earlier candidate boundaries. Reference review found context loss around lists and prepositional phrases. This sample informed the final rules.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "123057545198e8ad270dc313e3cbd7c84379679a5d86063875900433f8e70dbd",
+        "wav_sha256": "a94ba86db3a228b4b192e16f287ca777add4e0853318611b5ae76f843a817c1c",
+        "sentences": {
+          "n": 32,
+          "median": 0.758,
+          "p95": 1.897,
+          "maximum": 3.293
+        },
+        "words": {
+          "n": 517,
+          "median": 3.547,
+          "p95": 6.309,
+          "maximum": 10.593
+        },
+        "wait": {
+          "n": 66,
+          "median": 0.033,
+          "p95": 1.028,
+          "maximum": 2.539
+        },
+        "last_page_wait": {
+          "n": 66,
+          "median": 0.037,
+          "p95": 2.742,
+          "maximum": 3.278
+        },
+        "words_waited_9s": 3,
+        "longest_continuous_gap": 9.236
+      }
+    },
+    "linguistics_conservative": {
+      "recorded_seconds": 300,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 9375,
+        "processed_blocks": 9375,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 63,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 97,
+        "pretranslation_hits": 30
+      },
+      "gui": {
+        "displayed_subtitles": 63,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 8,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 63,
+      "archived_bilingual": 63,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 63,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 71,
+      "shortest_page_hold": 1.519,
+      "translated_ready_to_first_paint": {
+        "n": 63,
+        "median": 0.026,
+        "p95": 1.008,
+        "maximum": 2.537
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak from 0 s",
+      "note": "Kept complements together and restricted context for questions with their own introduction.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "123057545198e8ad270dc313e3cbd7c84379679a5d86063875900433f8e70dbd",
+        "wav_sha256": "a94ba86db3a228b4b192e16f287ca777add4e0853318611b5ae76f843a817c1c",
+        "sentences": {
+          "n": 32,
+          "median": 0.714,
+          "p95": 1.856,
+          "maximum": 3.299
+        },
+        "words": {
+          "n": 517,
+          "median": 3.604,
+          "p95": 7.463,
+          "maximum": 10.901
+        },
+        "wait": {
+          "n": 63,
+          "median": 0.026,
+          "p95": 1.008,
+          "maximum": 2.537
+        },
+        "last_page_wait": {
+          "n": 63,
+          "median": 0.028,
+          "p95": 2.773,
+          "maximum": 3.256
+        },
+        "words_waited_9s": 15,
+        "longest_continuous_gap": 9.871
+      }
+    },
+    "linguistics": {
+      "recorded_seconds": 300,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 9375,
+        "processed_blocks": 9375,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 64,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 98,
+        "pretranslation_hits": 30
+      },
+      "gui": {
+        "displayed_subtitles": 64,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 7,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 64,
+      "archived_bilingual": 64,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 64,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 71,
+      "shortest_page_hold": 1.519,
+      "translated_ready_to_first_paint": {
+        "n": 64,
+        "median": 0.028,
+        "p95": 0.958,
+        "maximum": 2.549
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak from 0 s",
+      "note": "Additional changes use the preceding category for long example lists and detect direct speech earlier.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "123057545198e8ad270dc313e3cbd7c84379679a5d86063875900433f8e70dbd",
+        "wav_sha256": "a94ba86db3a228b4b192e16f287ca777add4e0853318611b5ae76f843a817c1c",
+        "sentences": {
+          "n": 32,
+          "median": 0.709,
+          "p95": 1.852,
+          "maximum": 3.337
+        },
+        "words": {
+          "n": 517,
+          "median": 3.428,
+          "p95": 6.634,
+          "maximum": 10.821
+        },
+        "wait": {
+          "n": 64,
+          "median": 0.028,
+          "p95": 0.958,
+          "maximum": 2.549
+        },
+        "last_page_wait": {
+          "n": 64,
+          "median": 0.031,
+          "p95": 2.76,
+          "maximum": 3.23
+        },
+        "words_waited_9s": 9,
+        "longest_continuous_gap": 9.134
+      }
+    },
+    "math_initial": {
+      "recorded_seconds": 240,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 7500,
+        "processed_blocks": 7500,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 69,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 79,
+        "pretranslation_hits": 35
+      },
+      "gui": {
+        "displayed_subtitles": 69,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 8,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 69,
+      "archived_bilingual": 69,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 69,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 77,
+      "shortest_page_hold": 1.508,
+      "translated_ready_to_first_paint": {
+        "n": 69,
+        "median": 0.048,
+        "p95": 1.647,
+        "maximum": 2.678
+      },
+      "audit_exceptions": [],
+      "note": "Earlier candidate before the final rules for contrasts and adaptive page scheduling.",
+      "input": "savvateev from 0 s",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "950091a9a0a2dcd380cffff0b94e094f8ecd96ae982b8e6ed9571423cbe1db16",
+        "wav_sha256": "12805162b641aa3ba9beab08f26b73172ffb1e21501ecee7c759e7e0de88d345",
+        "sentences": {
+          "n": 59,
+          "median": 0.874,
+          "p95": 3.268,
+          "maximum": 4.229
+        },
+        "words": {
+          "n": 542,
+          "median": 2.851,
+          "p95": 5.828,
+          "maximum": 8.483
+        },
+        "wait": {
+          "n": 69,
+          "median": 0.048,
+          "p95": 1.647,
+          "maximum": 2.678
+        },
+        "last_page_wait": {
+          "n": 69,
+          "median": 0.05,
+          "p95": 2.59,
+          "maximum": 2.895
+        },
+        "words_waited_9s": 0,
+        "longest_continuous_gap": 10.28
+      }
+    },
+    "math_repeat": {
+      "recorded_seconds": 240,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 7500,
+        "processed_blocks": 7500,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 70,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 79,
+        "pretranslation_hits": 36
+      },
+      "gui": {
+        "displayed_subtitles": 70,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 8,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 70,
+      "archived_bilingual": 70,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 70,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 78,
+      "shortest_page_hold": 1.504,
+      "translated_ready_to_first_paint": {
+        "n": 70,
+        "median": 0.045,
+        "p95": 1.3,
+        "maximum": 2.566
+      },
+      "audit_exceptions": [],
+      "note": "After the contrast and scheduling changes, before further adjustments to linguistic boundaries.",
+      "input": "savvateev from 0 s",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "950091a9a0a2dcd380cffff0b94e094f8ecd96ae982b8e6ed9571423cbe1db16",
+        "wav_sha256": "12805162b641aa3ba9beab08f26b73172ffb1e21501ecee7c759e7e0de88d345",
+        "sentences": {
+          "n": 59,
+          "median": 0.854,
+          "p95": 3.197,
+          "maximum": 4.281
+        },
+        "words": {
+          "n": 542,
+          "median": 2.809,
+          "p95": 5.668,
+          "maximum": 8.1
+        },
+        "wait": {
+          "n": 70,
+          "median": 0.045,
+          "p95": 1.3,
+          "maximum": 2.566
+        },
+        "last_page_wait": {
+          "n": 70,
+          "median": 0.055,
+          "p95": 2.556,
+          "maximum": 2.895
+        },
+        "words_waited_9s": 0,
+        "longest_continuous_gap": 10.274
+      }
+    },
+    "math": {
+      "recorded_seconds": 240,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 7500,
+        "processed_blocks": 7500,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 70,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 81,
+        "pretranslation_hits": 38
+      },
+      "gui": {
+        "displayed_subtitles": 70,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 8,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 70,
+      "archived_bilingual": 70,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 70,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 78,
+      "shortest_page_hold": 1.507,
+      "translated_ready_to_first_paint": {
+        "n": 70,
+        "median": 0.032,
+        "p95": 1.287,
+        "maximum": 2.566
+      },
+      "audit_exceptions": [],
+      "input": "savvateev from 0 s",
+      "wav_sha256": "12805162b641aa3ba9beab08f26b73172ffb1e21501ecee7c759e7e0de88d345",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "950091a9a0a2dcd380cffff0b94e094f8ecd96ae982b8e6ed9571423cbe1db16",
+        "wav_sha256": "12805162b641aa3ba9beab08f26b73172ffb1e21501ecee7c759e7e0de88d345",
+        "sentences": {
+          "n": 59,
+          "median": 0.808,
+          "p95": 3.147,
+          "maximum": 4.248
+        },
+        "words": {
+          "n": 542,
+          "median": 2.746,
+          "p95": 5.651,
+          "maximum": 8.064
+        },
+        "wait": {
+          "n": 70,
+          "median": 0.032,
+          "p95": 1.287,
+          "maximum": 2.566
+        },
+        "last_page_wait": {
+          "n": 70,
+          "median": 0.036,
+          "p95": 2.561,
+          "maximum": 2.895
+        },
+        "words_waited_9s": 0,
+        "longest_continuous_gap": 10.277
+      }
+    },
+    "fresh_mixed": {
+      "recorded_seconds": 260,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 8125,
+        "processed_blocks": 8125,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 44,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 79,
+        "pretranslation_hits": 25
+      },
+      "gui": {
+        "displayed_subtitles": 44,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 9,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 44,
+      "archived_bilingual": 44,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 44,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 53,
+      "shortest_page_hold": 1.504,
+      "translated_ready_to_first_paint": {
+        "n": 44,
+        "median": 0.033,
+        "p95": 1.576,
+        "maximum": 2.635
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak and savvateev, both from 600 s to 728 s, four seconds of silence between excerpts",
+      "note": "Additional real-time playback, outside the fixed benchmark and pacing adjustments.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "d9ffdbc0384c31a0e2932c11a3cefec5695d2ceb1c35d155695bd46d125b7458",
+        "wav_sha256": "0b4d5f9be603cfd1118a7ac39cb3cc8dbb7b09541e7bfad40c8c7c662f921081",
+        "sentences": {
+          "n": 28,
+          "median": 0.676,
+          "p95": 2.098,
+          "maximum": 3.245
+        },
+        "words": {
+          "n": 405,
+          "median": 3.205,
+          "p95": 8.854,
+          "maximum": 10.795
+        },
+        "wait": {
+          "n": 44,
+          "median": 0.033,
+          "p95": 1.576,
+          "maximum": 2.635
+        },
+        "last_page_wait": {
+          "n": 44,
+          "median": 0.041,
+          "p95": 2.862,
+          "maximum": 3.092
+        },
+        "words_waited_9s": 18,
+        "longest_continuous_gap": 10.777
+      }
+    },
+    "mixed_after": {
+      "recorded_seconds": 260,
+      "viewport": [
+        760,
+        260
+      ],
+      "translation_device": "Vulkan0",
+      "translation_model_loads": 1,
+      "capture": {
+        "captured_blocks": 8125,
+        "processed_blocks": 8125,
+        "dropped_blocks": 0,
+        "sequence_gaps": 0
+      },
+      "translation": {
+        "successful_segments": 48,
+        "skipped_segments": 0,
+        "failed_segments": 0,
+        "pretranslations": 75,
+        "pretranslation_hits": 27
+      },
+      "gui": {
+        "displayed_subtitles": 48,
+        "auto_skipped_displays": 0,
+        "manual_skipped_displays": 0,
+        "auto_skip_fraction": 0.0,
+        "auto_interrupted_displays": 0,
+        "manual_interrupted_displays": 0,
+        "page_turns": 6,
+        "alignment_mismatches": 0
+      },
+      "archived_russian": 48,
+      "archived_bilingual": 48,
+      "history_complete": true,
+      "options": {
+        "mode": "live",
+        "layout": "double",
+        "long_text": "pages",
+        "strict": false,
+        "separate_preview": false,
+        "preview_label": true,
+        "smart_segments": true,
+        "adaptive": true,
+        "pretranslate": true,
+        "show_latency": false,
+        "backlog_hint": true,
+        "min_hold": 1.5,
+        "catchup_after": 3.0
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 48,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "page_count": 54,
+      "shortest_page_hold": 1.51,
+      "translated_ready_to_first_paint": {
+        "n": 48,
+        "median": 0.026,
+        "p95": 1.42,
+        "maximum": 1.647
+      },
+      "audit_exceptions": [],
+      "input": "zaliznyak and savvateev, both from 600 s to 728 s, four seconds of silence between excerpts",
+      "note": "Same excerpt after using it to improve clause handling and carry conditional information over an acoustic boundary. This is no longer an independent sample.",
+      "reference_version": "1.1.1",
+      "reference_comparison": {
+        "word_clock_sha256": "d9ffdbc0384c31a0e2932c11a3cefec5695d2ceb1c35d155695bd46d125b7458",
+        "wav_sha256": "0b4d5f9be603cfd1118a7ac39cb3cc8dbb7b09541e7bfad40c8c7c662f921081",
+        "sentences": {
+          "n": 28,
+          "median": 0.674,
+          "p95": 2.084,
+          "maximum": 2.253
+        },
+        "words": {
+          "n": 405,
+          "median": 3.014,
+          "p95": 6.98,
+          "maximum": 10.391
+        },
+        "wait": {
+          "n": 48,
+          "median": 0.026,
+          "p95": 1.42,
+          "maximum": 1.647
+        },
+        "last_page_wait": {
+          "n": 48,
+          "median": 0.028,
+          "p95": 2.869,
+          "maximum": 3.104
+        },
+        "words_waited_9s": 3,
+        "longest_continuous_gap": 9.506
+      }
+    }
+  },
+  "earlier_replays": [
+    {
+      "mode": "live",
+      "sentences": {
+        "n": 35,
+        "median": 0.698,
+        "p95": 1.845,
+        "maximum": 3.486
+      },
+      "words": {
+        "n": 456,
+        "median": 3.226,
+        "p95": 6.387,
+        "maximum": 8.484
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.034,
+        "p95": 0.991,
+        "maximum": 1.174
+      },
+      "same_bilingual": true,
+      "targets_passed": true,
+      "all_displayed": true
+    },
+    {
+      "mode": "live",
+      "sentences": {
+        "n": 35,
+        "median": 0.685,
+        "p95": 1.815,
+        "maximum": 3.491
+      },
+      "words": {
+        "n": 456,
+        "median": 3.198,
+        "p95": 6.37,
+        "maximum": 8.476
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.029,
+        "p95": 0.988,
+        "maximum": 1.077
+      },
+      "same_bilingual": true,
+      "targets_passed": true,
+      "all_displayed": true
+    },
+    {
+      "mode": "reading",
+      "sentences": {
+        "n": 35,
+        "median": 0.74,
+        "p95": 2.525,
+        "maximum": 3.585
+      },
+      "words": {
+        "n": 456,
+        "median": 3.439,
+        "p95": 6.582,
+        "maximum": 8.478
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.031,
+        "p95": 1.338,
+        "maximum": 1.91
+      },
+      "same_bilingual": true,
+      "targets_passed": true,
+      "all_displayed": true
+    },
+    {
+      "mode": "study",
+      "sentences": {
+        "n": 35,
+        "median": 0.694,
+        "p95": 2.194,
+        "maximum": 3.483
+      },
+      "words": {
+        "n": 456,
+        "median": 3.281,
+        "p95": 6.39,
+        "maximum": 8.451
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.031,
+        "p95": 1.013,
+        "maximum": 1.597
+      },
+      "same_bilingual": true,
+      "targets_passed": true,
+      "all_displayed": true
+    }
+  ],
+  "final_verification": {
+    "live": {
+      "sentence": {
+        "n": 35,
+        "median": 0.685,
+        "p95": 1.763,
+        "maximum": 3.494
+      },
+      "word": {
+        "n": 456,
+        "median": 3.22,
+        "p95": 6.362,
+        "maximum": 8.475
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.029,
+        "p95": 0.913,
+        "maximum": 1.032
+      },
+      "targets": {
+        "reference_sample": true,
+        "sentence_median": true,
+        "sentence_p95": true,
+        "word_median": true,
+        "word_p95": true,
+        "ready_to_paint_p95": true
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 57,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "identical_bilingual_srt": true,
+      "identical_russian_srt": true,
+      "processed_blocks": 8125,
+      "lost_blocks": 0,
+      "pages": 60,
+      "shortest_page_hold": 1.506,
+      "overflow_cues": 0,
+      "all_checks_passed": true
+    },
+    "reading": {
+      "sentence": {
+        "n": 35,
+        "median": 0.71,
+        "p95": 2.535,
+        "maximum": 3.456
+      },
+      "word": {
+        "n": 456,
+        "median": 3.386,
+        "p95": 6.573,
+        "maximum": 8.465
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.029,
+        "p95": 1.246,
+        "maximum": 1.918
+      },
+      "targets": {
+        "reference_sample": true,
+        "sentence_median": true,
+        "sentence_p95": true,
+        "word_median": true,
+        "word_p95": true,
+        "ready_to_paint_p95": true
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 57,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 0,
+        "alignment_mismatches": []
+      },
+      "identical_bilingual_srt": true,
+      "identical_russian_srt": true,
+      "processed_blocks": 8125,
+      "lost_blocks": 0,
+      "pages": 0,
+      "shortest_page_hold": null,
+      "overflow_cues": 25,
+      "all_checks_passed": true
+    },
+    "study": {
+      "sentence": {
+        "n": 35,
+        "median": 0.702,
+        "p95": 2.156,
+        "maximum": 3.454
+      },
+      "word": {
+        "n": 456,
+        "median": 3.264,
+        "p95": 6.343,
+        "maximum": 8.468
+      },
+      "wait": {
+        "n": 57,
+        "median": 0.032,
+        "p95": 1.018,
+        "maximum": 1.605
+      },
+      "targets": {
+        "reference_sample": true,
+        "sentence_median": true,
+        "sentence_p95": true,
+        "word_median": true,
+        "word_p95": true,
+        "ready_to_paint_p95": true
+      },
+      "display_audit": {
+        "skipped": [],
+        "partial_pages": [],
+        "history_complete": true,
+        "archived_count": 57,
+        "skipped_fraction": 0.0,
+        "alignment_checked": 57,
+        "alignment_mismatches": []
+      },
+      "identical_bilingual_srt": true,
+      "identical_russian_srt": true,
+      "processed_blocks": 8125,
+      "lost_blocks": 0,
+      "pages": 60,
+      "shortest_page_hold": 1.505,
+      "overflow_cues": 0,
+      "all_checks_passed": true
+    }
+  },
+  "final_verification_note": "Separate post-build runs with the final sources, checking SRT identity and timing against the same fixed recording. Earlier runs remain above."
+}

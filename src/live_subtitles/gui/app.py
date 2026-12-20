@@ -6,10 +6,12 @@ import argparse
 import os
 import threading
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio.recording import AudioDeviceError
+from ..caption_options import CaptionOptions
 from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
 from ..installed_assets import InstalledAssets, InstalledAssetsReport, display_path
 from ..runtime_paths import bundled_resource_path, is_frozen, subtitle_directory
@@ -74,7 +76,7 @@ def _add_gui_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--text-outline", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument(
         "--history-lines", type=_bounded(int, 1, 100, "History lines"), default=20,
-        help="number of recent captions retained in memory; only the latest is displayed",
+        help="number of recent captions per history page; search covers the entire session",
     )
     parser.add_argument(
         "--srt-dir", type=Path,
@@ -85,6 +87,7 @@ def _add_gui_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--chinese-font-size", type=_bounded(int, 16, 72, "Chinese font size"), default=34)
     parser.add_argument("--russian-font-size", type=_bounded(int, 10, 48, "Russian font size"), default=20)
     parser.add_argument("--ui-poll-ms", type=_bounded(int, 20, 250, "UI poll interval"), default=20)
+    parser.add_argument("--caption-mode", choices=("live", "reading", "study"))
 
 
 def add_gui_subcommands(subparsers: Any) -> None:
@@ -96,6 +99,7 @@ def add_gui_subcommands(subparsers: Any) -> None:
     demo.add_argument(
         "--duration", type=_bounded(float, 0, 3_600, "Duration"), default=30.0
     )
+    demo.add_argument("--classroom", action="store_true", help="preview caption modes with a sample math lesson")
     _add_gui_arguments(demo)
     demo.set_defaults(handler=_overlay_demo)
 
@@ -207,6 +211,7 @@ class GuiRuntime:
             models=model_callbacks,
         )
         self.root.report_callback_exception = self._handle_tk_callback_exception
+        self.overlay.display_clock = lambda: self.clock()
         self.overlay.on_restore_defaults = self.restore_defaults
         self.overlay.on_open_logs = self.open_logs_folder
         self.overlay.on_dump_threads = self.dump_diagnostics
@@ -253,8 +258,8 @@ class GuiRuntime:
 
     def _caption_texts(self) -> tuple[str, ...]:
         state = self.state
-        texts = {state.preview, state._source}
-        for entry in (*state.entries, *state.visible_entries, *state.reading.pending):
+        texts = {state.preview, state._source, state.live_source[1]}
+        for entry in state.session_entries:
             texts.update((entry.russian_text, entry.chinese_text))
         texts.discard("")
         return tuple(texts)
@@ -270,6 +275,7 @@ class GuiRuntime:
         values = {key: getattr(self.state, key) for key in (*BOOL_FIELDS, *NUM_FIELDS, *COLOR_FIELDS)}
         values["ui_language"] = self.state.ui_language
         values["translation_mode"] = self.state.translation_mode
+        values["captions"] = asdict(self.state.captions)
         if (self.root.winfo_ismapped() and self.root.state() == "normal"
                 and self.root.winfo_width() > 1 and self.root.winfo_height() > 1
                 and not self.overlay.windows.transition_pending):
@@ -289,7 +295,7 @@ class GuiRuntime:
             self._preference_snapshot = values
 
     def restore_defaults(self, page: str) -> None:
-        if page not in {"Appearance", "General", "More"}:
+        if page not in {"Appearance", "Behaviour", "General", "More"}:
             raise ValueError(f"Unknown settings page: {page}")
         if self.closing or self._destroyed or (page == "General" and not self.can_change_microphone()):
             return
@@ -301,6 +307,8 @@ class GuiRuntime:
             for key in ("show_russian", "text_outline", "auto_outline_color", *NUM_FIELDS, *COLOR_FIELDS):
                 setattr(self.state, key, getattr(defaults, key))
             overlay.set_opacity(defaults.opacity)
+        elif page == "Behaviour":
+            self.state.captions = CaptionOptions()
         elif page == "More":
             for key, toggle in (("borderless", overlay.toggle_borderless),
                                 ("topmost", overlay.toggle_topmost)):
@@ -536,6 +544,8 @@ class GuiRuntime:
         self._logger.info("Subtitle session start requested")
         if isinstance(self.controller, LiveProcessOverlayController):
             self.controller.set_translation_mode(self.state.translation_mode)
+            self.controller.set_caption_engine(smart_segments=self.state.captions.smart_segments,
+                                               pretranslate=self.state.captions.pretranslate)
         self.progress = SessionProgress(self.clock())
         try:
             started = self.controller.start()
@@ -729,17 +739,47 @@ class GuiRuntime:
             self.state.latest_error = self._fatal_message
         elif self.state.stopping and not self._session_active():
             self.state.set_status("Stopped")
+        self._advance_display()
+
+    def _advance_display(self) -> None:
+        queue = self.state.reading
+        view = self.overlay.subtitle_view
+        metrics = self.controller.metrics
+        now = self.clock()
+        more = bool(getattr(view, "has_next_page", False))
+        finished = view.chinese_finished()
+        if queue.current:
+            queue.update_page(getattr(view, "page_text", queue.current.chinese_text), now,
+                              getattr(view, "scroll_screens", 1.))
+        action = queue.decision(now, more_pages=more, finished=finished)
         shown = None
-        if self.state.reading.pending and self.overlay.subtitle_view.chinese_finished():
-            shown = self.state.reading.advance(self.clock())
+        if action == "turn":
+            view.next_page()
+            metrics.page_turns += 1
+        elif action != "hold":
+            auto, manual = queue.auto_skipped, queue.manual_skipped
+            interrupted = more or not finished
+            shown = queue.promote(now, action)
+            metrics.auto_skipped_displays += queue.auto_skipped - auto
+            metrics.manual_skipped_displays += queue.manual_skipped - manual
+            metrics.auto_interrupted_displays += int(interrupted and action == "catchup")
+            metrics.manual_interrupted_displays += int(interrupted and action == "jump")
+        self.state.display_wait = queue.wait_seconds(now)
         self.overlay.set_running(self._session_active(), closing=self.closing)
+        if action == "hold" or queue.current is None:
+            return
+        rendered_at = self.clock()
+        queue.update_page(getattr(view, "page_text", queue.current.chinese_text), rendered_at,
+                          getattr(view, "scroll_screens", 1.))
+        queue.started = rendered_at
         if shown is not None:
-            rendered_at = self.clock()
-            self.state.reading.started = rendered_at
-            self.controller.metrics.displayed_subtitles += 1
-            self.controller.metrics.render_latencies.add(
-                max(0.0, rendered_at - shown.received_at)
-            )
+            queue.first_shown_at = rendered_at
+            metrics.displayed_subtitles += 1
+            metrics.render_latencies.add(max(0., rendered_at - shown.received_at))
+            aligned_source = self.state.captions.mode == "study" or self.state.show_russian
+            if (self.state.captions.aligned and aligned_source and
+                    getattr(view, "rendered_ids", self.state.visible_ids) != (shown.index, shown.index)):
+                metrics.alignment_mismatches += 1
 
     def poll(self) -> None:
         if self.closing or self._destroyed:
@@ -784,7 +824,13 @@ class GuiRuntime:
 
 
 def _state_from_args(args: argparse.Namespace) -> SubtitleViewState:
+    saved = getattr(args, "saved_preferences", {})
+    legacy = bool(saved) or getattr(getattr(args, "preferences", None), "existing", False)
+    captions = CaptionOptions.load(saved.get("captions"), legacy=legacy)
+    if mode := getattr(args, "caption_mode", None):
+        captions = captions.for_mode(mode)
     return SubtitleViewState(
+        captions=captions,
         history_lines=args.history_lines,
         opacity=args.opacity,
         text_opacity=getattr(args, "text_opacity", 1.0),
@@ -811,6 +857,9 @@ def _print_gui_summary(snapshot: GuiMetricsSnapshot) -> None:
     )
     print(f"  Event queue overflows: {snapshot.event_queue_overflows}")
     print(f"  Displayed/failed subtitles: {snapshot.displayed_subtitles}/{snapshot.failed_segments}")
+    print(f"  Skipped displays (auto/manual): {snapshot.auto_skipped_displays}/{snapshot.manual_skipped_displays}")
+    print(f"  Automatic display skip rate: {snapshot.auto_skip_fraction:.2%}")
+    print(f"  Interrupted displays (auto/manual): {snapshot.auto_interrupted_displays}/{snapshot.manual_interrupted_displays}")
     print(
         "  Render latency average/median/P95: "
         f"{snapshot.average_render_latency_seconds:.3f}/"
@@ -857,7 +906,7 @@ def _overlay_demo(args: argparse.Namespace) -> int:
     args.auto_start = True
     state = _state_from_args(args)
     state.ui_language = preferred_language()
-    controller = DemoOverlayController(duration=args.duration)
+    controller = DemoOverlayController(duration=args.duration, classroom=args.classroom)
     return _run_tk(state, controller, args)
 
 
@@ -933,6 +982,13 @@ def _log_live_exit_metrics(controller: LiveProcessOverlayController) -> None:
         gui.maximum_mainloop_delay_seconds,
     )
     summary = controller.last_summary
+    logger.info(
+        "Caption display metrics; skipped_auto_manual=%d/%d; auto_skip_fraction=%.6f; "
+        "interrupted_auto_manual=%d/%d; page_turns=%d; alignment_mismatches=%d",
+        gui.auto_skipped_displays, gui.manual_skipped_displays, gui.auto_skip_fraction,
+        gui.auto_interrupted_displays, gui.manual_interrupted_displays, gui.page_turns,
+        gui.alignment_mismatches,
+    )
     if summary is not None:
         result = summary.result
         vad = result.vad.metrics

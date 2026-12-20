@@ -15,6 +15,8 @@ from live_subtitles.gui.controller import (
 from live_subtitles.gui.events import (
     FatalErrorEvent,
     PreparingEvent,
+    RussianConfirmed,
+    RussianPreview,
     SegmentErrorEvent,
     StoppedEvent,
     SubtitleEvent,
@@ -88,6 +90,33 @@ def test_demo_emits_events_without_live_session_dependencies() -> None:
     assert [(event.start_seconds, event.end_seconds) for event in subtitles] == [
         (0.0, 1.5), (2.0, 3.5),
     ]
+
+
+def test_classroom_demo_previews_complete_pairs_without_a_simulated_failure() -> None:
+    now = 0.
+
+    def tick(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    controller = DemoOverlayController(duration=33., classroom=True, clock=lambda: now, sleeper=tick)
+    controller.start()
+    wait_finished(controller)
+    events = controller.events.drain()
+    assert not any(isinstance(event, (SegmentErrorEvent, FatalErrorEvent)) for event in events)
+    previews = [e for e in events if isinstance(e, RussianPreview)]
+    confirmed = [e for e in events if isinstance(e, RussianConfirmed)]
+    subtitles = [e for e in events if isinstance(e, SubtitleEvent)]
+    assert len(subtitles) == len(confirmed) == len(previews) >= 7
+    assert max(len(e.chinese_text) for e in subtitles) > 50
+    assert any("λ" in e.chinese_text for e in subtitles)
+    last_end = 0.
+    for i, (preview, ru, zh) in enumerate(zip(previews, confirmed, subtitles, strict=True), 1):
+        assert preview.created_at < ru.created_at <= zh.created_at
+        assert ru.text.startswith(preview.text) and ru.text == zh.russian_text
+        assert zh.index == ru.index == i and last_end <= ru.start_seconds < ru.end_seconds
+        assert (ru.start_seconds, ru.end_seconds) == (zh.start_seconds, zh.end_seconds)
+        last_end = ru.end_seconds
 
 
 def test_demo_long_subtitles_are_nonempty_full_unicode_acceptance_content() -> None:

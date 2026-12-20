@@ -16,6 +16,7 @@ from .settings_controls import NumericScale, SwitchMotion
 from .settings_pages import Navigation
 from .settings_form import SettingsForm
 from .diagnostics_page import DiagnosticsPage, model_status
+from .caption_panel import CaptionPanel
 from .recent import RecentCaptions
 from .guidance import Tooltips
 from . import artwork
@@ -139,6 +140,7 @@ class SettingsPanel:
         # Open the requested tool first. In particular a search must never
         # wait on PortAudio device enumeration or construct four sliders.
         self._pending_pages: dict[str, Callable[[], None]] = {
+            "Behaviour": self._behaviour,
             "Appearance": partial(self._appearance, on_toggle_russian, on_chinese_font,
                                   on_russian_font, on_opacity, on_text_opacity, on_toggle_outline),
             "General": self._input,
@@ -149,7 +151,7 @@ class SettingsPanel:
         }
         self.input_reset_button = None
         if on_restore_defaults:
-            for name in ("Appearance", "General", "More"):
+            for name in ("Appearance", "Behaviour", "General", "More"):
                 if name == "General" and not microphone:
                     continue
                 button = ui.button(self.nav.pages[name].header, "Reset this page",
@@ -162,6 +164,9 @@ class SettingsPanel:
 
     def tr(self, text):
         return translate(text, self.state_model.ui_language)
+
+    def _behaviour(self):
+        self.caption_panel = CaptionPanel(self.form, self.pages["Behaviour"], self.state_model, self._on_change)
 
     def _check(self, parent, text, name, command):
         variable = self.tk.BooleanVar(self.window, value=bool(getattr(self.state_model, name)))
@@ -359,11 +364,13 @@ class SettingsPanel:
         self.form.label(parent, "Shortcuts work while either window is active.", font=self.ui.small,
                     base=theme.SURFACE, tone=theme.MUTED, pady=(0, 13))
         for group in (
-            (("Start or stop", "F8"), ("Find in recent captions", "Ctrl + F"),
+            (("Start or stop", "F8"), ("Pause or resume display", "F9"), ("Go live", "F10"),
+             ("Live", "Ctrl + 1"), ("Reading", "Ctrl + 2"), ("Study", "Ctrl + 3")),
+            (("Find in recent captions", "Ctrl + F"),
              ("Clear display", "Ctrl + L"), ("Exit application", "Ctrl + Q")),
             (("Settings", "Ctrl + ,"), ("Toggle toolbar", "Ctrl + H"),
              ("Borderless window", "F11"), ("Shortcuts", "Ctrl + /"),
-             ("Switch pages", "Ctrl + 1–6"), ("Close settings", "Esc")),
+             ("Switch pages", "Ctrl + Tab"), ("Close settings", "Esc")),
         ):
             card = self.ui.card(parent, pady=(0, self.ui.px(13)))
             for index, (text, key) in enumerate(group):
@@ -602,6 +609,8 @@ class SettingsPanel:
                 variable.set(bool(getattr(state, name)))
         if "Appearance" not in self._pending_pages:
             self._sync_appearance(localized)
+        if "Behaviour" not in self._pending_pages:
+            self.caption_panel.sync()
         if "General" not in self._pending_pages:
             self._sync_input()
         if "More" not in self._pending_pages and self.subtitles_status is not None:
@@ -615,7 +624,11 @@ class SettingsPanel:
     def _sync_appearance(self, localized):
         state = self.state_model
         self._sync_visibility_note()
-        self.form.display(self.source_options, state.show_russian, fill="x")
+        study = state.captions.mode == "study"
+        self.russian_button.configure(state="disabled" if study else "normal")
+        if study:
+            self._checks["show_russian"].set(True)
+        self.form.display(self.source_options, state.show_russian or study, fill="x")
         self.form.display(self.outline_options, state.text_outline, fill="x")
         self.form.display(self.manual_options, not state.auto_outline_color, fill="x")
         colors = (state.text_color, state.outline_color)

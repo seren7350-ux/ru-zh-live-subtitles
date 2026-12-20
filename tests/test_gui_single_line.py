@@ -378,3 +378,146 @@ def test_hidden_previews_do_not_measure_paint_or_reschedule(view, monkeypatch):
         assert not view.render_lines(str(index), chinese, cue_ids=(index, 1), **style)
     update.assert_not_called()
     assert view._timer == timer
+
+
+def test_static_pages_hold_their_position_across_preview_changes_pause_and_resize(view):
+    from live_subtitles.caption_options import CaptionOptions
+
+    options = CaptionOptions()
+    text = "今天我们讨论线性算子，以及它们在希尔伯特空间中的应用。" * 4
+    render(view, zh=text, options=options, text_outline=True)
+    assert len(view.page_lines) == 2 and view.has_next_page
+    assert all(row.offset == row.overflow == 0 for row in view._lines)
+    assert not view.canvas.timers
+    view.next_page()
+    anchor = view._anchor
+    current = view.page_lines
+    render(view, ru="Другой текст", zh=text, options=options, text_outline=True)
+    assert view.page_lines == current and view.page_index == 1
+    render(view, ru="Другой текст", zh=text, options=options, paused=True, text_outline=True)
+    view.next_page()
+    assert view.page_lines == current and view.page_index == 1
+    view._on_configure(SimpleNamespace(width=390, height=220))
+    page = view._pages[view.page_index]
+    assert page.start <= anchor < page.end
+    assert all(row.overflow == 0 for row in view._lines)
+    view._test_now[0] = 60.
+    render(view, zh=text, options=options, text_outline=True)
+    assert view.page_text == page.text
+    render(view, index=2, zh="明白了。", options=options)
+    assert view.page_lines == ("明白了。",)
+    assert view._rows[2] is None and view.page_index == 0 and not view.has_next_page
+    render(view, index=3, zh=text, options=options.updated("layout", "single"))
+    assert len(view.page_lines) == 1 and view.has_next_page
+    view.next_page()
+    assert view.page_index == 1 and len(view.page_lines) == 1
+    render(view, index=4, zh=text, options=options.for_mode("reading"))
+    assert not view.page_count and not view.has_next_page
+    assert view._rows[1].overflow > 0 and view._rows[2] is None
+
+
+def test_f9_freezes_both_scroll_positions_and_tail_dwell(view):
+    text, russian = "超出画面宽度的长句" * 10, "Очень длинная фраза " * 8
+    render(view, ru=russian, zh=text)
+    view._test_now[0] = 2.5
+    view.canvas.tick()
+    render(view, ru=russian, zh=text, paused=True)
+    frozen = [row.offset for row in view._lines]
+    assert not view.canvas.timers and all(value > 0 for value in frozen)
+    view._test_now[0] += 100.
+    view.canvas.tick()
+    assert [row.offset for row in view._lines] == frozen
+    render(view, ru=russian, zh=text, paused=False)
+    assert [row.offset for row in view._lines] == pytest.approx(frozen)
+    view._test_now[0] += .1
+    view.canvas.tick()
+    assert view._rows[1].offset > frozen[1]
+    view._test_now[0] += 15.
+    view.canvas.tick()
+    render(view, ru=russian, zh=text, paused=True)
+    view._test_now[0] += 50.
+    assert not view.chinese_finished()
+    render(view, ru=russian, zh=text, paused=False)
+    assert not view.chinese_finished()
+    view._test_now[0] += .5
+    assert view.chinese_finished()
+
+
+def test_study_alignment_is_visible_and_live_source_is_a_different_smaller_row(view):
+    from live_subtitles.caption_options import CaptionOptions
+    from live_subtitles.gui.overlay import OverlayRenderer
+    from live_subtitles.gui.state import SubtitleEntry, SubtitleViewState
+
+    state = SubtitleViewState(show_russian=False, captions=CaptionOptions().for_mode("study"))
+    state.ui_language = "zh"
+    state.add_subtitle(SubtitleEntry(1, "Первая.", "这是第一句。", 0., .3, .5))
+    state.reading.advance(0.)
+    state.preview = "Вторая"
+    renderer = OverlayRenderer(SimpleNamespace(), status_widget=None, subtitle_view=view)
+    renderer.render_captions(state)
+    assert view._texts == ("Первая.", "这是第一句。") and view._cue_ids == (1, 1)
+    assert view._rows[3] is None
+    state.captions = state.captions.updated("separate_preview", True)
+    renderer.render_captions(state)
+    assert view._visible[3] == "正在识别 · Вторая"
+    assert view._tops[3] < view._tops[0]
+    assert view.canvas.items[view._rows[3].item]["font"][1] < view.effective_russian_font_size
+    assert view._text_colors[3] != view._text_colors[0]
+    state.pause_display(True, 1.)
+    state.confirm_source(2, "Вторая.")
+    renderer.render_captions(state)
+    assert view._visible[3] == "正在识别 · Вторая"
+    state.pause_display(False, 2.)
+    state.show_russian = True
+    state.captions = state.captions.for_mode("live")
+    renderer.render_captions(state)
+    assert view._texts[0] == "正在翻译 · Вторая." and view._rows[3] is None
+    assert view._cue_ids == (2, 1)
+    state.captions = state.captions.updated("preview_label", False)
+    renderer.render_captions(state)
+    assert view._texts[0] == "Вторая."
+    state.captions = state.captions.updated("strict", True)
+    renderer.render_captions(state)
+    assert view._cue_ids == (1, 1) and view._visible[3] == "Вторая."
+
+
+def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch):
+    from live_subtitles.caption_options import CaptionOptions
+    from live_subtitles.gui import app
+    from live_subtitles.gui.controller import DemoOverlayController
+    from live_subtitles.gui.events import StoppedEvent, SubtitleEvent
+    from live_subtitles.gui.overlay import OverlayRenderer
+    from live_subtitles.gui.state import SubtitleViewState
+    from unittest.mock import Mock
+
+    state = SubtitleViewState(captions=CaptionOptions().for_mode("study"))
+    controller = DemoOverlayController()
+    root = SimpleNamespace()
+    renderer = OverlayRenderer(root, status_widget=None, subtitle_view=view)
+    overlay = SimpleNamespace(subtitle_view=view, set_running=lambda *a, **kw: renderer.render_captions(state))
+    monkeypatch.setattr(app, "SubtitleOverlay", lambda *a, **kw: overlay)
+    gui = app.GuiRuntime(root, state, controller, ui_poll_ms=50, clock=lambda: view._test_now[0])
+    gui.archive = Mock()
+    text = "首先讨论这个定义，然后再来证明。" * 6
+    controller.events.put(SubtitleEvent(1, "Раз.", text, 1., .1, .2, 0., 0., 1.))
+    controller.events.put(StoppedEvent("done", 1.))
+    gui._consume_events()
+    assert view.page_count >= 3 and state.visible_ids == (1, 1)
+    shown = [view.page_text]
+    state.pause_display(True, 1.)
+    view._test_now[0] = 16.
+    gui._consume_events()
+    assert view.page_text == shown[0]
+    state.pause_display(False, 16.)
+    gui._consume_events()
+    assert view.page_text == shown[0] and view.page_index == 0
+    for i in range(1, view.page_count):
+        view._test_now[0] += 8.
+        gui._consume_events()
+        assert view.page_index == i
+        assert state.visible_ids == view._cue_ids == (1, 1)
+        shown.append(view.page_text)
+    assert "".join(shown) == text
+    assert controller.metrics.page_turns == view.page_count - 1
+    assert controller.metrics.displayed_subtitles == 1 and state.reading.first_shown_at == 0.
+    gui.archive.save.assert_called_once_with(1, 0., 1., "Раз.", text)

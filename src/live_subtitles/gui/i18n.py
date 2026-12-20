@@ -20,6 +20,52 @@ def preferred_language() -> str:
 
 # English is the stable source string; values are Chinese and Russian.
 MESSAGES = {
+    "Caption behaviour": ("字幕行为", "Режим показа"),
+    "Caption mode": ("字幕模式", "Режим субтитров"),
+    "Mode": ("模式", "Режим"),
+    "Live": ("实时", "Эфир"),
+    "Reading": ("阅读", "Чтение"),
+    "Study": ("学习", "Учёба"),
+    "Keep up with speech. Older captions can be skipped on screen. All translations are saved.": (
+        "优先跟上讲话。积压时可跳过旧字幕，所有译文照常保存。",
+        "При отставании часть реплик можно пропустить на экране. Все переводы сохраняются."),
+    "Read every translation in order, even after listening stops.": (
+        "每条译文按顺序显示，停止监听后也能读完。", "Все переводы идут по порядку даже после остановки записи."),
+    "Keep each Russian sentence with its translation. Press F9 to pause the display.": (
+        "俄中原文和译文逐条对应。按 F9 暂停显示。", "Оригинал и перевод появляются вместе. F9 приостанавливает показ."),
+    "Chinese layout": ("中文字幕布局", "Строки перевода"),
+    "One line": ("单行", "Одна строка"),
+    "Two lines": ("双行", "Две строки"),
+    "Long captions": ("长句处理", "Длинные фразы"),
+    "Scroll": ("横向滚动", "Прокрутка"),
+    "Page": ("自动分页", "Страницы"),
+    "Align Russian and Chinese": ("俄中严格对齐", "Показывать оригинал и перевод вместе"),
+    "Separate live preview when aligned": ("对齐时另显一行实时俄文", "Предпросмотр в отдельной строке"),
+    "Label the Russian preview": ("显示俄文预览状态", "Помечать предварительный текст"),
+    "Recognizing": ("正在识别", "Распознавание"),
+    "Translating": ("正在翻译", "Переводим"),
+    "Reading pace": ("阅读节奏", "Темп чтения"),
+    "Adaptive reading speed": ("自适应阅读速度", "Адаптивная скорость чтения"),
+    "Minimum hold": ("最短字幕停留", "Минимальное время показа"),
+    "Live catch-up threshold": ("实时追赶阈值", "Порог отставания в эфире"),
+    "{number} s": ("{number} 秒", "{number} с"),
+    "Show display backlog": ("显示积压提示", "Показывать очередь реплик"),
+    "Show latency": ("显示延迟信息", "Показывать задержку"),
+    "Latency {seconds:.1f}s": ("延迟 {seconds:.1f} 秒", "Задержка {seconds:.1f} с"),
+    "{seconds:.1f}s behind · {count} pending · Go live": (
+        "落后 {seconds:.1f} 秒 · {count} 条待显示 · 回到实时", "Задержка {seconds:.1f} с · В очереди {count} · В эфир"),
+    "{seconds:.1f}s · {count} · Go live": (
+        "{seconds:.1f}秒 · {count}条 · 回到实时", "{seconds:.1f} с · {count} · В эфир"),
+    "Recognition and translation": ("识别与翻译", "Распознавание и перевод"),
+    "Smart segmentation": ("智能断句", "Смысловое деление фраз"),
+    "GPU pretranslation": ("GPU 预翻译", "Предварительный перевод на GPU"),
+    "These two options apply the next time you start listening.": (
+        "这两项在下次开始监听时生效。", "Обе настройки применятся при следующем запуске записи."),
+    "Pause or resume display": ("暂停或恢复字幕显示", "Приостановить или продолжить показ"),
+    "Pause display": ("暂停字幕", "Приостановить показ"),
+    "Resume display": ("继续阅读", "Продолжить показ"),
+    "Display paused": ("字幕已暂停", "Показ приостановлен"),
+    "Go live": ("回到实时", "В эфир"),
     "Translation device": ("翻译设备", "Устройство перевода"),
     "GPU translation": ("GPU 翻译", "Перевод на GPU"),
     "CPU translation": ("CPU 翻译", "Перевод на CPU"),
@@ -93,8 +139,8 @@ MESSAGES = {
         "点按下方提示查看详情", "Нажмите на сообщение ниже, чтобы узнать подробности."),
     "Russian → Chinese": ("俄语 → 中文", "Русский → китайский"),
     "Recent captions": ("字幕回顾", "Недавние"),
-    "Recent captions · {count} / {limit}": (
-        "最近 {count} 条 · 最多保留 {limit} 条", "Недавние · {count} из {limit}"),
+    "{count} captions · {limit} per page": (
+        "共 {count} 条 · 每页 {limit} 条", "Всего фраз {count} · По {limit} на странице"),
     "Microphone": ("麦克风", "Микрофон"),
     "Shortcuts": ("快捷键", "Клавиши"),
     "Switch pages": ("切换设置页", "Переход по разделам"),
@@ -127,6 +173,8 @@ MESSAGES = {
     "Find in recent captions": ("查找近期字幕", "Поиск по субтитрам"),
     "Find Russian or Chinese": ("搜索俄文或中文", "Поиск на двух языках"),
     "Matches": ("匹配结果", "Совпадения"),
+    "Earlier": ("上一页", "Раньше"),
+    "Later": ("下一页", "Позже"),
     "Copy": ("复制", "Копировать"),
     "Copied": ("已复制", "Скопировано"),
     "Copy failed": ("复制失败", "Сбой копирования"),

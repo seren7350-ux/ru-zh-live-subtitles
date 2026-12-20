@@ -32,7 +32,10 @@ class RecentCaptions:
         self._paused = False
         self._query = ""
         self._at_bottom = True
+        self._end: int | None = None
+        self._match_count = 0
         self.matches: tuple[SubtitleEntry, ...] = ()
+        self._search_results: tuple[SubtitleEntry, ...] = ()
         self.reader: Any
         tk, px = ui.tk, ui.px
         self.parent = parent = page.body
@@ -44,6 +47,8 @@ class RecentCaptions:
         controls.pack(fill="x", pady=(0, px(14)))
         self.copy = ui.button(controls, "Copy", self.copy_text, glyph="copy", small=True)
         self.copy.pack(side="right", padx=(px(10), 0))
+        self.older = ui.button(controls, "Earlier", lambda: self._browse(-1), kind="link", small=True)
+        self.newer = ui.button(controls, "Later", lambda: self._browse(1), kind="link", small=True)
         self.query = tk.StringVar(parent)
         self.search = ui.ttk.Entry(controls, textvariable=self.query, font=ui.body, width=8,
                                    style="Search.TEntry", exportselection=False)
@@ -136,7 +141,7 @@ class RecentCaptions:
             self.scroll.pack_forget()
 
     def _show_follow(self):
-        needed = self._query or self._paused or (self.matches and not self._at_bottom)
+        needed = self._query or self._paused or self._end is not None or (self.matches and not self._at_bottom)
         if needed and not self.follow.winfo_manager():
             self.follow.pack(side="right", before=self.info)
         elif not needed and self.follow.winfo_manager():
@@ -162,7 +167,8 @@ class RecentCaptions:
         if self.reader.tag_ranges("sel"):
             content = self.reader.get("sel.first", "sel.last")
         elif event is None:
-            content = "\n\n".join(f"{e.chinese_text}\n{e.russian_text}" for e in self.matches)
+            entries = self._search_results if self._query else self.matches
+            content = "\n\n".join(f"{e.chinese_text}\n{e.russian_text}" for e in entries)
         else:
             return "break"
         if content.strip():
@@ -189,7 +195,14 @@ class RecentCaptions:
 
     def _apply_find(self):
         self._pending = None
+        self._end = None
         self._placeholder()
+        self.refresh(force=True)
+
+    def _browse(self, direction):
+        # An absolute end keeps the same page visible as new cues arrive.
+        end = (self._end or self._match_count) + direction * self.state.history_lines
+        self._end = end if end > 0 else None
         self.refresh(force=True)
 
     def latest(self):
@@ -209,6 +222,9 @@ class RecentCaptions:
             self.parent.after_cancel(self._follow_job)
             self._follow_job = None
         self.matches = ()
+        self._search_results = ()
+        self._end = None
+        self._match_count = 0
         self.revision = -1
         self._paused = False
         self._query = ""
@@ -235,9 +251,9 @@ class RecentCaptions:
         if 0 <= self.revision < self.state.cleared_at:
             self.clear()
         self.revision = self.state.revision
-        entries = self.state.entries
-        if not force and self.matches and entries and (
+        if not force and self.matches and self.state.session_count and (
             self.reader.tag_ranges("sel") or self.reader.yview()[1] < 0.9999 or self._paused
+            or self._end is not None
         ):
             self._paused = True
             self.localize()
@@ -245,8 +261,18 @@ class RecentCaptions:
         self._paused = False
         self._query = self.query.get().strip()
         pattern = re.compile(re.escape(self._query), re.IGNORECASE) if self._query else None
-        self.matches = tuple(e for e in entries if not pattern or pattern.search(e.russian_text)
-                             or pattern.search(e.chinese_text))
+        if pattern:
+            results = tuple(e for e in self.state.session_entries
+                            if pattern.search(e.russian_text) or pattern.search(e.chinese_text))
+            self._match_count = len(results)
+        else:
+            results = self.state.session_entries if self._end is not None else self.state.entries
+            self._match_count = self.state.session_count
+        self._search_results = results if pattern else ()
+        if self._end is not None and self._end >= self._match_count:
+            self._end = None
+        end = self._end or len(results)
+        self.matches = results[max(0, end - self.state.history_lines):end]
         self.reader.configure(state="normal")
         self.reader.delete("1.0", "end")
         for entry in self.matches:
@@ -255,7 +281,7 @@ class RecentCaptions:
             self._line(entry.chinese_text, "zh", pattern)
             self._line(entry.russian_text, "ru", pattern)
         self.reader.configure(state="disabled")
-        self.reader.yview_moveto(0 if self._query else 1)
+        self.reader.yview_moveto(0 if self._query or self._end is not None else 1)
         self.localize()
 
     def localize(self, *, keep_tail=False):
@@ -272,16 +298,29 @@ class RecentCaptions:
                                  image=self.ui.icon("search" if self._query else "history", 35, theme.QUIET))
             self.empty.place(relx=.5, rely=.5, anchor="center")
         self.follow.configure(text=self.tr("Clear search" if self._query else "Jump to latest"))
+        end = self._end or self._match_count
+        for button, text, enabled in ((self.newer, "Later", self._end is not None),
+                                      (self.older, "Earlier", end > self.state.history_lines)):
+            button.configure(text=self.tr(text), state="normal" if enabled else "disabled")
+            if self._match_count > self.state.history_lines:
+                if not button.winfo_manager():
+                    button.pack(side="right", before=self.search, padx=(self.ui.px(3), 0))
+            else:
+                button.pack_forget()
         self._show_follow()
         self.copy.configure(state="normal" if self.matches else "disabled")
         if self._paused:
             self.info.configure(text=self.tr("New captions available"), foreground=theme.ACCENT)
             return
         count = len(self.matches)
-        if self._query:
-            label = f"{self.tr('Matches')}  {count} / {len(self.state.entries)}"
+        if self._match_count > self.state.history_lines:
+            label = f"{end - count + 1}–{end} / {self._match_count}"
+            if self._query:
+                label = self.tr("Matches") + "  " + label
+        elif self._query:
+            label = f"{self.tr('Matches')}  {count} / {self.state.session_count}"
         else:
-            label = self.tr("Recent captions · {count} / {limit}").format(
+            label = self.tr("{count} captions · {limit} per page").format(
                 count=count, limit=self.state.history_lines)
         self.info.configure(text=label, foreground=theme.MUTED)
 

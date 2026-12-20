@@ -734,3 +734,135 @@ def test_navigation_at_small_and_normal_sizes(desktop):
     panel.show()
     root.update()
     assert panel.is_visible()
+
+
+def test_session_history_can_find_an_old_skipped_translation_and_page_back(desktop, monkeypatch):
+    root, overlay, panel, state = desktop
+    overlay.show_recent()
+    reader = panel.reader
+    for i in range(1, 24):
+        state.add_subtitle(_cue(i))
+    state.go_live(240.)
+    state.reading.advance(240.)
+    overlay.set_running(True)
+    root.update()
+    assert state.reading.manual_skipped == 22 and state.visible_ids == (23, 23)
+    assert reader.matches[0].index == 16 and reader.older.winfo_ismapped()
+    reader.older.invoke()
+    root.update()
+    assert [e.index for e in reader.matches] == list(range(8, 16))
+    state.add_subtitle(_cue(24))
+    overlay.set_running(True)
+    root.update()
+    assert reader.matches[-1].index == 15 and reader._paused
+    reader.older.invoke()
+    root.update()
+    assert [e.index for e in reader.matches] == list(range(1, 8))
+    reader.newer.invoke()
+    root.update()
+    assert reader.matches[0].index == 8
+    reader.query.set("вечер 2")
+    root.update()
+    assert reader.matches[0].index == 2 and reader.matches[-1].index == 24
+    reader.query.set("晚上好")
+    root.update()
+    assert reader._match_count == 24 and len(reader.matches) == state.history_lines
+    copied = []
+    monkeypatch.setattr(reader.reader, "clipboard_clear", copied.clear)
+    monkeypatch.setattr(reader.reader, "clipboard_append", copied.append)
+    reader.copy.invoke()
+    assert copied[0].count("Добрый вечер") == 24
+    reader.older.invoke()
+    assert reader.matches[-1].index == 16
+    reader.latest()
+    root.update()
+    assert reader.matches[-1].index == 24
+    state.begin_session()
+    overlay.render()
+    root.update()
+    assert not reader.matches and not reader.older.winfo_ismapped() and not state.session_entries
+
+
+@pytest.mark.parametrize("desktop", [96, 144, 192], indirect=True)
+def test_caption_panel_presets_and_toolbar_at_each_language_and_scale(desktop):
+    root, overlay, panel, state = desktop
+    panel.select_page("Behaviour")
+    root.update()
+    page = panel.caption_panel
+    state.set_status("Listening... Example")
+    state.translation_runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
+    state.add_subtitle(_cue(1))
+    state.reading.advance(10.5)
+    root.maxsize(panel.ui.px(1200), panel.ui.px(500))
+    root.geometry(f"{panel.ui.px(1100)}x{panel.ui.px(300)}+-14000+200")
+    overlay.set_running(True)
+    root.update()
+
+    def pick(name, index):
+        box = page.pickers[name]
+        box.current(index)
+        box.event_generate("<<ComboboxSelected>>")
+        root.update()
+
+    for language in ("zh", "en", "ru"):
+        state.ui_language = language
+        overlay.render()
+        root.update()
+        pick("mode", 2)
+        assert page.pickers["mode"].get() == i18n.translate("Study", language)
+        assert page.variables["strict"].get() and page.switches["strict"].instate(["disabled"])
+        assert state.captions.aligned and state.captions.layout == "double"
+        assert page.pickers["catchup_after"].instate(["disabled"])
+        assert page.switches["separate_preview"].instate(["!disabled"])
+        pick("mode", 1)
+        assert state.captions.mode == "reading" and not state.captions.paginated
+        assert not page.variables["strict"].get() and page.switches["strict"].instate(["!disabled"])
+        pick("mode", 0)
+        assert page.pickers["layout"].current() == 1 and page.pickers["long_text"].current() == 1
+        pick("long_text", 0)
+        assert state.captions.layout == "single" and not state.captions.paginated
+        pick("layout", 1)
+        assert state.captions.long_text == "pages"
+        pick("min_hold", 0)
+        pick("catchup_after", 60)
+        assert state.captions.min_hold == 1 and state.captions.catchup_after == 8
+        for name in ("adaptive", "backlog_hint", "smart_segments", "pretranslate", "show_latency", "strict"):
+            before = getattr(state.captions, name)
+            page.switches[name].invoke()
+            assert getattr(state.captions, name) is not before
+            page.switches[name].invoke()
+            assert getattr(state.captions, name) is before
+        for widget in (*page.pickers.values(), *page.switches.values()):
+            assert widget.winfo_width() >= widget.winfo_reqwidth()
+        for sequence in ("<F8>", "<F9>", "<F10>", "<Control-Key-1>", "<Control-Key-2>", "<Control-Key-3>"):
+            assert root.bind(sequence) and panel.window.bind(sequence)
+        for sequence in ("<Control-Key-4>", "<Control-Key-5>", "<Control-Key-6>", "<Control-Tab>"):
+            assert panel.window.bind(sequence)
+        for button in (overlay.pause_button, overlay.runtime_button, overlay.settings_button, overlay.more_button):
+            assert button.winfo_ismapped() and button.winfo_width() >= button.winfo_reqwidth()
+
+    state.ui_language = "zh"
+    state.captions = state.captions.updated("show_latency", True)
+    overlay.render()
+    root.update()
+    assert "延迟 1.1 秒" in overlay.caption_button.cget("text")
+    overlay.pause_button.invoke()
+    assert state.reading.paused
+    assert overlay.caption_button.cget("text") == "字幕已暂停"
+    for i in range(2, 5):
+        state.add_subtitle(_cue(i))
+    state.display_wait = 4.2
+    overlay.set_running(True)
+    root.update()
+    assert "落后 4.2 秒 · 3 条待显示 · 回到实时" in overlay.caption_button.cget("text")
+    state.captions = state.captions.updated("backlog_hint", False)
+    overlay.render()
+    assert overlay.caption_button.cget("text") == "字幕已暂停"
+    state.captions = state.captions.updated("backlog_hint", True)
+    overlay.render()
+    assert overlay.caption_button.winfo_ismapped()
+    overlay.caption_button.invoke()
+    assert not state.reading.paused and state.reading.jump_requested
+    assert state.reading.advance(50.).index == 4
+    overlay.set_running(True)
+    assert not overlay.on_stop.called and not overlay.on_start.called

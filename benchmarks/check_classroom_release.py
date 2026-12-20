@@ -105,6 +105,31 @@ def audit(directory, baseline=None):
                    and gui["event_queue_overflows"] == gui["event_queue_final_depth"] == 0),
         drained=(capture["worker_exited"] and mt["worker_exited"] and capture["microphone_closed"]),
     )
+    display = report.get("display_audit")
+    if display is not None:
+        checks.update(
+            archived=(mt["successful_segments"] == len(bilingual)
+                      and display.get("history_complete") is True
+                      and display.get("archived_count") == len(bilingual)),
+            no_display_skips=(not display["skipped"] and not display["skipped_fraction"]
+                              and not gui["auto_skipped_displays"] and not gui["manual_skipped_displays"]),
+            complete_display=(not display["partial_pages"] and not gui["auto_interrupted_displays"]
+                              and not gui["manual_interrupted_displays"]),
+            aligned=not display["alignment_mismatches"] and not gui["alignment_mismatches"],
+            stable_chinese=not any(row["provisional"] for row in report["chinese_paints"]),
+        )
+        options = report["caption_options"]
+        if options.get("strict") or options.get("mode") == "study":
+            checks["alignment_checked"] = display.get("alignment_checked") == count
+        if options["long_text"] == "pages":
+            pages = report["page_paints"]
+            rows = 2 if options["layout"] == "double" else 1
+            checks["static_pages"] = (
+                len(pages) == gui["displayed_subtitles"] + gui["page_turns"] > 0
+                and all(1 <= p["rows"] <= rows and not p["moving"] for p in pages)
+                and all(b["at"] - a["at"] >= options["min_hold"] - .001
+                        for a, b in zip(pages, pages[1:]))
+            )
     comparison = None
     if baseline is not None:
         previous = read_srt(baseline)
