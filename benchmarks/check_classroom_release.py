@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from statistics import median, quantiles
 
@@ -23,6 +24,28 @@ def milliseconds(stamp):
         raise ValueError("Invalid SRT timestamp")
     hours, minutes, seconds, millis = map(int, match.groups())
     return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis
+
+
+def archive_matches(directory, expected):
+    """Independently compare each on-disk cue with the original worker event."""
+    files = list(directory.glob("*.srt"))
+    if len(files) != 1:
+        return False, 0
+    try:
+        cues = read_srt(files[0])
+        if len(expected) != len(cues):
+            return False, len(cues)
+        previous = 0
+        for (stamp, lines), (index, start, end, *texts) in zip(cues, expected, strict=True):
+            offsets = tuple(milliseconds(t) for t in stamp.split(" --> "))
+            original = tuple(int((Decimal(str(t)) * 1000).quantize(1, ROUND_HALF_UP)) for t in (start, end))
+            if index <= previous or offsets != original or lines != tuple(" ".join(text.split()) for text in texts):
+                return False, len(cues)
+            # SRT numbers are contiguous even if a failed MT task has no event.
+            previous = index
+    except (OSError, ValueError):
+        return False, 0
+    return True, len(cues)
 
 
 def valid_timeline(cues, duration_ms):
@@ -81,6 +104,25 @@ def process_resources(directory, gui_samples, seconds):
     return dict(samples=len(active), window_seconds=duration, processes=resources)
 
 
+def loss_counts(capture, mt, gui, source_count, bilingual_count, display):
+    """Keep each observation separate. Empty decode windows are not a WER estimate."""
+    received = gui.get("received_translations", mt["successful_segments"])
+    return dict(
+        audio_dropped=capture["dropped_blocks"], audio_sequence_gaps=capture["sequence_gaps"],
+        asr_empty_windows=capture.get("empty_transcripts"),
+        source_events_missing=capture["detected_segments"] - gui["confirmed_sources"],
+        translation_not_queued=capture["detected_segments"] - mt.get("enqueued_segments", capture["detected_segments"]),
+        translation_skipped=mt["skipped_segments"], translation_failed=mt["failed_segments"],
+        translation_abandoned=mt.get("abandoned_segments"),
+        translation_events_missing=mt["successful_segments"] - received,
+        translated_not_shown=received - gui["displayed_subtitles"],
+        partial_cues=len(display["partial_pages"]) if display else None,
+        display_interrupted=gui.get("auto_interrupted_displays", 0) + gui.get("manual_interrupted_displays", 0),
+        missing_source_srt=gui["confirmed_sources"] - source_count,
+        missing_bilingual_srt=received - bilingual_count,
+    )
+
+
 def audit(directory, baseline=None):
     report = json.loads((directory / "report.json").read_text("utf8"))
     bilingual_path, = directory.glob("*.srt")
@@ -109,7 +151,7 @@ def audit(directory, baseline=None):
     if display is not None:
         checks.update(
             archived=(mt["successful_segments"] == len(bilingual)
-                      and display.get("history_complete") is True
+                      and display.get("archive_complete", display.get("history_complete")) is True
                       and display.get("archived_count") == len(bilingual)),
             no_display_skips=(not display["skipped"] and not display["skipped_fraction"]
                               and not gui["auto_skipped_displays"] and not gui["manual_skipped_displays"]),
@@ -119,15 +161,27 @@ def audit(directory, baseline=None):
             stable_chinese=not any(row["provisional"] for row in report["chinese_paints"]),
         )
         options = report["caption_options"]
-        if options.get("strict") or options.get("mode") == "study":
+        if "archive_complete" in display:
+            checks.update(
+                no_unfinished_translations=(mt.get("abandoned_segments", 0) == 0
+                                            and mt["enqueued_segments"] == mt["dequeued_segments"] == count),
+                source_events=display["source_matches"] and display["archived_sources"] == gui["archived_sources"] == count,
+                bilingual_events=display["bilingual_matches"] and gui["archived_bilingual"] == count,
+                all_received=gui["received_translations"] == count and not gui["pending_displays"],
+            )
+        if "archive_complete" in display or options.get("strict") or options.get("mode") == "study":
             checks["alignment_checked"] = display.get("alignment_checked") == count
-        if options["long_text"] == "pages":
+        if options.get("long_text", "pages") == "pages":
             pages = report["page_paints"]
             rows = 2 if options["layout"] == "double" else 1
+            hold = options.get("min_hold", report.get("min_hold", 1.5))
+            if "archive_complete" in display:
+                checks["last_hold"] = (bool(pages) and report.get("closed_at") is not None and hold >= 1.5
+                                       and report["closed_at"] - pages[-1]["at"] >= hold - .001)
             checks["static_pages"] = (
                 len(pages) == gui["displayed_subtitles"] + gui["page_turns"] > 0
                 and all(1 <= p["rows"] <= rows and not p["moving"] for p in pages)
-                and all(b["at"] - a["at"] >= options["min_hold"] - .001
+                and all(b["at"] - a["at"] >= hold - .001
                         for a, b in zip(pages, pages[1:]))
             )
     comparison = None
@@ -149,6 +203,7 @@ def audit(directory, baseline=None):
     def delays(first, second):
         return distribution([row[second] - row[first] for row in timing if first in row and second in row])
     return dict(passed=all(checks.values()), checks=checks, sources=count, bilingual=len(bilingual),
+                loss_counts=loss_counts(capture, mt, gui, count, len(bilingual), display),
                 audio_seconds=capture["audio_seconds"], gui=gui, baseline=comparison,
                 resources=process_resources(directory, report["resources"], report["seconds"]),
                 same_filename=checks["same_filename"],

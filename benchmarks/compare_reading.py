@@ -53,7 +53,7 @@ def summarize(path, clips, samples):
     assert len(rows) == gui["confirmed_sources"] == mt["successful_segments"] == gui["displayed_subtitles"]
     assert not mt["failed_segments"] and not mt["skipped_segments"]
     delays = {k: [round(1000 * (row[k] - row["end"]), 2) for row in rows]
-              for k in ("first_matching", "full_matching", "translated_ready", "translation")}
+              for k in ("confirmed_ready", "translated_ready", "translation")}
     return dict(
         version=data["version"], device=data["translation_device"], blocks=audio["dequeued_blocks"],
         cues=len(rows), pretranslations=mt.get("pretranslations"), hits=mt.get("pretranslation_hits"),

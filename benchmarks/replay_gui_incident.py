@@ -6,13 +6,16 @@ and native painting still run. To test an old release, use its matching harness 
 import argparse
 import ctypes
 from ctypes import wintypes
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
 import time
 
 import live_subtitles
+from live_subtitles.caption_options import CaptionOptions, LAYOUTS
+from live_subtitles.gui.reading import MIN_HOLD
+from check_classroom_release import archive_matches
 from live_subtitles.diagnostic_logging import configure_diagnostic_logging
 from live_subtitles.fault_diagnostics import close_fault_diagnostics, enable_fault_diagnostics
 from live_subtitles.gui import app, process_controller
@@ -81,8 +84,8 @@ def main(argv=None, *, on_listening=None):
     parser.add_argument("vad", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--seconds", type=int, default=1320)
-    parser.add_argument("--caption-mode", choices=("live", "reading", "study"), default="live")
-    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--layout", choices=LAYOUTS, default="double")
+    parser.add_argument("--show-russian", action="store_true")
     parser.add_argument("--smart-segments", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--pretranslate", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--width", type=int, default=760)
@@ -119,13 +122,11 @@ def main(argv=None, *, on_listening=None):
         runtime.model_assets = None
         runtime.preferences = None
         runtime.root.geometry(f"{args.width}x{args.height}+-16000+120")
-        runtime.state.captions = replace(runtime.state.captions.for_mode(args.caption_mode),
-                                         strict=args.strict, smart_segments=args.smart_segments,
-                                         pretranslate=args.pretranslate)
+        runtime.state.captions = CaptionOptions(args.layout, args.smart_segments, args.pretranslate)
+        runtime.state.show_russian = args.show_russian
         runtime.overlay.render()
         listening = None
         timing = {}
-        drafts = {}
         changes = []
         pages = []
         shown_pages = {}
@@ -133,6 +134,8 @@ def main(argv=None, *, on_listening=None):
         alignment_errors = set()
         archive_text = {}
         source_text = {}
+        expected_source, expected_bilingual = [], []
+        closed_at = None
         backends = []
         last_line = (0, "")
         last_cpu = {}
@@ -172,19 +175,18 @@ def main(argv=None, *, on_listening=None):
                 if args.resources:
                     sample_resources()
                 listening = event.created_at
-            elif type(event).__name__ == "ChinesePreview" and not event.text:
-                # A cancelled mid-sentence prediction might coincidentally share
-                # the final prefix. Never credit its earlier timestamp.
-                drafts.pop(event.index, None)
             elif isinstance(event, (RussianConfirmed, SubtitleEvent)):
                 row = timing.setdefault(event.index, {})
                 row.update(start=event.start_seconds, end=event.end_seconds)
                 if listening is not None:
                     key = "confirmed_ready" if isinstance(event, RussianConfirmed) else "translated_ready"
                     row[key] = event.created_at - listening
+                cue = event.index, event.start_seconds, event.end_seconds
                 if isinstance(event, SubtitleEvent):
+                    expected_bilingual.append((*cue, event.russian_text, event.chinese_text))
                     archive_text[event.index] = " ".join(event.chinese_text.split())
                 else:
+                    expected_source.append((*cue, event.text))
                     source_text[event.index] = " ".join(event.text.split())
             result = consume(event)
             if on_listening is not None and isinstance(event, ListeningEvent):
@@ -197,53 +199,43 @@ def main(argv=None, *, on_listening=None):
             if listening is None:
                 return
             now = time.perf_counter() - listening
-            source, translation = runtime.state.visible_ids
-            if source and runtime.state.russian_line:
-                key = "preview" if runtime.state.preview and not state.aligned else "source"
-                timing.setdefault(source, {}).setdefault(key, now)
             view = runtime.overlay.renderer.subtitle_view
+            source, translation = view.rendered_ids
+            if source and view._texts[0]:
+                key = "preview" if state.preview and not translation else "source"
+                timing.setdefault(source, {}).setdefault(key, now)
             line = view._texts[1]
-            if state.captions.aligned and translation:
+            if translation:
                 aligned_cues.add(translation)
                 paired = state.reading.current
-                if (view.rendered_ids != (translation, translation) or paired is None
-                        or view._texts[0] != " ".join(paired.russian_text.split())
-                        or view._texts[0] != source_text.get(translation)
+                original_text = source_text.get(translation)
+                if (source != (translation if state.show_russian else 0) or paired is None
+                        or " ".join(paired.russian_text.split()) != original_text
+                        or view._texts[0] != (original_text if state.show_russian else "")
                         or line != archive_text.get(translation)):
                     alignment_errors.add(translation)
             if translation and view.page_count:
                 key = (translation, view.page_index)
                 if key not in shown_pages:
-                    shown_pages[key] = view.page_text
+                    shown_pages[key] = "".join(text for i, text in enumerate(view._visible[1:], 1)
+                                               if view._rows[i] is not None)
                     pages.append(dict(at=now, cue=translation, page=view.page_index + 1,
                                       count=view.page_count, chars=len(view.page_text), rows=len(view.page_lines),
-                                      moving=any(row and row.overflow for row in view._rows[1:3])))
-            draft = getattr(state, "draft", "")
+                                      moving=view.chinese_overflow))
             if (translation, line) != last_line:
                 row_view = view._rows[1]
-                changes.append(dict(at=now, cue=translation, chars=len(line), provisional=bool(draft),
+                changes.append(dict(at=now, cue=translation, chars=len(line), provisional=line != archive_text.get(translation, ""),
                                     x=row_view.origin_x if row_view else None,
                                     overflow=row_view.overflow if row_view else 0))
                 last_line = translation, line
-            if draft:
-                seen = drafts.setdefault(translation, [])
-                if not seen or seen[-1][1] != draft:
-                    seen.append((now, draft))
-            elif translation and state.visible_entries:
-                row = timing.setdefault(translation, {})
-                if "translation" not in row:
-                    row["translation"] = now
-                    seen = drafts.pop(translation, [])
-                    # Count only text that survives verbatim into the final cue.
-                    matches = [(t, s) for t, s in seen if state.chinese_line.startswith(s)]
-                    row["first_matching"] = min((t for t, s in matches), default=now)
-                    row["full_matching"] = min((t for t, s in matches if s == state.chinese_line), default=now)
-                    row["revised_drafts"] = len(seen) - len(matches)
+            if translation and line and view.page_count and view._rows[1] is not None:
+                timing.setdefault(translation, {}).setdefault("translation", now)
 
         runtime._consume_event = consume_event
         runtime.overlay.renderer.render_captions = render_overlay
 
         def observe():
+            nonlocal closed_at
             status = runtime.state.translation_runtime
             button = runtime.overlay.runtime_button
             current = {
@@ -274,9 +266,13 @@ def main(argv=None, *, on_listening=None):
             })
             # The worker can finish while archived translations are still waiting to be shown.
             view = runtime.overlay.subtitle_view
-            drained = (controller.last_exitcode is not None and not runtime.state.reading.pending
-                       and not view.has_next_page and view.chinese_finished())
+            queue = runtime.state.reading
+            drained = (controller.last_exitcode is not None and not queue.pending
+                       and not view.has_next_page
+                       and (not queue.current or time.perf_counter() - queue.started >= MIN_HOLD))
             if drained or elapsed > args.seconds + 240:
+                if listening is not None:
+                    closed_at = time.perf_counter() - listening
                 runtime.close()
             else:
                 runtime.root.after(250 if args.resources else 5000, observe)
@@ -285,17 +281,13 @@ def main(argv=None, *, on_listening=None):
         code = original(runtime, auto_start=auto_start)
         controller = runtime.controller
         result = controller.last_result
-        incomplete = []
-        if runtime.state.captions.paginated:
-            joined = {}
-            for (index, _), text in shown_pages.items():
-                joined[index] = joined.get(index, "") + text
-            for index, expected in archive_text.items():
-                shown = joined.get(index, "")
-                if shown and shown != expected:
-                    incomplete.append(index)
-        archived = {e.index: " ".join(e.chinese_text.split()) for e in runtime.state.session_entries}
-        history_complete = archived == archive_text
+        joined = {}
+        for (index, _), text in shown_pages.items():
+            joined[index] = joined.get(index, "") + text
+        incomplete = sorted(index for index, text in joined.items() if text != archive_text.get(index))
+        source_ok, source_count = archive_matches(args.out / "russian", expected_source)
+        bilingual_ok, bilingual_count = archive_matches(args.out, expected_bilingual)
+        archive_complete = source_ok and bilingual_ok
         skipped = sorted(index for index in archive_text if "translation" not in timing[index])
         data = {
             "version": live_subtitles.__version__,
@@ -310,11 +302,15 @@ def main(argv=None, *, on_listening=None):
             "display_seconds_since_listening": timing,
             "chinese_paints": changes,
             "caption_options": asdict(runtime.state.captions),
+            "show_russian": runtime.state.show_russian,
+            "closed_at": closed_at,
+            "min_hold": MIN_HOLD,
             "viewport": [args.width, args.height],
             "page_paints": pages,
             "display_audit": dict(skipped=skipped, partial_pages=incomplete,
-                                  history_complete=history_complete,
-                                  archived_count=len(archived),
+                                  archive_complete=archive_complete,
+                                  source_matches=source_ok, bilingual_matches=bilingual_ok,
+                                  archived_sources=source_count, archived_count=bilingual_count,
                                   skipped_fraction=len(skipped)/max(1, len(archive_text)),
                                   alignment_checked=len(aligned_cues),
                                   alignment_mismatches=sorted(alignment_errors)),
@@ -360,8 +356,8 @@ def main(argv=None, *, on_listening=None):
             and capture.microphone_closed and capture.captured_blocks == capture.processed_blocks == expected_blocks
             and capture.dropped_blocks == capture.sequence_gaps == mt.failed_segments == mt.skipped_segments == 0
             and controller.metrics.preview_updates > 0
-            and history_complete and not alignment_errors and not incomplete and not skipped
-            and (not runtime.state.captions.aligned or aligned_cues == set(archive_text))
+            and archive_complete and source_count == bilingual_count and not alignment_errors and not incomplete and not skipped
+            and aligned_cues == set(archive_text)
             and controller.metrics.confirmed_sources == controller.metrics.displayed_subtitles
             == capture.detected_segments == mt.successful_segments > 0
         )

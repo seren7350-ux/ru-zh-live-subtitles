@@ -176,6 +176,10 @@ def measure(folder, words, *, fixed_sample=True):
             # This measures the last page's first appearance. Individual
             # translated words do not have reliable one-to-one glyph times.
             last = {page["cue"]: page["at"] for page in pages}
+            metrics["sentence_last_page"] = summary([
+                last[bisect_left(ends, i) + 1] - end
+                for i, (word, end) in enumerate(words, 1) if word.endswith((".", "!", "?"))
+            ])
             metrics["last_page_wait"] = summary([last[i+1] - r["translated_ready"] for i, r in enumerate(rows)])
     return metrics, paints
 

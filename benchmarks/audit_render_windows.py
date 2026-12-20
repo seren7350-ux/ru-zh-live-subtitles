@@ -1,7 +1,7 @@
-"""Audit submitted DIBs and a lossless desktop recording of synthetic Windows captions.
+"""Compare native Windows caption bitmaps to independent full-frame rasterization.
 
-Run with an interactive Windows desktop and ffmpeg on PATH. The recording rectangle
-is inside a test window with a solid backing window underneath transparent pixels.
+Use --offscreen for the pixel and stability checks without capturing the desktop.
+The optional screen comparison requires ffmpeg and an unobstructed test window.
 """
 
 import argparse
@@ -104,10 +104,11 @@ def check_recording(file, band, samples, composites):
     )
 
 
-def run_scene(scene, out, hz, contrast):
+def run_scene(scene, out, hz, contrast, offscreen):
     backdrop = tk.Tk()
     backdrop.overrideredirect(True)
-    backdrop.geometry("1050x340+80+80")
+    x = -16000 if offscreen else 80
+    backdrop.geometry(f"1050x340+{x}+80")
     backdrop.configure(background="#406080" if contrast else "#111318")
     backdrop.attributes("-topmost", True)
     backdrop.update()
@@ -125,9 +126,10 @@ def run_scene(scene, out, hz, contrast):
     backing_bgr = np.array([128, 96, 64], np.float32) if contrast else owner_bgr
     background = np.rint(owner_bgr * state.opacity + backing_bgr * (1 - state.opacity))
     controller = DemoOverlayController()
-    gui = GuiRuntime(root, state, controller, ui_poll_ms=50)
+    tick = time.perf_counter()
+    gui = GuiRuntime(root, state, controller, ui_poll_ms=50, clock=lambda: tick)
     root.update()
-    root.geometry("690x230+110+110")
+    root.geometry(f"690x230+{x+30}+110")
     root.update()
     view = gui.overlay.subtitle_view
     long_ru = scene == "reverse"
@@ -163,7 +165,8 @@ def run_scene(scene, out, hz, contrast):
     ) * float(root.tk.call("tk", "scaling"))
     y = round(target.origin_y + pixels * 0.45)
     band = slice(y, min(HEIGHT, y + 15))
-    assert 0 < y < HEIGHT - 5 and target.overflow > 100
+    assert 0 < y < HEIGHT - 5
+    assert not view.chinese_overflow and (target.overflow > 100 if long_ru else target.overflow == 0)
     layer = view._layer
     bitmap = layer._bitmap
     gdi = bitmap.gdi
@@ -216,7 +219,7 @@ def run_scene(scene, out, hz, contrast):
             # Remove the background contribution before matching glyph positions.
             red = dib[:, :, 2].astype(np.float32) - (background[2] / 255) * dib[:, :, 3]
             samples.append(
-                (desc.width, layer._offsets[0 if long_ru else -1], profile(red))
+                (desc.width, layer._offsets[0 if long_ru or scene == "hidden" else 1], profile(red))
             )
         return result
 
@@ -252,7 +255,7 @@ def run_scene(scene, out, hz, contrast):
         "2",
         str(file),
     ]
-    recorder = subprocess.Popen(
+    recorder = None if offscreen else subprocess.Popen(
         cmd, stdin=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW
     )
     try:
@@ -262,9 +265,13 @@ def run_scene(scene, out, hz, contrast):
             root.update()
             elapsed = time.perf_counter() - started
             if scene == "resize" and resized < 2 and elapsed > 1.8 + resized * 1.4:
-                root.geometry(f"{(790, 720)[resized]}x{(248, 216)[resized]}+110+110")
+                root.geometry(f"{(790, 720)[resized]}x230+{x+30}+110")
                 resized += 1
             if elapsed > 0.5 + updates / hz:
+                # Let the normal clock turn any due page first. A preview
+                # delivered at the same instant must not cause a second paint.
+                tick = time.perf_counter()
+                gui._consume_events()
                 before = len(samples)
                 if long_ru:
                     # Stress the renderer in the other direction while retaining the RU cue.
@@ -285,7 +292,8 @@ def run_scene(scene, out, hz, contrast):
                 updates += 1
             time.sleep(0.001)
     finally:
-        recorder.communicate(input=b"q\n", timeout=15)
+        if recorder is not None:
+            recorder.communicate(input=b"q\n", timeout=15)
         bitmap.user.UpdateLayeredWindow = submit
         bitmap._draw_line = draw_line
     wrong_dibs = 0
@@ -309,10 +317,12 @@ def run_scene(scene, out, hz, contrast):
     finally:
         reference.close()
         backdrop.destroy()
-    assert recorder.returncode == 0 and (len(samples) > 20 or scene == "invisible")
-    screen = check_recording(file, band, samples, composites)
+    assert recorder is None or recorder.returncode == 0
+    assert len(samples) >= (21 if long_ru else 3 if scene == "resize" else 1)
+    screen = None if offscreen else check_recording(file, band, samples, composites)
     return dict(
         updates=updates,
+        page_turns=controller.metrics.page_turns,
         rasterized_ru_zh=raster_counts,
         wrong_dib_pixels_frames=wrong_dibs,
         submits=len(samples),
@@ -329,10 +339,11 @@ def run_scene(scene, out, hz, contrast):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--offscreen", action="store_true", help="Test native DIBs without screen recording")
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="require continuous target motion and pixel parity",
+        help="require pixel parity, static Chinese and smooth optional Russian motion",
     )
     parser.add_argument(
         "--contrast", action="store_true", help="use a slate-blue backing window"
@@ -346,7 +357,7 @@ if __name__ == "__main__":
     configure_dpi()
     results = {}
     for scene in args.scenes:
-        results[scene] = run_scene(scene, args.out, args.hz, args.contrast)
+        results[scene] = run_scene(scene, args.out, args.hz, args.contrast, args.offscreen)
         print(scene, results[scene], flush=True)
     (args.out / "audit.json").write_text(
         json.dumps(
@@ -354,6 +365,7 @@ if __name__ == "__main__":
                 version=__version__,
                 update_hz=args.hz,
                 contrasting_background=args.contrast,
+                recorded_screen=not args.offscreen,
                 scenes=results,
             ),
             indent=2,
@@ -371,6 +383,14 @@ if __name__ == "__main__":
                 == data["submitted_blank"]
                 == 0
             ), scene
+            if scene != "reverse":
+                assert data["submits_in_updates"] == 0 and data["hidden_updates_with_paint"] == 0, scene
+            if scene in ("opaque", "outline", "hidden"):
+                assert data["page_turns"] > 0 and data["submits"] == data["page_turns"] + 1, scene
+            if scene == "hidden":
+                assert data["rasterized_ru_zh"][0] == 0
+            if screen is None:
+                continue
             assert (
                 screen["pixel_matches"] == screen["frames"] and screen["reversals"] == 0
             ), scene
@@ -383,6 +403,7 @@ if __name__ == "__main__":
                 assert screen["matched"] == screen["frames"] and screen["blank"] == 0, (
                     scene
                 )
-                assert screen["distinct_positions"] > 20, scene
-            if scene == "hidden":
-                assert data["submits_in_updates"] == data["rasterized_ru_zh"][0] == 0
+                if scene == "reverse":
+                    assert screen["distinct_positions"] > 20, scene
+                else:
+                    assert screen["distinct_positions"] <= (3 if scene == "resize" else 1), scene
