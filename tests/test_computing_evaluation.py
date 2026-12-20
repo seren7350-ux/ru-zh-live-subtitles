@@ -101,3 +101,65 @@ def test_model_never_receives_test_labels_or_context_from_previous_task(bench):
         assert seen[1][1] in ("", cases[0].ru)
         if context == "none":
             assert not seen[1][1]
+
+
+def test_paired_review_is_bound_to_exact_inputs_and_outputs(bench):
+    import json
+    from compare_computing import compare, fingerprint, review_counts
+
+    rows = [{"id": "a", "zh": "数据库"}, {"id": "b", "zh": "省略"}]
+    reviewed = {"source_sha256": "1234", "output_sha256": {"new": fingerprint(rows)},
+                "both": {"decision": {"b": "changed operation"}}, "new": {"object": {"b": "bad object"}}}
+    details = review_counts(reviewed, "new", rows, "1234")
+    assert details["reviewed"] == 2 and details["severe"] == 1
+    with pytest.raises(ValueError, match="not for these"):
+        review_counts(reviewed, "new", rows[::-1], "1234")
+    with pytest.raises(ValueError, match="not for these"):
+        review_counts(reviewed, "new", rows, "changed")
+    with pytest.raises(ValueError, match="same model"):
+        compare(dict(model="a", device="gpu"), dict(model="a", device="cpu"), ["dev"])
+    frozen = json.loads((bench.CORPUS / "review-130.json").read_text(encoding="utf8"))
+    ids = {item.id for item in bench.cases(bench.CORPUS / "holdout.tsv")}
+    for group in ["both", *frozen["output_sha256"]]:
+        for labels in frozen[group].values():
+            assert set(labels) <= ids
+
+
+def test_speech_replay_counts_missing_words_without_normalizing_raw_wer(bench):
+    from itertools import product
+    from compare_asr import distance
+    from replay_computing import aligned_errors, score
+
+    for expected, actual in product(([], ["а"], ["а", "два"], ["б", "а", "2"]), repeat=2):
+        errors = aligned_errors(expected, actual)
+        assert errors["edits"] == distance(expected, actual)
+        assert errors["edits"] == errors["deletions"] + errors["substitutions"] + errors["insertions"]
+    case = bench.Case("count", False, "два узла", "两个节点", (("两", "2"), ("节点",)), (), ())
+    result = score([(case, "number", "два")], ["2 узла"], ["两个节点"])
+    assert result["asr"]["wer"] == .5 and result["asr_anchors"]["number"]["hits"] == 1
+    empty = score([(case, "number", "два")], [""], [""])
+    assert empty["asr"]["deletions"] == 2 and empty["missing_translations"] == 1
+    assert empty["translation"]["term_recall"]["hits"] == 0
+
+
+def test_speech_replay_verifies_boundaries_and_does_not_truncate_existing_audio(bench, tmp_path):
+    from types import SimpleNamespace
+    import numpy as np
+    import soundfile as sf
+    from replay_computing import assemble, group_cues, RATE
+
+    items = [(SimpleNamespace(id=name), "term", "") for name in ("a", "b")]
+    for item, _, _ in items:
+        sf.write(tmp_path / (item.id + ".wav"), np.zeros(RATE // 2, dtype="float32"), RATE)
+    out = tmp_path / "joined.wav"
+    edges, seconds = assemble(items, tmp_path, out)
+    assert seconds == 3 and edges == [0, RATE, RATE * 3]
+    with pytest.raises(FileExistsError):
+        assemble(items, tmp_path, out)
+    assert sf.info(out).frames == seconds * RATE
+    cues = [("00:00:00,010 --> 00:00:00,200", ("два", "两")),
+            ("00:00:00,201 --> 00:00:00,500", ("узла", "个节点"))]
+    assert group_cues(cues, edges, 1) == ["两个节点", ""]
+    assert group_cues(cues, edges, 0) == ["два узла", ""]
+    with pytest.raises(ValueError, match="boundary"):
+        group_cues([("00:00:00,990 --> 00:00:01,400", ("а", "好"))], edges, 0)

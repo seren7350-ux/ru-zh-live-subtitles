@@ -1,0 +1,63 @@
+{
+  "review": "AI review of all 100 paired held-out translations after freezing both systems. No expert sign-off. Counts refer to cues, labels may overlap.",
+  "source_sha256": "9bf30c437bf7ae7f6648f33842041133d66f070148778edfbab8dca6d11a3ac3",
+  "output_sha256": {
+    "1.2.0": "83075b55c07bf303c9d51dbaeec355fd31018b3b53f237767f2f1c9f76e49099",
+    "1.3.0": "78efe31928dd65e03a63e520bc5a0afe1691004e97791108c033e64fca9f2bff"
+  },
+  "rubric": {
+    "decision": "A changed restriction, order of operations, cardinality or condition that can change the outcome of following the instruction.",
+    "object": "A named computing or financial concept becomes a different object or role, beyond a choice of wording.",
+    "omission": "Lost scope, qualifier or condition.",
+    "addition": "Unsupported extra claim or name.",
+    "uncertain": "Ambiguity in the source or context. Excluded from severe totals.",
+    "severe": "Union of decision and object. Omission and addition overlap these two categories."
+  },
+  "both": {
+    "decision": {
+      "reports-04": "Two orders in total on distinct days became two on each day.",
+      "support-09": "Only if preserved the necessary half, losing sufficiency."
+    },
+    "object": {
+      "plan-04": "A composite index became a composite indicator.",
+      "replica-10": "Network hosts became cars.",
+      "collection-03": "Hash-table keys became cryptographic keys.",
+      "contract-05": "The gRPC client stub became a placeholder.",
+      "machine-04": "The page file became a buffer or expansion file.",
+      "budget-02": "Loan interest became a percentage beside the principal."
+    },
+    "omission": {
+      "support-09": "Sufficiency missing."
+    },
+    "addition": {
+      "reports-04": "Two orders per day."
+    },
+    "uncertain": {
+      "replica-01": "A generic reference or handbook instead of the expected reference table.",
+      "replica-02": "Human pronoun in a likely computer context.",
+      "support-07": "Russian genitive and dative coincide here. Argument or return value is ambiguous.",
+      "outside-06": "Recording interpreted as video, medium unspecified."
+    }
+  },
+  "1.2.0": {
+    "object": {
+      "reports-08": "Foreign and primary keys became security keys.",
+      "collection-01": "Hash-table key became a cryptographic key.",
+      "collection-05": "A linked list became an ordered list.",
+      "contract-01": "Software client rendered as customer.",
+      "contract-02": "Software client rendered as customer.",
+      "support-05": "Spelled SQL became ESCU."
+    },
+    "addition": {
+      "support-05": "Unsupported server name ESCU."
+    }
+  },
+  "1.3.0": {
+    "omission": {
+      "budget-04": "Different units without specifying time."
+    }
+  },
+  "marker_false_alarm": {
+    "support-10": "The condition is present in the Chinese paraphrase."
+  }
+}
