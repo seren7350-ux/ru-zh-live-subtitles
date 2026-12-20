@@ -205,6 +205,9 @@ def evaluate(pipeline, items: list[Case], context: str = "production", sources=N
         text = ""
         if not source:
             processor = None
+        elif context == "evidence":
+            plan = model.terminology.plan(source, previous=" ".join(history[-1:]))
+            text = model.translate(plan.source, terms=dict(plan.hints))
         elif context == "production":
             # Use exactly the neighboring confirmed-source selection and prompt
             # used during live speech. No transcription or segmentation is being timed.
@@ -215,7 +218,7 @@ def evaluate(pipeline, items: list[Case], context: str = "production", sources=N
             text = result.chinese_text
         else:
             previous = {"none": "", "last": " ".join(history[-1:]),
-                        "two": " ".join(history[-2:])}[context]
+                        "two": " ".join(history[-2:]), "structured": " ".join(history[-1:])}[context]
             text = model.translate(source, previous=previous)
         elapsed = (time.perf_counter() - start) * 1000.
         if model.actual_device != backend:
@@ -224,7 +227,7 @@ def evaluate(pipeline, items: list[Case], context: str = "production", sources=N
         if item.follows:
             continued.add(item, text)
         detail = {"id": item.id, "zh": text, "ms": round(elapsed, 4), **overall.add(item, text)}
-        if source and hasattr(model, "last_terms_ms"):
+        if source and context != "evidence" and hasattr(model, "last_terms_ms"):
             detail["term_ms"] = round(model.last_terms_ms, 5)
         details.append(detail)
 
@@ -234,12 +237,21 @@ def evaluate(pipeline, items: list[Case], context: str = "production", sources=N
             "rows": details}
 
 
-def pipeline_for(assets: Path, glossary: Path | None, device: str):
+def pipeline_for(assets: Path, glossary: Path | None, device: str, *, structured: bool = False):
     from live_subtitles.pipeline.unified import UnifiedPipeline
     from live_subtitles.translation.hy_mt import HyTranslator
 
+    class BackgroundPrompt(HyTranslator):
+        def _prompt(self, source, previous, terms):
+            if not previous:
+                return super()._prompt(source, previous, terms)
+            hints = "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items())
+            return (f"【背景信息】\n{previous[-320:]}\n{hints}\n\n"
+                    f"请结合背景信息将以下文本翻译为中文。\n\n【待翻译文本】\n{source}")
+
     pipeline = UnifiedPipeline(assets)
-    pipeline.translator = HyTranslator(
+    cls = BackgroundPrompt if structured else HyTranslator
+    pipeline.translator = cls(
         assets / "llama" / "llama-server.exe", assets / "mt" / "Hy-MT3-1.8B-Q8_0.gguf",
         mode=device, glossary=glossary or assets / "terminology.json")
     return pipeline
@@ -252,20 +264,31 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--glossary", type=Path)
     parser.add_argument("--split", choices=SPLITS, nargs="+", default=["dev"])
-    parser.add_argument("--context", choices=["production", "none", "last", "two"], default="production")
+    parser.add_argument("--context", choices=["production", "none", "last", "two", "structured", "evidence"], default="production")
+    parser.add_argument("--variant", choices=["literal", "inflected", "full"], default="full",
+                        help="Ablate the curated resource, preserving the selected runtime.")
     parser.add_argument("--device", choices=["auto", "cpu"], default="auto")
     parser.add_argument("--require-gpu", action="store_true")
     args = parser.parse_args()
-    pipeline = pipeline_for(args.assets, args.glossary, args.device)
+    pipeline = pipeline_for(args.assets, args.glossary, args.device, structured=args.context == "structured")
     try:
         model = pipeline.translator
+        if args.variant != "full":
+            from live_subtitles.translation.terminology import Terminology, read
+            entries = read(args.glossary or args.assets / "terminology.json")
+            for topic, records in entries["subjects"].items():
+                entries["subjects"][topic] = [record for record in records if "spoken" not in record]
+                if args.variant == "literal":
+                    for record in records:
+                        record.pop("head", None)
+            model.terminology = Terminology(entries)
         load = model.prepare()
         if (args.require_gpu and model.actual_device == "cpu"
                 or args.device == "cpu" and model.actual_device != "cpu"):
             raise RuntimeError(f"Unexpected device {model.actual_device}. Check RU_ZH_TRANSLATION_DEVICE.")
         result = {"version": getattr(live_subtitles, "__version__", None),
                   "model": model.model_name, "device": model.actual_device, "load_seconds": load,
-                  "context": args.context, "splits": {}}
+                  "context": args.context, "variant": args.variant, "splits": {}}
         for split in args.split:
             path = CORPUS / (split + ".tsv")
             data = evaluate(pipeline, cases(path), args.context)

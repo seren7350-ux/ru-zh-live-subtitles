@@ -1,7 +1,6 @@
 """Local GGUF translation through one persistent llama.cpp process."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -14,6 +13,7 @@ from .devices import Adapter, DEVICE_ENV, Reason, TranslationRuntime, device_ove
 from .llama_server import LlamaServer, OffloadUnconfirmed
 from ..diagnostic_logging import diagnostic_logger
 from .base import TranslationMetrics
+from .terminology import LessonContext, Terminology, dictionary, read
 
 
 _REPEATED_UNIT = re.compile(r"(.{1,12}?)\1{5,}", re.DOTALL)
@@ -48,24 +48,12 @@ def _completion(response) -> tuple[str, str]:
     return text.strip(), reason
 
 
-def _terminology(entries: object) -> dict[str, str]:
-    if not isinstance(entries, dict) or len(entries) > 256:
-        raise ValueError("Expected a Russian to Chinese terminology dictionary.")
-    terms = {}
-    for key, value in entries.items():
-        for item in (key, value):
-            if (not isinstance(item, str) or not 0 < len(item.strip()) <= 160
-                    or re.search(r"[\0\r\n\ud800-\udfff]", item)):
-                raise ValueError("Invalid terminology entry.")
-        terms[key.strip()] = value.strip()
-    return terms
-
-
 class HyTranslator:
     engine = "hy-mt3"
 
     def __init__(self, executable: Path, model: Path, *, threads: int = 4,
-                 glossary: Path | None = None, mode: str = "auto",
+                 glossary: Path | None = None, extensions: Path | None = None,
+                 mode: str = "auto",
                  on_runtime: Callable[[TranslationRuntime], None] | None = None):
         self.executable = executable.resolve(strict=True)
         self.model = model.resolve(strict=True)
@@ -81,20 +69,19 @@ class HyTranslator:
         self._closed = False
         self.runtime: TranslationRuntime | None = None
         self._cpu_reason: Reason | None = None
-        self._terms: dict[str, str] = {}
-        if glossary is not None:
-            try:
-                entries = json.loads(glossary.read_text(encoding="utf-8-sig"))
-            except RecursionError as exc:
-                raise ValueError("Invalid terminology dictionary nesting.") from exc
-            self._terms = {k.casefold(): v for k, v in _terminology(entries).items()}
-        names = sorted(self._terms, key=len, reverse=True)
-        self._matches = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I)
-                         if names else None)
+        self.terminology = Terminology(read(glossary) if glossary else {},
+                                       read(extensions) if extensions else None)
+        self.lesson: LessonContext | None = None
+        self.last_terms_ms = 0.
 
     @property
     def glossary_phrases(self) -> tuple[str, ...]:
-        return tuple(self._terms)
+        return self.terminology.phrases
+
+    @property
+    def prediction_key(self) -> tuple:
+        """A new profile, lesson snapshot or backend invalidates any in-flight draft."""
+        return self.terminology, self.lesson, self.model_load_count, self.actual_device
 
     @property
     def actual_device(self) -> str:
@@ -183,6 +170,15 @@ class HyTranslator:
                 retry = False
                 self.prepare()
 
+    def _prompt(self, source: str, previous: str, terms: dict[str, str]) -> str:
+        prefix = ""
+        if previous:
+            prefix += "参考上文：\n" + previous[-320:] + "\n\n"
+        if terms:
+            prefix += "参考下面的翻译：\n" + "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items()) + "\n\n"
+        language = "" if self.actual_device == "cpu" else "俄语"
+        return prefix + f"将以下{language}文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n" + source
+
     def translate(self, source: str, *, previous: str = "", terms: dict | None = None, speculative: bool = False) -> str:
         if not source.strip():
             raise ValueError("Translation requires non-empty Russian text.")
@@ -197,18 +193,15 @@ class HyTranslator:
         else:
             self.prepare()
         start = time.perf_counter()
-        if terms is not None:
-            terms = _terminology(terms)
-        elif self._matches:
-            terms = {m.group(): self._terms[m.group().casefold()] for m in self._matches.finditer(source)
-                     if m.group().casefold() in self._terms}
-        prefix = ""
-        if previous:
-            prefix += "参考上文：\n" + previous[-320:] + "\n\n"
-        if terms:
-            prefix += "参考下面的翻译：\n" + "\n".join(f"{k} 翻译成 {v}" for k,v in terms.items()) + "\n\n"
-        language = "" if self.actual_device == "cpu" else "俄语"
-        prompt = prefix + f"将以下{language}文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n" + source
+        raw_source = source
+        if terms is None:
+            plan = self.terminology.plan(source, previous=previous, lesson=self.lesson)
+            source = plan.source
+            terms = dict(plan.hints)
+        else:
+            terms = dictionary(terms)
+        self.last_terms_ms = (time.perf_counter() - start) * 1000.
+        prompt = self._prompt(source, previous, terms)
         payload = {
             "model": self.model.name, "messages": [{"role": "user", "content": prompt}],
             "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,
@@ -228,7 +221,7 @@ class HyTranslator:
         with self._state_lock:
             self._require_open()
             self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
-                time.perf_counter()-start, len(source), len(text), self.actual_device, self.dtype, 0,
+                time.perf_counter()-start, len(raw_source), len(text), self.actual_device, self.dtype, 0,
                 self.last_metrics is None)
         return text
 

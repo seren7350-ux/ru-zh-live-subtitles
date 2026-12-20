@@ -358,7 +358,7 @@ def test_glossary_normalizes_keys_and_rejects_deep_nesting(tmp_path):
     glossary = tmp_path / "terms.json"
     glossary.write_text(json.dumps({" Ключ ": " 关键词 "}), encoding="utf-8-sig")
     model = HyTranslator(Path(__file__), Path(__file__), glossary=glossary)
-    assert model._terms == {"ключ": "关键词"}
+    assert model.terminology.custom == {"ключ": "关键词"}
     glossary.write_text("[" * 10000 + "]" * 10000, encoding="utf8")
     with pytest.raises(ValueError, match="nesting"):
         HyTranslator(Path(__file__), Path(__file__), glossary=glossary)

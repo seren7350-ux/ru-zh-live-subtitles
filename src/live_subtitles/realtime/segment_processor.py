@@ -150,7 +150,7 @@ class SegmentProcessor:
         self.on_confirmed = on_confirmed
         self._candidate: _Prediction | None = None
         self._pretranslations = self._hits = 0
-        self._cached: tuple[int, str, str, str, TranslationMetrics] | None = None
+        self._cached: tuple[tuple, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
         self._accepting = False
         self._abandoned = False
@@ -225,12 +225,20 @@ class SegmentProcessor:
                 return previous
         return ""
 
+    def _prediction_key(self, index: int, source: str, previous: str) -> tuple:
+        # Source and confirmed context determine a deterministic hint plan.
+        # A vocabulary swap, lesson change or backend restart also changes it.
+        translator = getattr(self.pipeline, "translator", None)
+        profile = getattr(translator, "prediction_key", None)
+        return index, source, previous, profile, getattr(translator, "actual_device", None)
+
     def _pretranslate(self, index: int, source: str, started_at: float | None = None) -> None:
         translator = self.pipeline.translator
         if not translator or translator.actual_device == "cpu":
             return
         previous = self._context(index, source, started_at)
-        if self._cached and self._cached[:3] == (index, source, previous):
+        key = self._prediction_key(index, source, previous)
+        if self._cached and self._cached[0] == key:
             return
         self._active_sensitive_text = (source, previous) if previous else (source,)
         with self._available:
@@ -240,7 +248,8 @@ class SegmentProcessor:
             text, metrics = self.pipeline.translate_text(source, speculative=True, **context)
         except PipelineTranslationError:
             return
-        self._cached = index, source, previous, text, metrics
+        if key == self._prediction_key(index, source, previous):
+            self._cached = key, text, metrics
 
     def enqueue(self, vad_index: int, segment: ConfirmedSpeech) -> None:
         """Put one complete immutable segment without blocking the VAD worker."""
@@ -283,10 +292,10 @@ class SegmentProcessor:
         diagnostic_logger().info("Translation stage started; segment=%d", item.index)
         cached, self._cached = self._cached, None
         try:
-            if cached and cached[:3] == (item.index, russian_text, previous):
+            if cached and cached[0] == self._prediction_key(item.index, russian_text, previous):
                 with self._available:
                     self._hits += 1
-                chinese_text, translation_metrics = cached[3:]
+                _, chinese_text, translation_metrics = cached
             else:
                 context = {"previous": previous} if previous else {}
                 chinese_text, translation_metrics = self.pipeline.translate_text(russian_text, **context)

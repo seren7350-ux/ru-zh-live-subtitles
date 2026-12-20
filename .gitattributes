@@ -1,3 +1,4 @@
 # Pinned byte-for-byte inputs to the offline dependency manifests.
 /benchmarks/mathematics_glossary.json text eol=lf
+/resources/terminology.json text eol=lf
 /packaging/notices/llama-*-LICENSE.txt text eol=lf

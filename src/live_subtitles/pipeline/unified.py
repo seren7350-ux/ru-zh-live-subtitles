@@ -12,7 +12,7 @@ class UnifiedPipeline:
     def __init__(self, directory=None, *, glossary=None, translation_mode="auto", on_runtime=None):
         self.directory = directory or asset_directory()
         self.recognizer = NativeCpuRecognizer(self.directory / "asr")
-        self._glossary = glossary or self.directory / "terminology.json"
+        self._glossary = glossary
         self.translation_mode = translation_mode
         self.on_runtime = on_runtime
         self.translator: HyTranslator | None = None
@@ -35,7 +35,8 @@ class UnifiedPipeline:
             on_progress("Chinese translation")
         self.translator = HyTranslator(self.directory / "llama" / "llama-server.exe",
                                       self.directory / "mt" / "Hy-MT3-1.8B-Q8_0.gguf",
-                                      glossary=self._glossary, mode=self.translation_mode,
+                                      glossary=self.directory / "terminology.json",
+                                      extensions=self._glossary, mode=self.translation_mode,
                                       on_runtime=self.on_runtime)
         try:
             self.translator.prepare()
