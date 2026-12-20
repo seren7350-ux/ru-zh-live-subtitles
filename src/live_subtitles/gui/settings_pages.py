@@ -10,9 +10,7 @@ from .workarea import fit_rectangle, work_area
 
 
 PAGES = {
-    "Recent": ("Recent captions", "history", "#008c80"),
     "Appearance": ("Subtitles", "captions", "#1172e0"),
-    "Behaviour": ("Caption behaviour", "play", "#147e96"),
     "General": ("Microphone", "mic", "#e03d57"),
     "More": ("Window & files", "window", "#8653de"),
     "Diagnostics": ("Diagnostics", "activity", "#626d82"),
@@ -38,7 +36,7 @@ def place_panel(window, root, px):
 
 
 class Page:
-    def __init__(self, parent, ui, title, *, scrollable):
+    def __init__(self, parent, ui, title):
         px, tk = ui.px, ui.tk
         self.container = tk.Frame(parent, background=theme.SURFACE)
         self.header = tk.Frame(self.container, background=theme.SURFACE)
@@ -46,12 +44,6 @@ class Page:
         self.heading = tk.Label(self.header, text=ui.tr(title), font=ui.title, anchor="w", padx=0, pady=0,
                                 background=theme.SURFACE, foreground=theme.TEXT)
         self.heading.pack(side="left")
-        self.canvas = None
-        if not scrollable:
-            self.body = tk.Frame(self.container, background=theme.SURFACE)
-            self.body.pack(fill="both", expand=True, padx=px(26), pady=(0, px(22)))
-            return
-
         canvas = self.canvas = tk.Canvas(self.container, background=theme.SURFACE,
                                          highlightthickness=0, borderwidth=0, width=px(480), height=px(360))
         scroll = ui.ttk.Scrollbar(self.container, orient="vertical", command=canvas.yview,
@@ -74,8 +66,6 @@ class Page:
         self._wheel_pixels = 0.0
 
     def wheel(self, delta, px):
-        if self.canvas is None:
-            return
         first, last = self.canvas.yview()
         if last - first >= 0.9999:
             return
@@ -86,8 +76,6 @@ class Page:
         self.canvas.yview_moveto(first + pixels / max(1, height))
 
     def reveal(self, widget, px):
-        if self.canvas is None:
-            return
         y = widget.winfo_rooty() - self.body.winfo_rooty()
         top = self.canvas.canvasy(0)
         bottom = top + self.canvas.winfo_height()
@@ -132,13 +120,9 @@ class Navigation:
                                base=theme.SIDEBAR, image=ui.icon(icon, 23, "#ffffff", color))
             button.pack(fill="x", pady=px(1))
             self.buttons[name] = button
-            self.pages[name] = Page(self.content, ui, label, scrollable=name != "Recent")
+            self.pages[name] = Page(self.content, ui, label)
             button.bind("<Up>", lambda _e: self.step(-1))
             button.bind("<Down>", lambda _e: self.step(1))
-        # Ctrl+1 through Ctrl+3 now select caption modes. Keep the
-        # remaining 1.1.1 destinations even after inserting a new page.
-        for key, page in (("4", "More"), ("5", "Diagnostics"), ("6", "Shortcuts")):
-            window.bind(f"<Control-Key-{key}>", lambda _e, target=page: self.activate(target))
         window.bind("<Control-Tab>", lambda _e: self.step(1))
         window.bind("<Control-Shift-Tab>", lambda _e: self.step(-1))
         window.bind("<MouseWheel>", self._wheel)
@@ -170,10 +154,7 @@ class Navigation:
         for page in self.pages.values():
             page.header.pack_configure(padx=px(16 if narrow else 26),
                                        pady=(px(14), px(12)) if small else (px(21), px(15)))
-            if page.canvas is not None:
-                page.body.configure(padx=px(16 if narrow else 26))
-            else:
-                page.body.pack_configure(padx=px(16 if narrow else 26))
+            page.body.configure(padx=px(16 if narrow else 26))
 
     def step(self, delta):
         order = tuple(self.pages)
@@ -210,12 +191,12 @@ class Navigation:
 
     def _wheel(self, event):
         page = self.pages[self.active]
-        if page.canvas is not None and self._owns(page.container, event.widget):
+        if self._owns(page.container, event.widget):
             page.wheel(event.delta, self.ui.px)
             return "break"
         return None
 
     def _reveal(self, event):
         page = self.pages[self.active]
-        if page.canvas is not None and self._owns(page.body, event.widget):
+        if self._owns(page.body, event.widget):
             page.reveal(event.widget, self.ui.px)

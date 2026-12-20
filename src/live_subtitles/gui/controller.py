@@ -19,7 +19,6 @@ from .events import (
     ModelsReadyEvent,
     PreparingEvent,
     RussianConfirmed,
-    RussianPreview,
     SegmentErrorEvent,
     SessionFinishedEvent,
     SessionMetricsSnapshot,
@@ -29,31 +28,13 @@ from .events import (
 
 
 DEMO_LONG_RUSSIAN = (
-    "Это демонстрационный фрагмент для проверки одной строки, изменения размера "
-    "окна и бегущей строки при переполнении. Полный текст сохраняется в SRT. "
-    * 5
+    "Сначала создайте таблицу и выберите первичный ключ. "
+    "Затем добавьте внешний ключ, который ссылается на родительскую таблицу. "
+    "Проверьте, что при удалении записи не нарушается ссылочная целостность. " * 7
 ).strip()
 DEMO_LONG_CHINESE = (
-    "这是一段用于验证单行字幕、窗口缩放和溢出时横向跑马灯的演示文本，"
-    "完整双语内容和音频时间戳会自动保存在SRT文件中。" * 8
-)
-
-# Model-free examples for trying the modes. The last value is the time
-# until the following pair. Leave time to see both pages of the last cue.
-_CLASSROOM = (
-    ("Сегодня мы изучим линейные операторы и их применение в гильбертовом пространстве.",
-     "今天我们将讨论线性算子，以及它们在希尔伯特空间中的应用。", 5.),
-    ("Начнём с простого примера.", "先看一个简单的例子。", 3.),
-    ("Пусть оператор A умножает каждый вектор на два.",
-     "设算子 A 将每个向量都乘以 2。", 3.5),
-    ("Что произойдёт с длиной вектора?", "向量的长度会怎样变化？", 3.),
-    ("Правильно, она увеличится вдвое.", "没错，长度会变成原来的两倍。", 3.5),
-    ("Чтобы проверить линейность, сначала применим оператор к сумме двух векторов, "
-     "затем применим его к каждому вектору по отдельности и сложим результаты. "
-     "В обоих случаях получим один и тот же вектор.",
-     "为了验证线性，先把算子作用在两个向量的和上。然后分别对这两个向量应用同一个算子，"
-     "再把结果相加。两种方法得到的是同一个向量。", 9.),
-    ("Осталось проверить, что A(λx) = λA(x).", "还要验证 A(λx) = λA(x)。", 4.),
+    "先创建表并选择主键，再添加指向父表的外键。"
+    "最后检查删除记录时是否仍然满足参照完整性约束。" * 7
 )
 
 DEFAULT_GUI_QUEUE_SIZE = 256
@@ -148,6 +129,11 @@ class GuiMetricsSnapshot:
     manual_interrupted_displays: int = 0
     page_turns: int = 0
     alignment_mismatches: int = 0
+    received_translations: int = 0
+    archived_sources: int = 0
+    archived_bilingual: int = 0
+    display_queue_high_watermark: int = 0
+    pending_displays: int = 0
 
 
 class QueueStatistics(Protocol):
@@ -183,6 +169,8 @@ class GuiMetrics:
         self.auto_skipped_displays = self.manual_skipped_displays = 0
         self.auto_interrupted_displays = self.manual_interrupted_displays = 0
         self.page_turns = self.alignment_mismatches = 0
+        self.received_translations = self.archived_sources = self.archived_bilingual = 0
+        self.display_queue_high_watermark = self.pending_displays = 0
 
     def snapshot(self) -> GuiMetricsSnapshot:
         _, average, median, p95, _ = self.render_latencies.summary()
@@ -206,6 +194,11 @@ class GuiMetrics:
             manual_interrupted_displays=self.manual_interrupted_displays,
             page_turns=self.page_turns,
             alignment_mismatches=self.alignment_mismatches,
+            received_translations=self.received_translations,
+            archived_sources=self.archived_sources,
+            archived_bilingual=self.archived_bilingual,
+            display_queue_high_watermark=self.display_queue_high_watermark,
+            pending_displays=self.pending_displays,
             failed_segments=self.failed_segments,
             average_render_latency_seconds=average,
             median_render_latency_seconds=median,
@@ -221,7 +214,6 @@ class DemoOverlayController:
         self,
         *,
         duration: float = 30.0,
-        classroom: bool = False,
         event_queue: GuiEventQueue | None = None,
         clock: Callable[[], float] = time.perf_counter,
         sleeper: Callable[[float], None] = time.sleep,
@@ -229,7 +221,6 @@ class DemoOverlayController:
         if duration < 0 or duration > 3_600:
             raise ValueError("Demo duration must be 0 (until stopped) or at most 3600 seconds.")
         self.duration = duration
-        self.classroom = classroom
         self.events = event_queue or GuiEventQueue()
         self.metrics = GuiMetrics(self.events)
         self._clock = clock
@@ -253,26 +244,21 @@ class DemoOverlayController:
         self._sleeper(0.25)
         self._emit(ModelsReadyEvent(0.0, 0.0, 0.0, 0.0, "demo", self._clock()))
         self._emit(ListeningEvent("demo input (microphone is not opened)", self._clock()))
-        samples = _CLASSROOM if self.classroom else (
+        samples = (
             ("Здравствуйте! Лекция начинается.", "您好！讲座现在开始。", 2.),
-            ("Сегодня мы рассмотрим важную тему.", "今天我们将讨论一个重要主题。", 2.),
-            ("Пожалуйста, обратите внимание на этот пример.", "请注意这个例子。", 2.),
+            ("Что такое первичный ключ?", "什么是主键？", 2.),
+            ("Он однозначно определяет строку.", "主键能唯一标识一行。", 2.),
             (DEMO_LONG_RUSSIAN, DEMO_LONG_CHINESE, 2.),
         )
         index = 0
-        error_emitted = previewed = False
+        error_emitted = False
         start = 0.
-        next_emit = started + (1.25 if self.classroom else 0.)
+        next_emit = started
         while not self._stop_event.is_set() and (
             self.duration == 0 or self._clock() - started < self.duration
         ):
             now = self._clock()
             russian, chinese, interval = samples[index % len(samples)]
-            if self.classroom and not previewed and now >= next_emit - 1.:
-                words = russian.split()
-                if not self._emit(RussianPreview(" ".join(words[:(len(words) + 1) // 2]), now)):
-                    break
-                previewed = True
             if now >= next_emit:
                 index += 1
                 duration = interval - .5
@@ -287,8 +273,7 @@ class DemoOverlayController:
                     break
                 start += interval
                 next_emit = now + interval
-                previewed = False
-                if not self.classroom and index >= 2 and not error_emitted:
+                if index >= 2 and not error_emitted:
                     error_emitted = True
                     self._emit(
                         SegmentErrorEvent(
@@ -341,6 +326,5 @@ class DemoOverlayController:
 
     def request_stop(self, _reason: str = "user requested stop") -> None:
         self._stop_event.set()
-
     def close(self) -> None:
         self._stop_event.set()

@@ -98,7 +98,7 @@ def test_only_latest_caption_has_one_item_per_language_without_scrolling(view):
         'Новая\nстрока', '新的\r\n字幕', cue_ids=(2, 2),
         show_russian=True, russian_font_size=20, chinese_font_size=34,
     )
-    items = list(display.canvas.items.values())
+    items = [item for item in display.canvas.items.values() if item.get("state") != "hidden"]
     assert [item['text'] for item in items] == ['Новая строка', '新的 字幕']
     assert all(item['width'] == 0 for item in items)
     assert 'yscrollcommand' not in display.canvas.options
@@ -115,22 +115,23 @@ def test_fitting_text_stays_centered_without_animation_timer(view):
         assert line.overflow == 0
 
 
-def test_russian_preview_does_not_rewind_scrolling_translation(view):
+def test_source_updates_do_not_rewind_static_pages(view):
     style = dict(show_russian=True, russian_font_size=20, chinese_font_size=34)
     chinese = "这是一条长译文" * 15
     view.render_lines("Первое", chinese, cue_ids=(3, 1), **style)
     view._test_now[0] = view.PAUSE + 2
     view.canvas.tick()
-    before = view.canvas.coords(view._items[1])[0]
-    assert before < 0
+    view.next_page()
+    before = view.page_text
+    assert view.page_index == 1
     view.render_lines("Первое слово", chinese, cue_ids=(3, 1), **style)
-    assert view.canvas.coords(view._items[1])[0] == before
+    assert view.page_text == before and view.page_index == 1
     view.render_lines("Первое слово", chinese, cue_ids=(3, 2), **style)
-    assert view.canvas.coords(view._items[1])[0] > before
+    assert view.page_index == 0 and not view.canvas.timers
 
 
 @pytest.mark.parametrize("show_russian", [True, False])
-def test_runtime_keeps_scrolled_tail_through_previews_silence_and_stop(view, monkeypatch, show_russian):
+def test_runtime_keeps_last_page_through_previews_silence_and_stop(view, monkeypatch, show_russian):
     from live_subtitles.gui import app
     from live_subtitles.gui.controller import DemoOverlayController
     from live_subtitles.gui.events import ListeningEvent, RussianPreview, StoppedEvent, SubtitleEvent
@@ -157,62 +158,57 @@ def test_runtime_keeps_scrolled_tail_through_previews_silence_and_stop(view, mon
 
     first = "正在阅读课程内容" * 10
     poll(0., ListeningEvent("test", 0.), SubtitleEvent(1, "Раз.", first, 1., None, None, 0.))
+    shown = [view.page_text]
+    for index in range(1, view.page_count):
+        poll(index * 8., RussianPreview("Сле", index * 8.))
+        assert view.page_index == index and not view.chinese_overflow
+        shown.append(view.page_text)
+    assert "".join(shown) == first
     line = view._rows[1]
-    poll(3., RussianPreview("Сле", 3.))
-    assert 0 < line.offset < line.overflow
-    poll(20.)
-    assert line.offset == line.overflow and not view.chinese_finished()
-    for now, text in ((21., "След"), (22., ""), (23., "Следующее"), (143., "")):
+    for now, text in ((61., "След"), (62., ""), (63., "Следующее"), (143., "")):
         poll(now, RussianPreview(text, now))
-        assert view._rows[1] is line and line.offset == line.overflow
-        assert view.chinese_finished() and not view.canvas.timers
-        assert view._texts[1] == first and controller.metrics.displayed_subtitles == 1
-    second = "下一句继续滚动" * 10
+        assert view._rows[1] is line and line.offset == line.overflow == 0
+        assert not view.has_next_page and not view.canvas.timers
+        assert view._texts == ("Раз." if show_russian else "", first)
+        assert controller.metrics.displayed_subtitles == 1
+    second = "下一句仍然完整显示" * 10
     poll(144., SubtitleEvent(2, "Два.", second, 1., None, None, 144.), StoppedEvent("stop", 144.))
-    assert view._rows[1].offset == 0 and view._texts[1] == second
-    poll(164.)
+    assert view.page_index == 0 and view._texts[1] == second
+    for index in range(1, view.page_count):
+        poll(144. + index * 8.)
     poll(284.)
     assert view._texts == ("Два." if show_russian else "", second)
-    assert view._rows[1].offset == view._rows[1].overflow > 0
-    assert view.chinese_finished() and not view.canvas.timers
+    assert view._rows[1].offset == view._rows[1].overflow == 0
+    assert not view.has_next_page and not view.canvas.timers
     assert controller.metrics.displayed_subtitles == 2
 
 
-def test_chinese_overflow_reaches_final_glyph_before_replacement_and_stays_there(view):
-    from live_subtitles.gui.reading import CATCHUP_RATE, reading_seconds, reading_units
-    text = "教室中的数学课" * 14
-    render(view, ru="", zh=text, waiting=True)
-    line, = view._lines
-    assert line.overflow > 0
-    view._test_now[0] = reading_seconds(reading_units(text), CATCHUP_RATE) - .4
-    view.canvas.tick()
-    assert view.canvas.coords(line.item)[0] == pytest.approx(line.origin_x - line.overflow)
-    assert not view.canvas.timers
+@pytest.mark.parametrize("layout,rows", [("single", 1), ("double", 2)])
+def test_every_chinese_glyph_is_visible_once_and_the_last_stays(view, layout, rows):
+    from live_subtitles.caption_options import CaptionOptions
+    text = "先使用 LEFT JOIN 查询数据，然后检查 COUNT(*) 和空值。" * 7
+    render(view, zh=text, options=CaptionOptions(layout))
+    shown = []
+    assert view.page_count > 1
+    for index in range(view.page_count):
+        assert view.page_index == index and 1 <= len(view.page_lines) <= rows
+        assert not view.chinese_overflow and not view.canvas.timers
+        assert all(view.canvas.items[view._items[i]]["state"] == "normal"
+                   for i in range(1, len(view.page_lines) + 1))
+        shown.append("".join(view.page_lines))
+        view.next_page()
+    assert "".join(shown) == text
+    assert view.page_text == shown[-1] and not view.has_next_page
 
 
-def test_scroll_keeps_its_position_when_a_successor_arrives_and_waits_for_the_tail(view):
-    text = "正在阅读课程内容" * 10
-    render(view, ru="", zh=text)
-    line, = view._lines
-    view._test_now[0] = 4.
-    view.canvas.tick()
-    before = line.offset
-    assert 0 < before < line.overflow / 4
-    assert not render(view, ru="", zh=text, waiting=True)
-    view.canvas.tick()
-    assert line.offset == before
-    view._test_now[0] = 5.
-    view.canvas.tick()
-    assert before < line.offset < line.overflow
-    # Simulate Tk being blocked past the ordinary replacement time.
-    view._test_now[0] = 20.
-    assert not view.chinese_finished()
-    view.canvas.tick()
-    assert line.offset == pytest.approx(line.overflow) and not view.chinese_finished()
-    view._test_now[0] += .46
-    assert view.chinese_finished()
-    render(view, ru="", zh=text, index=2)
-    assert not view.chinese_finished() and view._lines[0].offset == 0
+def test_one_pixel_chinese_overflow_creates_a_page_instead_of_clipping(view):
+    from live_subtitles.caption_options import CaptionOptions
+    render(view, ru="", zh="测试" * 8, options=CaptionOptions("single"))
+    width = 16 * 34 + 2 + view.PADDING * 2
+    view._on_configure(SimpleNamespace(width=width, height=200))
+    assert view.page_count == 1 and not view.chinese_overflow
+    view._on_configure(SimpleNamespace(width=width - 1, height=200))
+    assert view.page_count == 2 and not view.chinese_overflow and not view.canvas.timers
 
 
 def test_exact_fit_is_static_but_one_pixel_overflow_moves_after_pause(view):
@@ -277,7 +273,8 @@ def test_resize_stops_animation_when_text_fits_and_restarts_on_overflow(view):
 
 def test_vertical_fit_uses_complete_glyph_bounds_and_restores_requested_sizes(view):
     display = view
-    render(display)
+    from live_subtitles.caption_options import CaptionOptions
+    render(display, options=CaptionOptions("single"))
     display._on_configure(SimpleNamespace(width=600, height=65))
     assert display.effective_russian_font_size < 20
     assert display.effective_chinese_font_size < 34
@@ -297,7 +294,8 @@ def test_short_window_keeps_both_rows_and_requests_their_full_height(view):
     assert len(display._lines) == 2
     display._on_configure(SimpleNamespace(width=600, height=display.canvas.options['height']))
     assert len(display._lines) == 2
-    assert all(item['state'] == 'normal' for item in display.canvas.items.values())
+    assert all(display.canvas.items[line.item]['state'] == 'normal' for line in display._lines)
+    assert display.canvas.items[display._items[2]]['state'] == 'hidden'
 
 
 def test_hiding_russian_keeps_chinese_static(view):
@@ -311,7 +309,7 @@ def test_hiding_russian_keeps_chinese_static(view):
     assert display.canvas.items[display._items[0]]['state'] == 'hidden'
     assert display.canvas.items[display._items[1]]['state'] == 'normal'
     assert len(display._lines) == 1
-    assert display.canvas.options['height'] == 34 * 2 + display.PADDING * 2
+    assert display.canvas.options['height'] == 34 * 4 + display.GAP + display.PADDING * 2
     assert display.canvas.options['height'] < two_row_height
 
 
@@ -346,12 +344,12 @@ def test_zero_text_opacity_hides_both_text_and_outline_in_fallback(view):
     assert all(display.canvas.items[item]['state'] == 'hidden' for item in display._items)
     render(display, text_outline=True, text_opacity=1)
     assert sum(map(len, display._outline_groups.values())) == 16
-    assert all(display.canvas.items[item]['state'] == 'normal' for item in display._items)
+    assert all(display.canvas.items[line.item]['state'] == 'normal' for line in display._lines)
 
-def test_other_row_can_appear_and_disappear_without_relayout_or_scroll_restart(view, monkeypatch):
+def test_other_row_can_appear_and_disappear_without_relayout_or_page_restart(view, monkeypatch):
     from unittest.mock import Mock
     style = dict(show_russian=True, russian_font_size=20, chinese_font_size=34)
-    chinese = "较长的字幕在俄语预览更新期间继续滚动。" * 5
+    chinese = "较长的字幕在俄语预览更新期间保持不动。" * 5
     view.render_lines("", chinese, cue_ids=(0, 1), **style)
     view._test_now[0] = 3
     view.canvas.tick()
@@ -380,7 +378,7 @@ def test_hidden_previews_do_not_measure_paint_or_reschedule(view, monkeypatch):
     assert view._timer == timer
 
 
-def test_static_pages_hold_their_position_across_preview_changes_pause_and_resize(view):
+def test_static_pages_hold_their_position_across_source_changes_and_resize(view):
     from live_subtitles.caption_options import CaptionOptions
 
     options = CaptionOptions()
@@ -394,9 +392,6 @@ def test_static_pages_hold_their_position_across_preview_changes_pause_and_resiz
     current = view.page_lines
     render(view, ru="Другой текст", zh=text, options=options, text_outline=True)
     assert view.page_lines == current and view.page_index == 1
-    render(view, ru="Другой текст", zh=text, options=options, paused=True, text_outline=True)
-    view.next_page()
-    assert view.page_lines == current and view.page_index == 1
     view._on_configure(SimpleNamespace(width=390, height=220))
     page = view._pages[view.page_index]
     assert page.start <= anchor < page.end
@@ -407,78 +402,42 @@ def test_static_pages_hold_their_position_across_preview_changes_pause_and_resiz
     render(view, index=2, zh="明白了。", options=options)
     assert view.page_lines == ("明白了。",)
     assert view._rows[2] is None and view.page_index == 0 and not view.has_next_page
-    render(view, index=3, zh=text, options=options.updated("layout", "single"))
+    render(view, index=3, zh=text, options=CaptionOptions("single"))
     assert len(view.page_lines) == 1 and view.has_next_page
     view.next_page()
     assert view.page_index == 1 and len(view.page_lines) == 1
-    render(view, index=4, zh=text, options=options.for_mode("reading"))
-    assert not view.page_count and not view.has_next_page
-    assert view._rows[1].overflow > 0 and view._rows[2] is None
+    anchor = view._anchor
+    render(view, index=3, zh=text, options=options)
+    page = view._pages[view.page_index]
+    assert page.start <= anchor < page.end and not view.chinese_overflow
 
 
-def test_f9_freezes_both_scroll_positions_and_tail_dwell(view):
-    text, russian = "超出画面宽度的长句" * 10, "Очень длинная фраза " * 8
-    render(view, ru=russian, zh=text)
-    view._test_now[0] = 2.5
-    view.canvas.tick()
-    render(view, ru=russian, zh=text, paused=True)
-    frozen = [row.offset for row in view._lines]
-    assert not view.canvas.timers and all(value > 0 for value in frozen)
-    view._test_now[0] += 100.
-    view.canvas.tick()
-    assert [row.offset for row in view._lines] == frozen
-    render(view, ru=russian, zh=text, paused=False)
-    assert [row.offset for row in view._lines] == pytest.approx(frozen)
-    view._test_now[0] += .1
-    view.canvas.tick()
-    assert view._rows[1].offset > frozen[1]
-    view._test_now[0] += 15.
-    view.canvas.tick()
-    render(view, ru=russian, zh=text, paused=True)
-    view._test_now[0] += 50.
-    assert not view.chinese_finished()
-    render(view, ru=russian, zh=text, paused=False)
-    assert not view.chinese_finished()
-    view._test_now[0] += .5
-    assert view.chinese_finished()
-
-
-def test_study_alignment_is_visible_and_live_source_is_a_different_smaller_row(view):
-    from live_subtitles.caption_options import CaptionOptions
+def test_one_source_slot_is_optional_and_always_matches_the_painted_page(view):
     from live_subtitles.gui.overlay import OverlayRenderer
     from live_subtitles.gui.state import SubtitleEntry, SubtitleViewState
 
-    state = SubtitleViewState(show_russian=False, captions=CaptionOptions().for_mode("study"))
+    state = SubtitleViewState()
     state.ui_language = "zh"
     state.add_subtitle(SubtitleEntry(1, "Первая.", "这是第一句。", 0., .3, .5))
     state.reading.advance(0.)
     state.preview = "Вторая"
     renderer = OverlayRenderer(SimpleNamespace(), status_widget=None, subtitle_view=view)
     renderer.render_captions(state)
-    assert view._texts == ("Первая.", "这是第一句。") and view._cue_ids == (1, 1)
-    assert view._rows[3] is None
-    state.captions = state.captions.updated("separate_preview", True)
+    assert view._texts == ("", "这是第一句。") and view.rendered_ids == (0, 1)
+    state.show_russian = True
     renderer.render_captions(state)
-    assert view._visible[3] == "正在识别 · Вторая"
-    assert view._tops[3] < view._tops[0]
-    assert view.canvas.items[view._rows[3].item]["font"][1] < view.effective_russian_font_size
-    assert view._text_colors[3] != view._text_colors[0]
-    state.pause_display(True, 1.)
+    assert view._texts == ("Первая.", "这是第一句。") and view.rendered_ids == (1, 1)
+    assert len(view._lines) == 2 and len(view._rows) == 3
     state.confirm_source(2, "Вторая.")
     renderer.render_captions(state)
-    assert view._visible[3] == "正在识别 · Вторая"
-    state.pause_display(False, 2.)
-    state.show_russian = True
-    state.captions = state.captions.for_mode("live")
+    assert view._texts == ("Первая.", "这是第一句。")
+    state.add_subtitle(SubtitleEntry(2, "Вторая.", "第二句。", 1., .3, .5))
+    state.reading.advance(3.)
     renderer.render_captions(state)
-    assert view._texts[0] == "正在翻译 · Вторая." and view._rows[3] is None
-    assert view._cue_ids == (2, 1)
-    state.captions = state.captions.updated("preview_label", False)
+    assert view._texts == ("Вторая.", "第二句。") and view.rendered_ids == (2, 2)
+    state.show_russian = False
     renderer.render_captions(state)
-    assert view._texts[0] == "Вторая."
-    state.captions = state.captions.updated("strict", True)
-    renderer.render_captions(state)
-    assert view._cue_ids == (1, 1) and view._visible[3] == "Вторая."
+    assert view._texts == ("", "第二句。") and view.rendered_ids == (0, 2)
 
 
 def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch):
@@ -490,7 +449,7 @@ def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch
     from live_subtitles.gui.state import SubtitleViewState
     from unittest.mock import Mock
 
-    state = SubtitleViewState(captions=CaptionOptions().for_mode("study"))
+    state = SubtitleViewState(show_russian=True, captions=CaptionOptions())
     controller = DemoOverlayController()
     root = SimpleNamespace()
     renderer = OverlayRenderer(root, status_widget=None, subtitle_view=view)
@@ -504,11 +463,7 @@ def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch
     gui._consume_events()
     assert view.page_count >= 3 and state.visible_ids == (1, 1)
     shown = [view.page_text]
-    state.pause_display(True, 1.)
-    view._test_now[0] = 16.
-    gui._consume_events()
-    assert view.page_text == shown[0]
-    state.pause_display(False, 16.)
+    view._test_now[0] = 1.49
     gui._consume_events()
     assert view.page_text == shown[0] and view.page_index == 0
     for i in range(1, view.page_count):
@@ -519,5 +474,5 @@ def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch
         shown.append(view.page_text)
     assert "".join(shown) == text
     assert controller.metrics.page_turns == view.page_count - 1
-    assert controller.metrics.displayed_subtitles == 1 and state.reading.first_shown_at == 0.
+    assert controller.metrics.displayed_subtitles == 1 and state.reading.started == view._test_now[0]
     gui.archive.save.assert_called_once_with(1, 0., 1., "Раз.", text)

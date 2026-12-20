@@ -52,7 +52,7 @@ def apply_session_event(
         ))
     elif isinstance(event, SegmentErrorEvent):
         state.set_segment_error(
-            "Translation is catching up. Russian captions continue."
+            "Translation is catching up"
             if event.stage == "backlog" else f"Segment {event.index}: {event.stage} failed — {event.message}"
         )
     elif isinstance(event, (SessionFinishedEvent, StoppedEvent)):

@@ -12,10 +12,9 @@ import pytest
 
 from live_subtitles.audio.recording import AudioDevice
 from live_subtitles.gui import artwork, i18n, settings_controls, settings_panel
-from live_subtitles.gui.guidance import issue_action
+from live_subtitles.gui.guidance import elapsed_label, issue_action
 from live_subtitles.gui.microphone_selector import MicrophoneSelectorModel
 from live_subtitles.gui.overlay import ModelPanelCallbacks, MicrophonePanelCallbacks, SubtitleOverlay
-from live_subtitles.gui.recent import elapsed_label
 from live_subtitles.gui.state import SubtitleEntry, SubtitleViewState
 from live_subtitles.installed_assets import AssetProblem, InstalledAssetsReport
 from live_subtitles.translation.devices import DEVICE_ENV, TranslationRuntime, Reason
@@ -24,14 +23,14 @@ from live_subtitles.translation.devices import DEVICE_ENV, TranslationRuntime, R
 @pytest.mark.parametrize(("seconds", "label"), [
     (None, ""), (-1.0, ""), (math.inf, ""), (0, "00:00"), (61.9, "01:01"), (7205.2, "2:00:05"),
 ])
-def test_elapsed_time_uses_audio_offsets(seconds, label):
+def test_elapsed_time_handles_hours_and_invalid_durations(seconds, label):
     assert elapsed_label(seconds) == label
 
 
 @pytest.mark.parametrize(("problem", "page"), [
     ("Unable to start with the selected microphone: -9999", "General"),
     ("PortAudio error", "General"), ("Model setup required: asr", "Diagnostics"),
-    ("Translation is catching up. Russian captions continue.", "Diagnostics"),
+    ("Translation is catching up", "Diagnostics"),
     ("Engine exited unexpectedly.", "Diagnostics"),
 ])
 def test_issues_have_a_recovery_destination(problem, page):
@@ -57,7 +56,7 @@ def test_windows_language_uses_primary_id_and_fallback(monkeypatch):
 
 
 def test_icons_are_rasterized_at_the_requested_pixel_size():
-    for symbol in ("pin", "window", "settings", "mic", "globe", "history", "copy", "check"):
+    for symbol in ("pin", "window", "settings", "mic", "captions", "play", "stop", "check"):
         for size in (16, 24, 48):
             image = artwork.symbol(symbol, size, "#ffffff")
             assert image.startswith(b"\x89PNG\r\n\x1a\n")
@@ -108,7 +107,7 @@ def desktop(interpreter_ref, monkeypatch, tmp_path, request):
         window.geometry(f"{px(760)}x{px(582)}+-14000+50")
 
     monkeypatch.setattr("live_subtitles.gui.settings_pages.place_panel", place_offscreen)
-    state = SubtitleViewState(topmost=False, position="floating", history_lines=8)
+    state = SubtitleViewState(topmost=False, position="floating")
     model_report = InstalledAssetsReport(tmp_path, ())
     models = ModelPanelCallbacks(recheck=lambda: model_report, snapshot=lambda: model_report,
                                  open_folder=Mock(), open_instructions=Mock())
@@ -152,116 +151,50 @@ def _cue(number):
                          .1, .6, start_seconds=60 + number)
 
 
-def test_recent_search_copy_and_uninterrupted_reading(desktop, monkeypatch):
+def test_simple_navigation_and_one_click_source_without_session_mutation(desktop):
     root, overlay, panel, state = desktop
-    assert "General" in panel._pending_pages
-    refresh = Mock(wraps=panel.microphone.refresh)
-    mic = panel.microphone
-    panel.microphone = MicrophonePanelCallbacks(refresh, mic.select, mic.snapshot, mic.can_change)
-    overlay.show_recent()
-    root.update()
-    refresh.assert_not_called()
-    reader = panel.reader
-    assert reader is not None
-    assert reader.copy.instate(["disabled"])
-    assert reader.empty.winfo_ismapped() and not reader.follow.winfo_manager()
-    assert panel.window.title() == "Recent captions · Live Subtitles"
-    state.set_status("Listening... Example USB")
-    overlay.set_running(True)
-    for index in range(1, 10):
-        state.add_subtitle(_cue(index))
-    state.reading.advance(100)
+    assert tuple(panel.nav.pages) == ("Appearance", "General", "More", "Diagnostics", "Shortcuts")
+    assert not state.show_russian and state.captions.layout == "double"
+    assert panel.window.title() == "Settings · Live Subtitles"
+    assert not hasattr(state, "session_entries") and not hasattr(panel, "reader")
+    state.add_subtitle(_cue(1))
+    state.reading.advance(10.)
+    state.add_subtitle(_cue(2))
     overlay.set_running(True)
     root.update()
-    assert len(reader.matches) == state.history_lines
-    assert reader.matches[0].index == 2
-    assert reader.reader.get("1.0", "1.end") == "01:02"
-    assert state.visible_entries[0].index == 1
-    reader.query.set("ВЕЧЕР 3")
-    root.update()
-    assert [cue.index for cue in reader.matches] == [3]
-    assert len(reader.reader.tag_ranges("match")) == 2
-    reader.query.set("晚上好 4")
-    root.update()
-    assert [cue.index for cue in reader.matches] == [4]
-    copied = []
-    monkeypatch.setattr(reader.reader, "clipboard_clear", copied.clear)
-    monkeypatch.setattr(reader.reader, "clipboard_append", copied.append)
-    reader.copy.invoke()
-    assert copied == ["晚上好 4\nДобрый вечер 4"]
-    reader.reader.tag_add("sel", "2.0", "2.end")
-    reader.copy_text(object())
-    assert copied == ["晚上好 4"]
-    state.add_subtitle(_cue(10))
-    overlay.set_running(True)
-    root.update()
-    assert reader._paused
-    assert reader.reader.get("sel.first", "sel.last") == "晚上好 4"
-    panel.language_selector.current(1)
-    panel._change_language()
-    root.update()
-    assert reader.reader.get("sel.first", "sel.last") == "晚上好 4"
-    assert reader._paused and reader.follow.winfo_ismapped()
-    assert panel.window.title() == "字幕回顾 · 实时字幕"
-    reader.latest()
-    root.update()
-    assert not reader._paused and reader.matches[-1].index == 10
-    assert reader.reader.yview()[1] > .99
-    reader.reader.yview_moveto(0)
-    root.update()
-    before = reader.reader.get("1.0", "end")
-    state.add_subtitle(_cue(11))
-    overlay.set_running(True)
-    root.update()
-    assert reader.reader.get("1.0", "end") == before
-    reader.query.set("does not exist")
-    root.update()
-    assert not reader.matches
-    assert reader.escape(None) == "break"
-    root.update()
-    assert reader.escape(None) is None and reader.matches[-1].index == 11
-    panel.find()
-    root.update()
-    reader.select_all(None)
-    assert reader.reader.tag_ranges("sel")
-    state.clear()
-    overlay.render()
-    root.update()
-    assert not reader.matches and "вечер" not in reader.reader.get("1.0", "end")
-    overlay.toggle_settings_panel()
-    assert panel.nav.active == "Appearance"
-    assert reader.reader.get("1.0", "end-1c") == ""
-    assert not overlay.on_stop.called
+    view = overlay.subtitle_view
+    assert view.rendered_ids == (0, 1)
+    for enabled in (True, False, True):
+        overlay.russian_button.invoke()
+        root.update()
+        assert state.show_russian is enabled
+        assert panel._checks["show_russian"].get() is enabled
+        assert view.rendered_ids == ((1, 1) if enabled else (0, 1))
+        assert view._texts == ("Добрый вечер 1" if enabled else "", "晚上好 1")
+        assert state.reading.current == _cue(1) and list(state.reading.pending) == [_cue(2)]
+    assert not overlay.on_start.called and not overlay.on_stop.called
 
 
-def test_panel_recreation_releases_search_and_reuses_slider_elements(desktop):
+def test_panel_recreation_keeps_caption_and_reuses_slider_elements(desktop):
     root, overlay, panel, state = desktop
     state.add_subtitle(_cue(1))
-    overlay.show_recent()
+    state.reading.advance(10.)
+    overlay.render()
     root.update()
-    reader = panel.reader
     elements = set(panel.ui.style.element_names())
-    reader.query.set("вечер")
-    pending = reader._pending
-    assert reader.query.trace_info() and pending
     panel.window.destroy()
-    assert not reader.query.trace_info()
-    assert pending not in root.tk.call("after", "info")
     overlay.toggle_settings_panel()
     root.update()
     rebuilt = overlay.settings_panel
     assert rebuilt is not panel
     assert set(rebuilt.ui.style.element_names()) == elements
     assert rebuilt.opacity_scale._track is not rebuilt.text_opacity_scale._track
-    overlay.show_recent()
-    root.update()
-    assert rebuilt.reader.query.get() == ""
-    assert len(rebuilt.reader.matches) == 1
+    assert state.reading.current == _cue(1) and overlay.subtitle_view.page_text == "晚上好 1"
 
 
-def test_combobox_popdown_focus_does_not_break_reader_or_page_navigation(desktop):
+def test_combobox_popdown_focus_does_not_break_page_navigation(desktop):
     root, overlay, panel, state = desktop
-    panel.find()
+    panel.select_page("General")
     root.update()
     combo = panel.language_selector
     try:
@@ -271,7 +204,6 @@ def test_combobox_popdown_focus_does_not_break_reader_or_page_navigation(desktop
         # Force the same internal Tcl listbox focus on headless Windows CI.
         combo.tk.call("focus", "-force", f"{popdown}.f.l")
         assert ".popdown" in str(combo.tk.call("focus"))
-        panel.reader._placeholder()
         panel.nav.select("Appearance")
         assert panel.nav.active == "Appearance"
         assert state.settings_visible and not overlay.on_stop.called
@@ -280,7 +212,7 @@ def test_combobox_popdown_focus_does_not_break_reader_or_page_navigation(desktop
 
 
 @pytest.mark.parametrize("transparent", [True, False])
-def test_focus_recovery_initializes_new_settings_and_keeps_reader_live(desktop, monkeypatch, transparent):
+def test_focus_recovery_initializes_settings_and_preserves_active_page(desktop, monkeypatch, transparent):
     root, overlay, original, state = desktop
     original.window.destroy()
     assert not state.settings_visible
@@ -301,14 +233,15 @@ def test_focus_recovery_initializes_new_settings_and_keeps_reader_live(desktop, 
     assert panel.is_visible() and state.settings_visible
     chrome.assert_any_call(panel.window)
     assert fit.called and panel.nav.active == "Appearance"
-    panel.select_page("Recent")
+    panel.select_page("General")
     overlay.set_running(True)
     state.add_subtitle(_cue(1))
+    state.reading.advance(10.)
     overlay.set_running(True)
     root.update()
-    assert [cue.index for cue in panel.reader.matches] == [1]
+    assert overlay.subtitle_view.rendered_ids == (0, 1)
     overlay._recover_controls()
-    assert panel.nav.active == "Recent"
+    assert panel.nav.active == "General"
 
 
 @pytest.mark.parametrize("surface", ["canvas", "_layer", "_hit_layer"] if sys.platform == "win32" else ["canvas"])
@@ -317,6 +250,7 @@ def test_right_click_from_another_window_only_toggles_settings_on_release(deskto
     root, overlay, panel, state = desktop
     root.deiconify()
     state.add_subtitle(_cue(1))
+    state.reading.advance(10.)
     overlay.toggle_toolbar()
     if surface == "_hit_layer":
         overlay.set_opacity(0.)
@@ -376,7 +310,7 @@ def test_destroying_panel_cancels_timers_without_another_tk_poll(desktop, monkey
     panel.toolbar_button.invoke()
     panel.language_selector.event_generate("<Enter>")
     hint = panel.hints.pending
-    panel.find()
+    panel._defer(panel.toolbar_button.focus_set)
     jobs = {notice, hint, *panel._timers}
     assert None not in jobs and len(jobs) >= 3
     panel.window.destroy()
@@ -407,44 +341,17 @@ def test_no_widget_or_preference_updates_after_modal_owner_destroyed(desktop, mo
     root.update()
 
 
-def test_reader_never_reuses_selection_when_sessions_change_between_polls(desktop):
+def test_shortcut_moves_focus_and_escape_closes_settings(desktop, monkeypatch):
     root, overlay, panel, state = desktop
-    state.add_subtitle(_cue(1))
-    overlay.show_recent()
-    root.update()
-    reader = panel.reader
-    reader.query.set("вечер")
-    root.update()
-    reader.select_all(None)
-    state.begin_session()
-    state.add_subtitle(SubtitleEntry(1, "Москва", "莫斯科", 1, .1, .4))
-    overlay.set_running(True)
-    root.update()
-    assert reader.query.get() == "" and not reader.reader.tag_ranges("sel")
-    assert "晚上好" not in reader.reader.get("1.0", "end")
-    assert "莫斯科" in reader.reader.get("1.0", "end")
-
-
-def test_shortcut_moves_focus_and_escape_leaves_reader_open(desktop, monkeypatch):
-    root, overlay, panel, state = desktop
-    panel.nav.activate("Shortcuts")
-    selected = panel.nav.buttons["Recent"]
-    focus = Mock(wraps=selected.focus_set)
+    selected = panel.nav.buttons["General"]
+    focus = Mock()
     monkeypatch.setattr(selected, "focus_set", focus)
-    assert panel.nav.activate("Recent") == "break"
-    assert panel.nav.active == "Recent" and focus.called
-    state.add_subtitle(_cue(1))
-    overlay.render()
-    reader = panel.reader
-    reader.query.set("вечер")
+    assert panel.nav.activate("General") == "break"
+    assert panel.nav.active == "General" and focus.called
+    assert panel.window.bind("<Escape>")
+    panel.hide()
     root.update()
-    reader.reader.focus_set()
-    assert reader.escape(None) == "break"
-    root.update()
-    assert panel.is_visible() and reader.query.get() == ""
-    reader.localize(keep_tail=True)
-    root.update()
-    assert reader.reader.yview()[1] == 1
+    assert not state.settings_visible and not overlay.on_stop.called
 
 
 def test_device_error_details_are_not_duplicated_and_names_fit(desktop):
@@ -488,6 +395,9 @@ def test_direct_manipulation_and_page_local_reset(desktop, monkeypatch):
     s.revert(object())
     assert state.chinese_font_size == 42 and s.variable.get() == "42"
     monkeypatch.setattr(settings_controls, "motion_enabled", lambda: False)
+    panel.russian_button.invoke()
+    root.update()
+    assert state.show_russian and panel.source_options.winfo_manager()
     panel.russian_button.invoke()
     root.update()
     assert not state.show_russian and not panel.source_options.winfo_manager()
@@ -674,15 +584,21 @@ def test_minimum_width_at_high_dpi_keeps_stop_badge_settings_and_overflow_usable
         root.update()
         for button in (overlay.start_stop_button, overlay.runtime_button, overlay.settings_button, overlay.more_button):
             assert button.winfo_ismapped() and button.winfo_width() >= button.winfo_reqwidth()
-        assert not overlay.recent_button.winfo_ismapped() and not overlay.pin_button.winfo_ismapped()
+        assert not overlay.russian_button.winfo_ismapped() and not overlay.pin_button.winfo_ismapped()
         overlay._show_more()
-        assert overlay.more_menu.entrycget(0, "label") == i18n.translate("Recent captions", language)
+        assert overlay.more_menu.entrycget(0, "label") == i18n.translate("Show Russian", language)
+        overlay.more_menu.invoke(0)
+        assert state.show_russian
+        overlay._show_more()
+        assert overlay.more_menu.entrycget(0, "label") == i18n.translate("Hide Russian", language)
+        overlay.more_menu.invoke(0)
+        assert not state.show_russian
         pinned = state.topmost
         overlay.more_menu.invoke(1)
         assert state.topmost != pinned
         root.geometry(f"{panel.ui.px(760)}x300+-14000+100")
         root.update()
-        assert overlay.recent_button.winfo_ismapped() and overlay.pin_button.winfo_ismapped()
+        assert overlay.russian_button.winfo_ismapped() and overlay.pin_button.winfo_ismapped()
         overlay._show_more()
         assert overlay.more_menu.entrycget(0, "label") == i18n.translate("Clear display", language)
 
@@ -699,7 +615,7 @@ def test_navigation_at_small_and_normal_sizes(desktop):
         root.update()
         assert state.ui_language == language
         assert overlay.settings_button.cget("text") == i18n.translate("Settings", language)
-        for button in (overlay.start_stop_button, overlay.recent_button, overlay.more_button,
+        for button in (overlay.start_stop_button, overlay.russian_button, overlay.more_button,
                        overlay.pin_button, overlay.settings_button):
             assert button.winfo_ismapped() and button.winfo_width() >= px(26)
         panel.window.geometry(f"{px(546)}x{px(320)}+-14000+100")
@@ -718,7 +634,7 @@ def test_navigation_at_small_and_normal_sizes(desktop):
                 assert page.canvas.yview()[0] > start
                 page.canvas.yview_moveto(0)
         panel.nav.step(1)
-        assert panel.nav.active == "Recent"
+        assert panel.nav.active == "Appearance"
         panel.select_page("Appearance")
         panel.nav._reveal(SimpleNamespace(widget=panel.outline_button))
         root.update()
@@ -736,59 +652,10 @@ def test_navigation_at_small_and_normal_sizes(desktop):
     assert panel.is_visible()
 
 
-def test_session_history_can_find_an_old_skipped_translation_and_page_back(desktop, monkeypatch):
-    root, overlay, panel, state = desktop
-    overlay.show_recent()
-    reader = panel.reader
-    for i in range(1, 24):
-        state.add_subtitle(_cue(i))
-    state.go_live(240.)
-    state.reading.advance(240.)
-    overlay.set_running(True)
-    root.update()
-    assert state.reading.manual_skipped == 22 and state.visible_ids == (23, 23)
-    assert reader.matches[0].index == 16 and reader.older.winfo_ismapped()
-    reader.older.invoke()
-    root.update()
-    assert [e.index for e in reader.matches] == list(range(8, 16))
-    state.add_subtitle(_cue(24))
-    overlay.set_running(True)
-    root.update()
-    assert reader.matches[-1].index == 15 and reader._paused
-    reader.older.invoke()
-    root.update()
-    assert [e.index for e in reader.matches] == list(range(1, 8))
-    reader.newer.invoke()
-    root.update()
-    assert reader.matches[0].index == 8
-    reader.query.set("вечер 2")
-    root.update()
-    assert reader.matches[0].index == 2 and reader.matches[-1].index == 24
-    reader.query.set("晚上好")
-    root.update()
-    assert reader._match_count == 24 and len(reader.matches) == state.history_lines
-    copied = []
-    monkeypatch.setattr(reader.reader, "clipboard_clear", copied.clear)
-    monkeypatch.setattr(reader.reader, "clipboard_append", copied.append)
-    reader.copy.invoke()
-    assert copied[0].count("Добрый вечер") == 24
-    reader.older.invoke()
-    assert reader.matches[-1].index == 16
-    reader.latest()
-    root.update()
-    assert reader.matches[-1].index == 24
-    state.begin_session()
-    overlay.render()
-    root.update()
-    assert not reader.matches and not reader.older.winfo_ismapped() and not state.session_entries
-
-
 @pytest.mark.parametrize("desktop", [96, 144, 192], indirect=True)
-def test_caption_panel_presets_and_toolbar_at_each_language_and_scale(desktop):
+def test_classroom_controls_at_each_language_and_scale(desktop, monkeypatch):
+    monkeypatch.setattr(settings_controls, "motion_enabled", lambda: False)
     root, overlay, panel, state = desktop
-    panel.select_page("Behaviour")
-    root.update()
-    page = panel.caption_panel
     state.set_status("Listening... Example")
     state.translation_runtime = TranslationRuntime("Vulkan0", "Example", 33, 33)
     state.add_subtitle(_cue(1))
@@ -797,72 +664,34 @@ def test_caption_panel_presets_and_toolbar_at_each_language_and_scale(desktop):
     root.geometry(f"{panel.ui.px(1100)}x{panel.ui.px(300)}+-14000+200")
     overlay.set_running(True)
     root.update()
-
-    def pick(name, index):
-        box = page.pickers[name]
-        box.current(index)
-        box.event_generate("<<ComboboxSelected>>")
-        root.update()
-
     for language in ("zh", "en", "ru"):
         state.ui_language = language
         overlay.render()
         root.update()
-        pick("mode", 2)
-        assert page.pickers["mode"].get() == i18n.translate("Study", language)
-        assert page.variables["strict"].get() and page.switches["strict"].instate(["disabled"])
-        assert state.captions.aligned and state.captions.layout == "double"
-        assert page.pickers["catchup_after"].instate(["disabled"])
-        assert page.switches["separate_preview"].instate(["!disabled"])
-        pick("mode", 1)
-        assert state.captions.mode == "reading" and not state.captions.paginated
-        assert not page.variables["strict"].get() and page.switches["strict"].instate(["!disabled"])
-        pick("mode", 0)
-        assert page.pickers["layout"].current() == 1 and page.pickers["long_text"].current() == 1
-        pick("long_text", 0)
-        assert state.captions.layout == "single" and not state.captions.paginated
-        pick("layout", 1)
-        assert state.captions.long_text == "pages"
-        pick("min_hold", 0)
-        pick("catchup_after", 60)
-        assert state.captions.min_hold == 1 and state.captions.catchup_after == 8
-        for name in ("adaptive", "backlog_hint", "smart_segments", "pretranslate", "show_latency", "strict"):
-            before = getattr(state.captions, name)
-            page.switches[name].invoke()
-            assert getattr(state.captions, name) is not before
-            page.switches[name].invoke()
-            assert getattr(state.captions, name) is before
-        for widget in (*page.pickers.values(), *page.switches.values()):
-            assert widget.winfo_width() >= widget.winfo_reqwidth()
-        for sequence in ("<F8>", "<F9>", "<F10>", "<Control-Key-1>", "<Control-Key-2>", "<Control-Key-3>"):
+        panel.select_page("Appearance")
+        for layout in ("single", "double"):
+            panel.layout_button.invoke()
+            root.update()
+            assert state.captions.layout == layout
+            assert overlay.subtitle_view._options.layout == layout
+            assert overlay.subtitle_view.page_text == "晚上好 1"
+            assert panel.layout_button.winfo_width() >= panel.layout_button.winfo_reqwidth()
+        panel.select_page("General")
+        root.update()
+        for name, button in (("smart_segments", panel.segment_button), ("pretranslate", panel.pretranslate_button)):
+            assert getattr(state.captions, name)
+            assert button.winfo_width() >= button.winfo_reqwidth()
+            button.invoke()
+            assert not getattr(state.captions, name)
+            button.invoke()
+            assert getattr(state.captions, name)
+        for sequence in ("<F8>", "<Control-comma>", "<Control-h>", "<Control-l>", "<Control-q>",
+                         "<F11>", "<Control-space>"):
             assert root.bind(sequence) and panel.window.bind(sequence)
-        for sequence in ("<Control-Key-4>", "<Control-Key-5>", "<Control-Key-6>", "<Control-Tab>"):
-            assert panel.window.bind(sequence)
-        for button in (overlay.pause_button, overlay.runtime_button, overlay.settings_button, overlay.more_button):
+        for sequence in ("<F9>", "<F10>", "<Control-f>", "<Control-Key-1>", "<Control-Key-2>", "<Control-Key-3>"):
+            assert not root.bind(sequence) and not panel.window.bind(sequence)
+        assert panel.window.bind("<Control-Tab>")
+        for button in (overlay.russian_button, overlay.runtime_button, overlay.settings_button, overlay.more_button):
             assert button.winfo_ismapped() and button.winfo_width() >= button.winfo_reqwidth()
-
-    state.ui_language = "zh"
-    state.captions = state.captions.updated("show_latency", True)
-    overlay.render()
-    root.update()
-    assert "延迟 1.1 秒" in overlay.caption_button.cget("text")
-    overlay.pause_button.invoke()
-    assert state.reading.paused
-    assert overlay.caption_button.cget("text") == "字幕已暂停"
-    for i in range(2, 5):
-        state.add_subtitle(_cue(i))
-    state.display_wait = 4.2
-    overlay.set_running(True)
-    root.update()
-    assert "落后 4.2 秒 · 3 条待显示 · 回到实时" in overlay.caption_button.cget("text")
-    state.captions = state.captions.updated("backlog_hint", False)
-    overlay.render()
-    assert overlay.caption_button.cget("text") == "字幕已暂停"
-    state.captions = state.captions.updated("backlog_hint", True)
-    overlay.render()
-    assert overlay.caption_button.winfo_ismapped()
-    overlay.caption_button.invoke()
-    assert not state.reading.paused and state.reading.jump_requested
-    assert state.reading.advance(50.).index == 4
-    overlay.set_running(True)
-    assert not overlay.on_stop.called and not overlay.on_start.called
+        assert not overlay.on_stop.called and not overlay.on_start.called
+        assert state.reading.current.index == 1 and not state.reading.pending

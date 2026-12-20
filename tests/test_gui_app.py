@@ -25,7 +25,7 @@ from live_subtitles.gui.state import SubtitleViewState
 class FakeOverlay:
     def __init__(self, _root: object, _state: object, **callbacks: object) -> None:
         self.callbacks = callbacks
-        self.subtitle_view = SimpleNamespace(chinese_finished=lambda: True)
+        self.subtitle_view = SimpleNamespace(has_next_page=False)
         self.render_count = 0
         self.running_states: list[tuple[bool, bool]] = []
         self.settings_panel = None
@@ -34,9 +34,6 @@ class FakeOverlay:
         self.closing = False
         self.on_start = callbacks["on_start"]
         self.on_stop = callbacks["on_stop"]
-
-    def refresh_caption_controls(self) -> None:
-        pass
 
     def render(self) -> None:
         self.render_count += 1
@@ -146,7 +143,7 @@ def test_reset_page_preserves_other_pages_and_language(runtime, page):
     gui.state.opacity = 0.2
     gui.state.text_opacity = 0.3
     gui.state.chinese_font_size = 50
-    gui.state.show_russian = False
+    gui.state.show_russian = True
     gui.state.toolbar_visible = False
     gui.state.ui_language = "ru"
     gui.preferences = Mock()
@@ -163,13 +160,13 @@ def test_reset_page_preserves_other_pages_and_language(runtime, page):
         assert gui.state.opacity == SubtitleViewState().opacity
         assert gui.state.text_opacity == 1
         assert gui.state.chinese_font_size == 34
-        assert gui.state.show_russian
+        assert not gui.state.show_russian
         assert not gui.state.toolbar_visible
     else:
         assert gui.state.opacity == 0.2
         assert gui.state.text_opacity == 0.3
         assert gui.state.chinese_font_size == 50
-        assert not gui.state.show_russian
+        assert gui.state.show_russian
         assert gui.state.toolbar_visible == (page == "More")
     assert gui.select_microphone.call_count == (1 if page == "General" else 0)
     assert gui.overlay.restore_geometry.call_count == (1 if page == "More" else 0)
@@ -676,7 +673,7 @@ def test_chinese_stays_until_replaced_while_listening(runtime, phase):
         controller.events.put(RussianPreview(text, now))
         gui._consume_events()
         assert gui.state.chinese_line == "是。"
-    assert gui.state.russian_line == "Следующая фраза"
+    assert gui.state.preview == "Следующая фраза" and gui.state.russian_line == "Да."
     index = 2 if phase in ("silence", "preview") else 3
     controller.events.put(RussianConfirmed(index, "Следующая фраза.", 119., 120., now))
     gui._consume_events()
@@ -737,7 +734,7 @@ def test_stop_waits_for_receiver_tail_without_blank_or_rewinding_russian(runtime
     now += .02
     gui._consume_events()
     assert gui.state.stopping
-    assert (gui.state.russian_line, gui.state.chinese_line) == ("Два.", "一。")
+    assert (gui.state.russian_line, gui.state.chinese_line) == ("Раз.", "一。")
     now += .5
     controller.tail_pending = False
     controller.pending_events.extend([
@@ -768,7 +765,7 @@ def test_finished_session_pairs_russian_with_last_successful_translation(runtime
         controller.events.put(RussianConfirmed(2, "Нет.", 29., 30., now))
         controller.events.put(SegmentErrorEvent(2, "translation", "failed", now))
     gui._consume_events()
-    assert gui.state.russian_line.startswith("Нет")
+    assert gui.state.russian_line == "Да." and gui.state.visible_ids == (1, 1)
     controller.events.put(FatalErrorEvent("worker died", now) if tail == "fatal" else StoppedEvent("stop", now))
     gui._consume_events()
     now += 120.
@@ -783,7 +780,7 @@ def test_finished_session_pairs_russian_with_last_successful_translation(runtime
     assert not gui.state.russian_line and not gui.state.chinese_line
 
 
-def test_late_animation_waits_for_tail_without_blocking_source_or_archive(runtime, tmp_path):
+def test_last_page_is_read_before_switching_without_blocking_archive(runtime, tmp_path):
     gui, _, controller = runtime
     now = 0.
     gui.clock = lambda: now
@@ -791,13 +788,24 @@ def test_late_animation_waits_for_tail_without_blocking_source_or_archive(runtim
     gui.start()
     controller.events.put(SubtitleEvent(1, "Раз.", "第一句。", .5, .1, .2, 0, 0, .5))
     gui._consume_events()
-    gui.overlay.subtitle_view = SimpleNamespace(chinese_finished=lambda: False)
+    view = gui.overlay.subtitle_view
+    view.has_next_page = True
+
+    def turn():
+        view.page_text = "最后一页。"
+        view.has_next_page = False
+
+    view.next_page = turn
     controller.events.put(SubtitleEvent(2, "Два.", "第二句。", .5, .1, .2, 2, 1, 1.5))
     now = 20.
     gui._consume_events()
-    assert gui.state.russian_line == "Два." and gui.state.chinese_line == "第一句。"
+    assert gui.state.russian_line == "Раз." and gui.state.chinese_line == "第一句。"
     assert "第二句。" in Path(gui.state.srt_path).read_text("utf8")
-    gui.overlay.subtitle_view.chinese_finished = lambda: True
+    assert controller.metrics.page_turns == 1 and not view.has_next_page
+    now = 21.49
+    gui._consume_events()
+    assert gui.state.chinese_line == "第一句。"
+    now = 21.5
     gui._consume_events()
     assert gui.state.chinese_line == "第二句。" and controller.metrics.displayed_subtitles == 2
 
@@ -807,11 +815,11 @@ def test_event_consumption_updates_subtitle_and_render_latency(runtime: tuple[ap
     gui.clock = lambda: 2.0  # type: ignore[assignment]
     controller.events.put(SubtitleEvent(1, "Привет", "你好", 1.0, 0.2, 0.4, 1.5))
     gui._consume_events()
-    assert gui.state.entries[0].chinese_text == "你好"
+    assert gui.state.chinese_line == "你好"
     assert controller.metrics.snapshot().average_render_latency_seconds == 0.5
 
 
-def test_burst_archives_immediately_and_drains_after_stop_without_delaying_russian(runtime):
+def test_burst_archives_immediately_and_drains_paired_captions_after_stop(runtime):
     gui, _, controller = runtime
     now = [0.0]
     gui.clock = lambda: now[0]
@@ -820,20 +828,20 @@ def test_burst_archives_immediately_and_drains_after_stop_without_delaying_russi
     for i, zh in enumerate(("这是一句需要读完的较长译文。", "好。", "结束。"), 1):
         controller.events.put(SubtitleEvent(i, f"RU {i}", zh, 1.0, None, None, 0.0, i, i + 1))
     gui.poll()
-    assert gui.state.russian_line == "RU 3"
-    assert gui.state.visible_ids == (3, 1)
+    assert gui.state.russian_line == "RU 1"
+    assert gui.state.visible_ids == (1, 1)
     assert "结束。" in Path(gui.state.srt_path).read_text("utf8")
     assert controller.metrics.displayed_subtitles == 1
     controller.running = False
     now[0] = 10
     controller.events.put(StoppedEvent("done", now[0]))
     gui.poll()
-    assert gui.state.visible_ids == (3, 2)
+    assert gui.state.visible_ids == (2, 2)
     gui.poll()
-    assert gui.state.visible_ids == (3, 2)
+    assert gui.state.visible_ids == (2, 2)
     now[0] += 1.49
     gui.poll()
-    assert gui.state.visible_ids == (3, 2)
+    assert gui.state.visible_ids == (2, 2)
     now[0] += .02
     gui.poll()
     assert gui.state.visible_ids == (3, 3)
@@ -853,11 +861,11 @@ def test_clear_discards_only_pending_display_and_does_not_replay_old_text(runtim
     gui.clear()
     gui.clock = lambda: 20_000.0
     gui.poll()
-    assert not gui.state.visible_entries and not gui.state.reading.pending
+    assert not gui.state.reading.current and not gui.state.reading.pending
     assert len(Path(gui.state.srt_path).read_text("utf8").strip().split("\n\n")) == 2
 
 
-def test_clear_keeps_late_translation_in_archive_but_out_of_screen_and_search(runtime):
+def test_clear_keeps_late_translation_in_archive_but_off_screen(runtime):
     gui, _, controller = runtime
     gui.start()
     controller.events.put(RussianConfirmed(1, "Раз.", 1, 2, 2))
@@ -865,7 +873,7 @@ def test_clear_keeps_late_translation_in_archive_but_out_of_screen_and_search(ru
     gui.clear()
     controller.events.put(SubtitleEvent(1, "Раз.", "一。", .5, .1, .2, 3, 1, 2))
     gui.poll()
-    assert not gui.state.entries and not gui.state.chinese_line and not gui.state.russian_line
+    assert not gui.state.reading.pending and not gui.state.chinese_line and not gui.state.russian_line
     assert "Раз.\n一。" in Path(gui.state.srt_path).read_text("utf8")
     controller.events.put(SubtitleEvent(2, "Два.", "二。", .5, .1, .2, 4, 2, 3))
     gui.poll()
@@ -882,7 +890,7 @@ def test_segment_error_keeps_previous_subtitle(runtime: tuple[app.GuiRuntime, Fa
     controller.events.put(SubtitleEvent(1, "Привет", "你好", 1.0, 0.2, 0.4, 1.0))
     controller.events.put(SegmentErrorEvent(2, "translation", "failed", 1.1))
     gui._consume_events()
-    assert gui.state.entries[0].chinese_text == "你好"
+    assert gui.state.chinese_line == "你好"
     assert "Segment 2" in gui.state.latest_error
 
 
@@ -974,7 +982,7 @@ def test_fatal_error_survives_tail_subtitles_and_normal_stop_events(
     gui._consume_events()
     assert gui.state.latest_error == "engine failure"
     assert gui.state.status == "Fatal error"
-    assert gui.state.entries[0].chinese_text == "你好"
+    assert gui.state.chinese_line == "你好"
 
 
 def test_normal_stop_keeps_controls_stopping_until_worker_really_exits(
@@ -1038,9 +1046,9 @@ def test_retry_preflight_does_not_reveal_failed_russian_tail(runtime, status):
     assert set(gui._caption_texts()) == {"Да.", "Нет.", "Черновик", "是。"}
 
 
-def test_caption_redaction_includes_evicted_and_queued_entries(runtime):
+def test_caption_redaction_includes_current_and_queued_entries(runtime):
     gui, _, _ = runtime
-    gui.state = SubtitleViewState(history_lines=1)
+    gui.state = SubtitleViewState()
     for i in range(1, 4):
         gui._consume_event(SubtitleEvent(i, f"source{i}", f"translation{i}", 1., None, None, 1.))
     gui.state.reading.advance(1.)
@@ -1297,7 +1305,7 @@ def test_duplicate_activation_preserves_live_session_and_only_reveals_on_request
         gui.poll()
     assert calls == ["reveal"]
     assert controller.started == 1 and controller.running
-    assert not controller.stop_reasons and gui.state.entries[0].index == 1
+    assert not controller.stop_reasons and gui.state.reading.current.index == 1
     gui.close()
     assert calls == ["reveal", "begin close"]
     assert not root.destroyed
@@ -1349,7 +1357,7 @@ def test_clear_and_stop_preserve_srt_and_shutdown_saves_tail_before_destroy(runt
     path = Path(gui.state.srt_path)
     original = path.read_bytes()
     gui.clear()
-    assert gui.state.entries == ()
+    assert not gui.state.reading.pending and not gui.state.reading.current
     assert path.read_bytes() == original
     assert gui.state.srt_path == str(path)
     gui.close()
@@ -1420,7 +1428,7 @@ def test_srt_creation_failure_keeps_live_captions_and_latches_warning(runtime, m
     controller.events.put(timed_subtitle())
     gui.poll()
     assert controller.running and not controller.stop_reasons
-    assert gui.state.entries[0].index == 1
+    assert gui.state.reading.current.index == 1
     assert gui.state.srt_error == "SRT saving failed for both Russian and bilingual captions."
     assert gui.state.srt_path == "" and gui.exit_code == 2
     gui.clear()
@@ -1444,7 +1452,7 @@ def test_srt_write_failure_keeps_completed_cues_and_retries_only_in_new_session(
     controller.events.put(timed_subtitle(3, 7.0, 8.0))
     gui.poll()
     assert first.read_bytes() == original
-    assert gui.state.entries[-1].index == 3
+    assert gui.state.reading.pending[-1].index == 3
     assert gui.state.srt_error and controller.running
     controller.running = False
     gui.start()
@@ -1466,14 +1474,14 @@ def test_preview_source_archive_and_delayed_translation_progress_independently(r
     gui.poll()
     assert gui.state.russian_line == "Раз" and not source.read_bytes()
     assert not gui.state.chinese_line and not bilingual.read_bytes()
-    assert not gui.state.entries and not gui.controller.metrics.displayed_subtitles
+    assert not gui.state.reading.pending and not gui.controller.metrics.displayed_subtitles
     for index, text in enumerate(("Раз.", "Два.", "Три."), 1):
         controller.events.put(RussianConfirmed(index, text, index, index + .5, index))
     controller.events.put(RussianPreview("Четыре", 4))
     controller.events.put(SubtitleEvent(1, "Раз.", "一。", .5, .1, .2, 5, 1, 1.5))
     controller.events.put(SegmentErrorEvent(2, "backlog", "", 5))
     gui.poll()
-    assert gui.state.russian_line == "Четыре" and gui.state.entries[-1].chinese_text == "一。"
+    assert gui.state.preview == "Четыре" and gui.state.russian_line == "Раз." and gui.state.chinese_line == "一。"
     assert gui.controller.metrics.skipped_translations == 1
     assert "Два." in source.read_text("utf8") and "Два." not in bilingual.read_text("utf8")
     gui.stop()
@@ -1552,102 +1560,95 @@ def test_open_subtitles_folder_uses_resolved_output_path(runtime, tmp_path, monk
     assert args.srt_dir == gui.srt_directory
 
 
-@pytest.mark.parametrize("action", ["jump", "automatic", "resume"])
-def test_display_backlog_never_consumes_history_or_rewrites_a_caption(runtime, action):
-    from live_subtitles.caption_options import CaptionOptions
+@pytest.mark.parametrize("count", [9, 25, 29])
+def test_display_backlog_preserves_current_page_and_never_rewrites_archive(runtime, count):
+    from live_subtitles.gui.reading import MAX_PENDING
 
     gui, _, controller = runtime
     now = [0.]
     gui.clock = lambda: now[0]
     state = gui.state
-    state.captions = CaptionOptions()
     gui.start()
     controller.events.put(ListeningEvent("test", 0.))
-    controller.events.put(SubtitleEvent(1, "Один.", "第一句", 1., None, None, 0., 0., 1.))
+    for i in range(1, count + 1):
+        controller.events.put(RussianConfirmed(i, f"Русский {i}.", i, i + 1, now[0]))
+        controller.events.put(SubtitleEvent(i, f"Русский {i}.", f"第{i}句", 1., .1, .2, now[0], i, i + 1))
+        if i == 1:
+            gui.poll()
+            gui.overlay.subtitle_view.has_next_page = True
+            now[0] = .6
     gui.poll()
-    state.pause_display(action != "automatic", .5)
-    gui.overlay.subtitle_view.has_next_page = True
-    for i in range(2, 30):
-        controller.events.put(RussianConfirmed(i, f"Русский {i}.", i, i + 1, .5))
-        controller.events.put(SubtitleEvent(i, f"Русский {i}.", f"第{i}句", 1., .1, .2, .6, i, i+1))
-    now[0] = .7
-    gui.poll()
-    assert state.visible_ids == ((29, 1) if action == "automatic" else (1, 1))
-    assert len(state.entries) == 20 and state.session_count == 29
-    assert state.reading.current.index == 1 and len(state.reading.pending) == 28
+    assert state.visible_ids == (1, 1)
+    pending = min(MAX_PENDING, count - 1)
+    skipped = count - 1 - pending
+    assert state.reading.current.index == 1 and len(state.reading.pending) == pending
     path = Path(gui.state.srt_path)
     before = path.read_text(encoding="utf8")
-    assert before.count(" --> ") == 29 and before.count("第29句") == 1
-    now[0] = 10.
-    if action != "automatic":
-        gui.poll()
-        assert state.visible_ids == (1, 1)
-        assert state.display_wait == pytest.approx(9.4)
-    if action == "jump":
-        state.go_live(now[0])
-    elif action == "resume":
-        state.pause_display(False, now[0])
-        gui.overlay.subtitle_view.has_next_page = False
-        gui.poll()
-        assert state.chinese_line == "第一句"
-        now[0] += 1.1
-    gui.poll()
+    assert before.count(" --> ") == count and before.count(f"第{count}句") == 1
+    assert (path.parent / "russian" / path.name).read_text("utf8").count(" --> ") == count
     metrics = controller.metrics.snapshot()
-    assert state.chinese_line == ("第2句" if action == "resume" else "第29句")
-    assert metrics.auto_skipped_displays == (27 if action == "automatic" else 0)
-    assert metrics.manual_skipped_displays == (27 if action == "jump" else 0)
-    assert metrics.auto_skip_fraction == (27 / 29 if action == "automatic" else 0.)
-    assert metrics.auto_interrupted_displays == int(action == "automatic")
-    assert metrics.manual_interrupted_displays == int(action == "jump")
-    assert metrics.displayed_subtitles == 2
-    assert state.session_count == 29 and "第2句" in gui._caption_texts()
-    assert path.read_text(encoding="utf8") == before
+    assert metrics.auto_skipped_displays == skipped
+    assert metrics.archived_bilingual == metrics.archived_sources == metrics.received_translations == count
+    assert metrics.auto_skip_fraction == skipped / (1 + skipped)
+    assert metrics.pending_displays == metrics.display_queue_high_watermark == pending
+    assert metrics.auto_interrupted_displays == metrics.manual_interrupted_displays == 0
+    assert metrics.displayed_subtitles == 1 and metrics.manual_skipped_displays == 0
+    assert state.chinese_line == "第1句"
+    assert f"第{count}句" in gui._caption_texts()
     assert controller.running and controller.started == 1 and controller.stop_reasons == []
+    if count == 9:
+        gui.overlay.subtitle_view.has_next_page = False
+        for i in range(2, count + 1):
+            now[0] += 2.
+            gui.poll()
+            assert state.visible_ids == (i, i)
+        assert controller.metrics.pending_displays == 0
     gui.clear()
-    assert not state.session_entries
+    metrics = controller.metrics.snapshot()
+    assert metrics.pending_displays == 0 and metrics.manual_interrupted_displays == 1
+    assert count == metrics.displayed_subtitles + metrics.auto_skipped_displays + metrics.manual_skipped_displays
+    assert not gui._caption_texts()
     assert path.read_text(encoding="utf8") == before
 
 
-def test_restore_behaviour_preserves_appearance_and_session(runtime):
+def test_restore_caption_preferences_is_page_local_and_preserves_session(runtime):
     from live_subtitles.caption_options import CaptionOptions
 
     gui, root, controller = runtime
     root.after_idle = lambda callback: callback()
+    gui.overlay.set_opacity = Mock()
     gui.state.chinese_font_size = 26
-    gui.state.captions = CaptionOptions().for_mode("study").updated("min_hold", 2.)
+    gui.state.captions = CaptionOptions("single", False, False)
     controller.events.put(SubtitleEvent(1, "Раз.", "第一句", 1., None, None, 0., 0., 1.))
     gui.poll()
-    gui.restore_defaults("Behaviour")
-    assert gui.state.captions == CaptionOptions()
+    gui.restore_defaults("General")
+    assert gui.state.captions == CaptionOptions("single")
     assert gui.state.chinese_font_size == 26 and gui.state.chinese_line == "第一句"
+    gui.state.captions = CaptionOptions("single", False, False)
+    gui.restore_defaults("Appearance")
+    assert gui.state.captions == CaptionOptions("double", False, False)
+    assert gui.state.chinese_font_size == 34 and gui.state.chinese_line == "第一句"
 
 
-def test_paused_f10_paints_only_newest_and_updates_latency_in_same_callback(runtime):
-    from live_subtitles.gui.overlay import SubtitleOverlay
-
+def test_render_latency_and_minimum_hold_start_when_paint_finishes(runtime):
     gui, _, controller = runtime
     now = [0.]
     gui.clock = lambda: now[0]
-    gui.state.captions = gui.state.captions.for_mode("study").updated("show_latency", True)
     gui.start()
-    controller.events.put(SubtitleEvent(1, "Один.", "一句", 1., None, .2, 0., 0., 1.))
-    gui.poll()
-    gui.state.pause_display(True, .5)
-    for i in (2, 3):
-        controller.events.put(SubtitleEvent(i, "Текст.", str(i), 1., None, .2, .5, i, i+1))
-    now[0] = 3.
-    gui.poll()
-    seen, badges = [], []
+    seen = []
 
     def paint():
         seen.append(gui.state.visible_ids)
         now[0] += .075
 
     gui.overlay.render = paint
-    gui.overlay.refresh_caption_controls = lambda: badges.append(gui.state.reading.first_shown_at)
-    SubtitleOverlay.caption_action(gui.overlay, "latest")
-    assert seen == [(3, 3)]
-    assert badges == [pytest.approx(3.075)]
-    assert controller.metrics.snapshot().manual_skipped_displays == 1
+    for i in (1, 2):
+        controller.events.put(SubtitleEvent(i, "Текст.", str(i), 1., None, .2, 0., i, i+1))
     gui.poll()
-    assert controller.metrics.snapshot().displayed_subtitles == 2
+    assert seen == [(1, 1)] and gui.state.reading.started == pytest.approx(.075)
+    assert controller.metrics.snapshot().average_render_latency_seconds == pytest.approx(.075)
+    now[0] = 1.55
+    gui.poll()
+    assert gui.state.visible_ids == (1, 1)
+    gui.poll()
+    assert gui.state.visible_ids == (2, 2) and controller.metrics.displayed_subtitles == 2

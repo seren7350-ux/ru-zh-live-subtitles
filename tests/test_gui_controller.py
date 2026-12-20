@@ -16,7 +16,6 @@ from live_subtitles.gui.events import (
     FatalErrorEvent,
     PreparingEvent,
     RussianConfirmed,
-    RussianPreview,
     SegmentErrorEvent,
     StoppedEvent,
     SubtitleEvent,
@@ -92,28 +91,27 @@ def test_demo_emits_events_without_live_session_dependencies() -> None:
     ]
 
 
-def test_classroom_demo_previews_complete_pairs_without_a_simulated_failure() -> None:
+def test_visual_stress_sequence_keeps_source_and_translation_timecodes_paired() -> None:
     now = 0.
 
     def tick(seconds: float) -> None:
         nonlocal now
         now += seconds
 
-    controller = DemoOverlayController(duration=33., classroom=True, clock=lambda: now, sleeper=tick)
+    controller = DemoOverlayController(duration=33., clock=lambda: now, sleeper=tick)
     controller.start()
     wait_finished(controller)
     events = controller.events.drain()
-    assert not any(isinstance(event, (SegmentErrorEvent, FatalErrorEvent)) for event in events)
-    previews = [e for e in events if isinstance(e, RussianPreview)]
+    assert not any(isinstance(event, FatalErrorEvent) for event in events)
     confirmed = [e for e in events if isinstance(e, RussianConfirmed)]
     subtitles = [e for e in events if isinstance(e, SubtitleEvent)]
-    assert len(subtitles) == len(confirmed) == len(previews) >= 7
+    assert len(subtitles) == len(confirmed) >= 7
     assert max(len(e.chinese_text) for e in subtitles) > 50
-    assert any("λ" in e.chinese_text for e in subtitles)
+    assert any("外键" in e.chinese_text for e in subtitles)
     last_end = 0.
-    for i, (preview, ru, zh) in enumerate(zip(previews, confirmed, subtitles, strict=True), 1):
-        assert preview.created_at < ru.created_at <= zh.created_at
-        assert ru.text.startswith(preview.text) and ru.text == zh.russian_text
+    for i, (ru, zh) in enumerate(zip(confirmed, subtitles, strict=True), 1):
+        assert ru.created_at <= zh.created_at
+        assert ru.text == zh.russian_text
         assert zh.index == ru.index == i and last_end <= ru.start_seconds < ru.end_seconds
         assert (ru.start_seconds, ru.end_seconds) == (zh.start_seconds, zh.end_seconds)
         last_end = ru.end_seconds

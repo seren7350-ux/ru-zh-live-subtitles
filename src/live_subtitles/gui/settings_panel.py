@@ -1,7 +1,7 @@
 """Settings window and its controller callbacks."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, Callable
 
@@ -16,8 +16,6 @@ from .settings_controls import NumericScale, SwitchMotion
 from .settings_pages import Navigation
 from .settings_form import SettingsForm
 from .diagnostics_page import DiagnosticsPage, model_status
-from .caption_panel import CaptionPanel
-from .recent import RecentCaptions
 from .guidance import Tooltips
 from . import artwork
 
@@ -93,7 +91,6 @@ class SettingsPanel:
         self._open_subtitles = on_open_subtitles
         self._language = ""
         self.last_geometry: str | None = None
-        self.reader: RecentCaptions | None = None
         self._checks: dict[str, Any] = {}
         self.diagnostics: DiagnosticsPage | None = None
         self._mic_signature: tuple | None = None
@@ -121,7 +118,6 @@ class SettingsPanel:
         window.bind("<Control-h>", lambda _event: on_toggle_toolbar() if on_toggle_toolbar else None)
         window.bind("<F11>", lambda _event: on_toggle_borderless())
         window.bind("<Control-comma>", lambda _e: self.nav.activate("Appearance"))
-        window.bind("<Control-f>", lambda _e: self.find())
         window.bind("<Control-slash>", lambda _e: self.nav.activate("Shortcuts"))
         bind_start_stop(window, self.on_start_stop)
         self.pages = {name: page.body for name, page in self.nav.pages.items()}
@@ -137,10 +133,8 @@ class SettingsPanel:
         self.language_selector.bind("<<ComboboxSelected>>", self._change_language)
         self.language_selector.bind("<MouseWheel>", lambda _e: "break")
         self.hints.bind(self.language_selector, "Interface language")
-        # Open the requested tool first. In particular a search must never
-        # wait on PortAudio device enumeration or construct four sliders.
+        # Build only the requested page. Enumerate devices on demand.
         self._pending_pages: dict[str, Callable[[], None]] = {
-            "Behaviour": self._behaviour,
             "Appearance": partial(self._appearance, on_toggle_russian, on_chinese_font,
                                   on_russian_font, on_opacity, on_text_opacity, on_toggle_outline),
             "General": self._input,
@@ -151,7 +145,7 @@ class SettingsPanel:
         }
         self.input_reset_button = None
         if on_restore_defaults:
-            for name in ("Appearance", "Behaviour", "General", "More"):
+            for name in ("Appearance", "General", "More"):
                 if name == "General" and not microphone:
                     continue
                 button = ui.button(self.nav.pages[name].header, "Reset this page",
@@ -165,11 +159,27 @@ class SettingsPanel:
     def tr(self, text):
         return translate(text, self.state_model.ui_language)
 
-    def _behaviour(self):
-        self.caption_panel = CaptionPanel(self.form, self.pages["Behaviour"], self.state_model, self._on_change)
+    def _checked(self, name: str) -> bool:
+        state = self.state_model
+        if name == "double":
+            return state.captions.layout == "double"
+        if name in ("smart_segments", "pretranslate"):
+            return getattr(state.captions, name)
+        return bool(getattr(state, name))
+
+    def _set_caption(self, name: str) -> None:
+        state = self.state_model
+        checked = self._checks[name].get()
+        if name == "double":
+            state.captions = replace(state.captions, layout="double" if checked else "single")
+        elif name == "smart_segments":
+            state.captions = replace(state.captions, smart_segments=checked)
+        elif name == "pretranslate":
+            state.captions = replace(state.captions, pretranslate=checked)
+        self._on_change()
 
     def _check(self, parent, text, name, command):
-        variable = self.tk.BooleanVar(self.window, value=bool(getattr(self.state_model, name)))
+        variable = self.tk.BooleanVar(self.window, value=self._checked(name))
         self._checks[name] = variable
         row = self.form.row(parent, pad=5)
         motion = SwitchMotion(variable, command)
@@ -200,6 +210,9 @@ class SettingsPanel:
         language = self.form.section(parent, "Language & size", first=True)
         self.chinese_scale = self._scale(language, "Chinese size", "pt", 16, 72,
                                          state.chinese_font_size, chinese)
+        self.form.divider(language)
+        self.layout_button = self._check(language, "Allow two Chinese lines", "double",
+                                         partial(self._set_caption, "double"))
         self.form.divider(language)
         self.russian_button = self._check(language, "Show Russian", "show_russian", toggle_russian)
         self.source_options = self.tk.Frame(language, background=theme.CARD)
@@ -324,6 +337,14 @@ class SettingsPanel:
                                               kind="link", base=theme.CARD, small=True)
             self.form.divider(session)
             self._check(session, "Start automatically", "auto_start", self._set_auto_start)
+            engine = self.form.section(parent, "Recognition and translation")
+            self.segment_button = self._check(engine, "Smart segmentation", "smart_segments",
+                                               partial(self._set_caption, "smart_segments"))
+            self.form.divider(engine)
+            self.pretranslate_button = self._check(engine, "GPU pretranslation", "pretranslate",
+                                                    partial(self._set_caption, "pretranslate"))
+            self.form.label(engine, "These two options apply the next time you start listening.",
+                            tone=theme.MUTED, font=ui.small, pady=(2, 8))
         if self.microphone:
             self.form.label(parent, "F8 to start or stop. Audio is processed on this computer.",
                         base=theme.SURFACE, tone=theme.MUTED, font=ui.small, pady=(14, 0))
@@ -364,9 +385,7 @@ class SettingsPanel:
         self.form.label(parent, "Shortcuts work while either window is active.", font=self.ui.small,
                     base=theme.SURFACE, tone=theme.MUTED, pady=(0, 13))
         for group in (
-            (("Start or stop", "F8"), ("Pause or resume display", "F9"), ("Go live", "F10"),
-             ("Live", "Ctrl + 1"), ("Reading", "Ctrl + 2"), ("Study", "Ctrl + 3")),
-            (("Find in recent captions", "Ctrl + F"),
+            (("Start or stop", "F8"), ("Start or stop", "Ctrl + Space"),
              ("Clear display", "Ctrl + L"), ("Exit application", "Ctrl + Q")),
             (("Settings", "Ctrl + ,"), ("Toggle toolbar", "Ctrl + H"),
              ("Borderless window", "F11"), ("Shortcuts", "Ctrl + /"),
@@ -386,35 +405,16 @@ class SettingsPanel:
     def select_page(self, name):
         if name == self.nav.active:
             return "break"
-        if self.nav.active == "Recent" and name != "Recent" and self.reader:
-            self.reader.clear()
         if name in self._pending_pages:
             self._pending_pages[name]()
             del self._pending_pages[name]
         self.nav.select(name)
         self._update_title()
-        if name == "Recent":
-            if self.reader is None:
-                page = self.nav.pages[name]
-                self.reader = RecentCaptions(page, self.ui, self.state_model, self._open_subtitles)
-            self.reader.refresh()
         self.sync()
         return "break"
 
     def _update_title(self):
-        section = "Recent captions" if self.nav.active == "Recent" else "Settings"
-        self.window.title(f"{self.tr(section)} · {self.tr('Live Subtitles')}")
-
-    def find(self):
-        self.select_page("Recent")
-        assert self.reader is not None
-        self._defer(self.reader.focus)
-        return "break"
-
-    def refresh_reader(self):
-        if (self.reader is not None and self.nav.active == "Recent"
-                and self.state_model.settings_visible and self.is_visible()):
-            self.reader.refresh()
+        self.window.title(f"{self.tr('Settings')} · {self.tr('Live Subtitles')}")
 
     def _confirm_reset(self, page: str, callback: Callable[[str], None]) -> None:
         from tkinter import messagebox
@@ -438,7 +438,6 @@ class SettingsPanel:
             self.sync()
             if self._language_change:
                 self._language_change()
-
     def _refresh_microphones(self, *, initial: bool = False) -> None:
         if self.microphone is None:
             return
@@ -602,15 +601,11 @@ class SettingsPanel:
             self.language_selector.current(LANGUAGES.index(self._language))
             if previous_language:
                 translate_widgets(self.window, self._language)
-            if self.reader and self.nav.active == "Recent":
-                self.reader.localize(keep_tail=True)
         for name, variable in self._checks.items():
-            if variable.get() != bool(getattr(state, name)):
-                variable.set(bool(getattr(state, name)))
+            if variable.get() != self._checked(name):
+                variable.set(self._checked(name))
         if "Appearance" not in self._pending_pages:
             self._sync_appearance(localized)
-        if "Behaviour" not in self._pending_pages:
-            self.caption_panel.sync()
         if "General" not in self._pending_pages:
             self._sync_input()
         if "More" not in self._pending_pages and self.subtitles_status is not None:
@@ -619,16 +614,11 @@ class SettingsPanel:
             self.subtitles_status.config(text=self.tr(text), foreground=theme.ERROR if state.srt_error else theme.TEXT)
         theme.session_action(self.ui, self.start_stop_button, state, running, theme.SIDEBAR)
         self._sync_model_controls(running)
-        self.refresh_reader()
 
     def _sync_appearance(self, localized):
         state = self.state_model
         self._sync_visibility_note()
-        study = state.captions.mode == "study"
-        self.russian_button.configure(state="disabled" if study else "normal")
-        if study:
-            self._checks["show_russian"].set(True)
-        self.form.display(self.source_options, state.show_russian or study, fill="x")
+        self.form.display(self.source_options, state.show_russian, fill="x")
         self.form.display(self.outline_options, state.text_outline, fill="x")
         self.form.display(self.manual_options, not state.auto_outline_color, fill="x")
         colors = (state.text_color, state.outline_color)
@@ -676,7 +666,6 @@ class SettingsPanel:
         self.window.lift()
         self.state_model.settings_visible = True
         self._defer(lambda: theme.native_chrome(self.window))
-        self.refresh_reader()
         self._defer(self._fit_into_workarea)
         # geometry()/deiconify() are asynchronous WM requests. The idle pass
         # can still see the old position, before the saved geometry is applied.
@@ -704,8 +693,6 @@ class SettingsPanel:
                 return
             if self._on_hide is not None:
                 self._on_hide()
-            if self.reader:
-                self.reader.clear()
             self.hints.dismiss()
             if self.window.state() == "normal" and self.window.winfo_width() > 1 and self.window.winfo_height() > 1:
                 self.last_geometry = str(self.window.geometry())

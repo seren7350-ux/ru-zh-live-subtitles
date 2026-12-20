@@ -9,8 +9,6 @@ from ..caption_options import CaptionOptions
 from ..translation.devices import TranslationRuntime
 
 
-DEFAULT_HISTORY_LINES = 20
-DEFAULT_DISPLAY_LINES = 1
 DEFAULT_OPACITY = 0.88
 DEFAULT_CHINESE_FONT_SIZE = 34
 DEFAULT_RUSSIAN_FONT_SIZE = 20
@@ -29,19 +27,15 @@ class SubtitleEntry:
     received_at: float
     russian_latency_seconds: float | None
     chinese_latency_seconds: float | None
-    succeeded: bool = True
-    error: str | None = None
     start_seconds: float | None = None
 
 
 class SubtitleViewState:
-    """Session history, a recent window, and the independently paced display."""
+    """One paired translation, a bounded FIFO and the active recognizer text."""
 
     def __init__(
         self,
         *,
-        history_lines: int = DEFAULT_HISTORY_LINES,
-        display_lines: int = DEFAULT_DISPLAY_LINES,
         opacity: float = DEFAULT_OPACITY,
         background_opacity: float | None = None,
         text_opacity: float = 1.0,
@@ -53,16 +47,12 @@ class SubtitleViewState:
         auto_start: bool = True,
         chinese_font_size: int = DEFAULT_CHINESE_FONT_SIZE,
         russian_font_size: int = DEFAULT_RUSSIAN_FONT_SIZE,
-        show_russian: bool = True,
+        show_russian: bool = False,
         topmost: bool = True,
         borderless: bool = True,
         position: str = "bottom",
         captions: CaptionOptions | None = None,
     ) -> None:
-        if not 1 <= history_lines <= 100:
-            raise ValueError("History lines must be between 1 and 100.")
-        if display_lines != 1:
-            raise ValueError("Display lines must be 1 (one current bilingual subtitle).")
         if background_opacity is not None:
             opacity = background_opacity
         if not 0.0 <= opacity <= 1.0:
@@ -75,9 +65,7 @@ class SubtitleViewState:
             raise ValueError("Russian font size must be between 10 and 48.")
         if position not in POSITION_PRESETS:
             raise ValueError(f"Position must be one of: {', '.join(POSITION_PRESETS)}.")
-        self.history_lines = history_lines
         self.ui_language = "en"
-        self.display_lines = display_lines
         self.opacity = opacity
         self.text_opacity = text_opacity
         self.text_outline = text_outline
@@ -97,7 +85,6 @@ class SubtitleViewState:
         self.borderless = borderless
         self.position = position
         self.status = "Ready"
-        self._session_ended = False
         self.settings_visible = False
         self.listening = False
         self.preparing = False
@@ -105,56 +92,13 @@ class SubtitleViewState:
         self.latest_error = ""
         self.srt_path = ""
         self.srt_error = ""
-        self._entries: list[SubtitleEntry] = []
-        self.revision = 0
-        self.cleared_at = 0
         self._last_translation = 0
         self._last_source = 0
         self._cleared_through = 0
         self._source = ""
         self.preview = ""
-        # Embedders of the original single-line view keep their defaults.
-        # The desktop entry point passes the new or migrated preferences.
-        self.reading = ReadingQueue(retain_current=True, options=captions)
-        self._frozen_source: tuple[int, str, bool] | None = None
-        self.display_wait = 0.
-
-    @property
-    def captions(self) -> CaptionOptions:
-        return self.reading.options
-
-    @captions.setter
-    def captions(self, value: CaptionOptions) -> None:
-        self.reading.options = value
-
-    def pause_display(self, paused: bool, now: float) -> None:
-        if paused and not self.reading.paused:
-            pair = self._final_pair
-            self._frozen_source = (pair.index, pair.russian_text, False) if pair else self.live_source
-        elif not paused:
-            self._frozen_source = None
-        self.reading.set_paused(paused, now)
-
-    def go_live(self, now: float) -> None:
-        self.pause_display(False, now)
-        self.reading.jump_requested = bool(self.reading.pending)
-
-    @property
-    def live_source(self) -> tuple[int, str, bool]:
-        if self._frozen_source is not None:
-            return self._frozen_source
-        return self._last_source + int(bool(self.preview)), self.preview or self._source, bool(self.preview)
-
-    @property
-    def aligned(self) -> bool:
-        return self.captions.aligned or self._final_pair is not None
-
-    @property
-    def preview_line(self) -> str:
-        if not self.captions.aligned or not self.captions.separate_preview or self._final_pair:
-            return ""
-        index, text, _ = self.live_source
-        return text if not self.reading.current or index > self.reading.current.index else ""
+        self.captions = captions or CaptionOptions()
+        self.reading = ReadingQueue()
 
     @property
     def background_opacity(self) -> float:
@@ -181,34 +125,12 @@ class SubtitleViewState:
         return "#000000" if black_contrast >= white_contrast else "#ffffff"
 
     @property
-    def entries(self) -> tuple[SubtitleEntry, ...]:
-        return tuple(self._entries[-self.history_lines:])
-
-    @property
-    def session_entries(self) -> tuple[SubtitleEntry, ...]:
-        return tuple(self._entries)
-
-    @property
-    def session_count(self) -> int:
-        return len(self._entries)
-
-    @property
-    def visible_entries(self) -> tuple[SubtitleEntry, ...]:
-        return (self.reading.current,) if self.reading.current else ()
-
-    @property
     def russian_line(self) -> str:
-        if self.aligned:
-            return self.reading.current.russian_text if self.reading.current else ""
-        return self.live_source[1]
-
-    @property
-    def _final_pair(self) -> SubtitleEntry | None:
-        # A trailing preview or failed translation may be ahead of the last
-        # bilingual cue. Keep the live source until queued translations drain.
-        if self._session_ended and not self.reading.pending and not self.reading.paused:
-            return self.reading.current
-        return None
+        # Give immediate feedback before the first translation. Thereafter
+        # never pair a new partial with an older Chinese page.
+        if self.reading.current:
+            return self.reading.current.russian_text
+        return self.preview or self._source
 
     @property
     def chinese_line(self) -> str:
@@ -217,10 +139,9 @@ class SubtitleViewState:
     @property
     def visible_ids(self) -> tuple[int, int]:
         shown = self.reading.current
-        chinese = shown.index if shown else 0
-        if self.aligned:
-            return chinese, chinese
-        return self.live_source[0], chinese
+        if shown:
+            return shown.index, shown.index
+        return (self._last_source + int(bool(self.preview)) if self.russian_line else 0), 0
 
     def confirm_source(self, index: int, text: str) -> bool:
         if index <= self._last_source:
@@ -254,9 +175,7 @@ class SubtitleViewState:
             return True
         if entry.index > self._last_source:
             self.confirm_source(entry.index, entry.russian_text)
-        self._entries.append(entry)
-        self.revision += 1
-        self.reading.pending.append(entry)
+        self.reading.append(entry)
         self.latest_error = ""
         return True
 
@@ -268,23 +187,12 @@ class SubtitleViewState:
         self.preparing = status.startswith(("Preparing", "Models ready"))
         self.listening = status.startswith("Listening")
         self.stopping = status.startswith("Stopping")
-        # A failed preflight may change a completed session's status to Ready
-        # or Model setup required. Keep its paired caption until a new session.
-        if status in ("Stopped", "Fatal error"):
-            self._session_ended = True
-        elif self.preparing or self.listening:
-            self._session_ended = False
         if not (self.preparing or self.listening):
             self.translation_runtime = None
 
     def clear(self) -> None:
         self._cleared_through = self._last_source
-        self._entries.clear()
-        self.revision += 1
-        self.cleared_at = self.revision
-        self.reading = ReadingQueue(retain_current=True, options=self.captions)
-        self._frozen_source = None
-        self.display_wait = 0.
+        self.reading = ReadingQueue()
         self._source = self.preview = ""
         self.latest_error = ""
 

@@ -95,10 +95,6 @@ def _glyph(d, name):
         return combined([stroke(circle(12, 12, 9.8)),
                          path((5.7, 12), (8.6, 12), (10.6, 7.3), (13.5, 16.7),
                               (15.6, 12), (18.4, 12), thickness=1.7)])
-    if name == "history":
-        return combined([np.maximum(stroke(circle(12.2, 12.2, 9)), np.minimum(4 - x, y - 9)),
-                         path((2.5, 4.4), (2.5, 9.4), (7.5, 9.4)),
-                         path((12, 7), (12, 12.6), (15.8, 15))])
     if name == "settings":
         angle = np.arctan2(y - 12, x - 12)
         radius = 8.25 + np.clip(1.7 * np.cos(angle * 8), -1.0, 1.0)
@@ -111,8 +107,6 @@ def _glyph(d, name):
                          path((9, 15), (3, 21))])
     if name == "play":
         return np.maximum(6 - x, (x - 20 + 1.65 * np.abs(y - 12)) / 1.93) - 0.8
-    if name == "pause":
-        return np.minimum(box(5, 4, 10, 20, 1.6), box(14, 4, 19, 20, 1.6))
     if name == "stop":
         return box(4, 4, 20, 20, 3.4)
     if name == "close":
@@ -128,11 +122,6 @@ def _glyph(d, name):
     if name == "keyboard":
         return combined([stroke(box(1.5, 5, 22.5, 19, 3)), path((8, 15.6), (16, 15.6))]
                         + [circle(i, j, 1) for i in (5.5, 9.8, 14.2, 18.5) for j in (9, 12.3)])
-    if name == "copy":
-        return combined([stroke(box(8, 8, 21, 21.5, 2.8)), path((4.8, 16), (3, 14.4), (3, 5),
-                         (5.2, 2.7), (14.4, 2.7), (16, 4.5))])
-    if name == "search":
-        return np.minimum(stroke(circle(10.2, 10.2, 7.2)), path((15.5, 15.5), (21, 21), thickness=2.4))
     if name == "globe":
         return combined([stroke(circle(12, 12, 9.5)), path((3, 12), (21, 12)),
                          stroke(np.hypot((x - 12) * 2.25, y - 12) - 9.5) - 0.5])

@@ -507,15 +507,16 @@ def test_renderer_displays_scheduled_caption_and_normalizes_line_breaks() -> Non
         root, status_widget=widgets[0], russian_widget=widgets[1],
         chinese_widget=widgets[2], error_widget=widgets[3],
     )
-    state = SubtitleViewState(history_lines=5)
+    state = SubtitleViewState(show_russian=True)
     state.add_subtitle(SubtitleEntry(1, "Previous Russian", "上一条中文", 0.0, 0.1, 0.2))
     state.add_subtitle(SubtitleEntry(2, "Русский\r\nтекст", "中文\n字幕", 0.0, 0.1, 0.2))
     state.reading.advance(0)
     renderer.render(state)
-    assert widgets[1].options["text"] == "Русский текст"
+    assert widgets[1].options["text"] == "Previous Russian"
     assert widgets[2].options["text"] == "上一条中文"
     state.reading.advance(2)
     renderer.render(state)
+    assert widgets[1].options["text"] == "Русский текст"
     assert widgets[2].options["text"] == "中文 字幕"
 
 
@@ -685,6 +686,7 @@ def test_input_page_shows_failure_detail_and_clears_it_on_retry():
 
 def test_settings_language_switch_round_trip_preserves_subtitle_options():
     panel, _root, _tk, _calls = build_panel()
+    panel.state_model.show_russian = True
     for index, language, start in ((1, "zh", "开始"), (2, "ru", "Начать"), (0, "en", "Start")):
         panel.language_selector.current(index)
         panel._change_language()

@@ -55,10 +55,8 @@ def validated(values: Any) -> dict[str, Any]:
 class Preferences:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or user_data_directory() / "preferences.json"
-        self.existing = False
 
     def load(self) -> dict[str, Any]:
-        self.existing = False
         try:
             document = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
@@ -70,7 +68,6 @@ class Preferences:
             raise ValueError("Unsupported preferences format")
         if not isinstance(document.get("preferences"), dict):
             raise ValueError("Invalid preferences object")
-        self.existing = True
         return validated(document["preferences"])
 
     def save(self, values: dict[str, Any]) -> None:

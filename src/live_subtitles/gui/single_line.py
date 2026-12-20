@@ -11,7 +11,6 @@ from typing import Any, Callable
 from ..caption_options import CaptionOptions
 from .pagination import Page, paginate
 from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
-from .reading import CATCHUP_RATE, NORMAL_RATE, WAIT_LIMIT, reading_seconds, reading_units
 
 
 def single_line_text(text: str) -> str:
@@ -70,39 +69,30 @@ class SingleLineSubtitleView:
         ]
         self._texts = ("", "")
         self._cue_ids = (0, 0)
-        # Row 0 is the main source, 1 and 2 are Chinese and 3 is the
-        # optional smaller preview above an aligned pair.
-        self._visible = ["", "", "", ""]
-        self._options = CaptionOptions().for_mode("reading")
-        self._extra_preview = False
+        self._visible = ["", "", ""]
+        self._options = CaptionOptions()
         self._pages: tuple[Page, ...] = ()
         self.page_index = 0
         self._anchor = 0
         self._page_key: tuple[object, ...] | None = None
-        self._paused_at: float | None = None
         self._requested_sizes = (20, 34)
         self.effective_russian_font_size = 20
         self.effective_chinese_font_size = 34
-        self._show_russian = True
+        self._show_russian = False
         self._text_opacity = 1.0
         self._text_outline = False
-        self._text_colors = (DEFAULT_RUSSIAN_COLOR, DEFAULT_CHINESE_COLOR,
-                             DEFAULT_CHINESE_COLOR, DEFAULT_RUSSIAN_COLOR)
+        self._text_colors = (DEFAULT_RUSSIAN_COLOR, DEFAULT_CHINESE_COLOR, DEFAULT_CHINESE_COLOR)
         self._outline_color = DEFAULT_OUTLINE_COLOR
         self._outline_groups: dict[int, list[tuple[int, int, int]]] = {}
         self._signature: tuple[object, ...] | None = None
         self._size = (0, 0)
         self._requested_height = 0
-        self._rows: list[_Line | None] = [None] * 4
-        self._tops = [0.] * 4
+        self._rows: list[_Line | None] = [None] * 3
+        self._tops = [0.] * 3
         self._bands: dict[int, tuple[int, int]] = {}
         self._destroyed = False
         self._timer: str | None = None
-        self._started_at = [0.] * 4
-        self._units = 0.
-        self._normal = self._fast = 1.5
-        self._waiting_since: float | None = None
-        self._tail_since: float | None = None
+        self._source_started = 0.
         self.canvas.bind("<Configure>", self._on_configure)
         self.canvas.bind("<Destroy>", self._on_destroy)
         if self._layer is not None:
@@ -177,85 +167,41 @@ class SingleLineSubtitleView:
         show_russian: bool,
         russian_font_size: int,
         chinese_font_size: int,
-        waiting: bool = False,
         text_opacity: float = 1.0,
         text_outline: bool = False,
         text_color: str | None = None,
         outline_color: str = DEFAULT_OUTLINE_COLOR,
         options: CaptionOptions | None = None,
-        extra_preview: str = "",
-        dim_source: bool = False,
-        paused: bool = False,
     ) -> bool:
-        options = options or CaptionOptions().for_mode("reading")
-        extra = show_russian and options.aligned and options.separate_preview
-        extra_preview = single_line_text(extra_preview) if extra else ""
-        now = self._clock()
-        if paused and self._paused_at is None:
-            self._paused_at = now
-            self._cancel_animation()
-        elif not paused and self._paused_at is not None:
-            shift = now - self._paused_at
-            self._started_at = [start + shift for start in self._started_at]
-            if self._waiting_since is not None:
-                self._waiting_since += shift
-            if self._tail_since is not None:
-                self._tail_since += shift
-            self._paused_at = None
-        if self._paused_at is not None:
-            now = self._paused_at
+        options = options or CaptionOptions()
         texts = (single_line_text(russian) if show_russian else "", single_line_text(chinese))
         cue_ids = (cue_ids[0] if show_russian else 0, cue_ids[1])
-        signature = (
-            cue_ids, texts, show_russian,
-            int(russian_font_size), int(chinese_font_size),
-            float(text_opacity), bool(text_outline), text_color, outline_color,
-            options, extra_preview, dim_source, paused,
-        )
-        if self._options.paginated and not options.paginated:
-            self._started_at[1] = now
-            self._tail_since = self._waiting_since = None
-        if (texts[1], cue_ids[1]) != (self._texts[1], self._cue_ids[1]):
-            self._tail_since = self._waiting_since = None
-            self._anchor = 0
-            self._page_key = None
-        if waiting and self._waiting_since is None and options.adaptive:
-            self._waiting_since = now
-        if not options.adaptive:
-            self._waiting_since = None
+        sizes = (int(russian_font_size), int(chinese_font_size))
+        style = (show_russian, sizes, text_opacity, text_outline, text_color, outline_color, options.layout)
+        signature = (cue_ids, texts, style)
         if signature == self._signature:
             return False
-        sizes = (int(russian_font_size), int(chinese_font_size))
         fit = (self._signature is None or show_russian != self._show_russian
                or sizes != self._requested_sizes or text_outline != self._text_outline
-               or options.layout != self._options.layout or extra != self._extra_preview
-               or options.paginated != self._options.paginated)
-        restyle = self._signature is None or signature[2:10] != self._signature[2:10]
+               or options.layout != self._options.layout)
+        restyle = self._signature is None or self._signature[2] != style
         self._signature = signature
         changed = [i for i in range(2) if (texts[i], cue_ids[i]) != (self._texts[i], self._cue_ids[i])]
-        if texts[1] != self._texts[1]:
-            self._units = reading_units(texts[1])
-        if extra_preview != self._visible[3]:
-            if not self._visible[3] or not extra_preview.startswith(self._visible[3] + " "):
-                self._started_at[3] = now
-            changed.append(3)
-        for index, (old, new) in enumerate(zip(self._texts, texts)):
-            grows = index == 0 and old and new.startswith(old + " ")
-            if cue_ids[index] != self._cue_ids[index] or (old != new and not grows):
-                self._started_at[index] = now
+        if 1 in changed:
+            self._anchor = 0
+            self._page_key = None
+        if 0 in changed and (cue_ids[0] != self._cue_ids[0] or not texts[0].startswith(self._texts[0] + " ")):
+            self._source_started = self._clock()
         self._texts = texts
-        self._visible[0], self._visible[3] = texts[0], extra_preview
-        self._options, self._extra_preview = options, extra
+        self._visible[0] = texts[0]
+        self._options = options
         self._cue_ids = cue_ids
         self._show_russian = show_russian
         self._text_opacity = min(1.0, max(0.0, float(text_opacity)))
         self._text_outline = bool(text_outline)
         source = text_color or DEFAULT_RUSSIAN_COLOR
         target = text_color or DEFAULT_CHINESE_COLOR
-        muted = "#" + "".join(f"{round(int(source[i:i+2], 16) * .78):02x}" for i in (1, 3, 5))
-        if self._text_colors[0] != (muted if dim_source else source) and 0 not in changed:
-            changed.append(0)
-        self._text_colors = (muted if dim_source else source, target, target, muted)
+        self._text_colors = (source, target, target)
         self._outline_color = outline_color
         self._requested_sizes = sizes
         if fit:
@@ -267,10 +213,7 @@ class SingleLineSubtitleView:
                     changed.append(2)
             if restyle:
                 changed = list(range(len(self._items)))
-            if changed:
-                self._update_rows(changed)
-            else:
-                self._frame(tuple(range(len(self._items))), content=True)
+            self._update_rows(changed)
         return True
 
     @property
@@ -291,7 +234,7 @@ class SingleLineSubtitleView:
 
     @staticmethod
     def _sizes(ru: int, zh: int) -> tuple[int, ...]:
-        return ru, zh, zh, max(8, round(ru * .76))
+        return ru, zh, zh
 
     def _heights(self, sizes: tuple[int, int], order: list[int]) -> dict[int, int]:
         points = self._sizes(*sizes)
@@ -330,7 +273,7 @@ class SingleLineSubtitleView:
         self._visible[2] = lines[1] if len(lines) > 1 else ""
 
     def next_page(self) -> None:
-        if self.has_next_page and self._paused_at is None:
+        if self.has_next_page:
             self.page_index += 1
             self._anchor = self._pages[self.page_index].start
             self._select_page()
@@ -339,7 +282,7 @@ class SingleLineSubtitleView:
     def _reflow(self) -> None:
         width = self._size[0] - self.PADDING * 2
         size = self.effective_chinese_font_size
-        key = (width, size, self._options.layout, self._options.paginated, self._text_outline)
+        key = (width, size, self._options.layout, self._text_outline)
         if self._page_key == key:
             return
         self._page_key = key
@@ -350,7 +293,7 @@ class SingleLineSubtitleView:
             return right - left
 
         rows = 2 if self._options.layout == "double" else 1
-        self._pages = paginate(self._texts[1], width, rows, measure) if self._options.paginated else ()
+        self._pages = paginate(self._texts[1], width, rows, measure)
         self.page_index = next((i for i, page in enumerate(self._pages) if page.end > self._anchor), 0)
         self._select_page()
 
@@ -358,7 +301,7 @@ class SingleLineSubtitleView:
         """Fit the enabled language slots only when the viewport or style changes."""
         if self._destroyed:
             return
-        order = ([3] if self._extra_preview else []) + ([0] if self._show_russian else []) + [1]
+        order = ([0] if self._show_russian else []) + [1]
         if self._options.layout == "double":
             order.append(2)
         while len(self._items) <= max(order):
@@ -401,8 +344,6 @@ class SingleLineSubtitleView:
             left, top, right, _ = self._bounds(i, self._visible[i], sizes[i])
             text_width = right - left
             overflow = max(0, text_width - (width - 2 * self.PADDING))
-            if i in (1, 2) and self._options.paginated:
-                overflow = 0
             x = self.PADDING if overflow else (width - text_width) / 2
             y = self._tops[i] - top
             if i == 1 and 2 in self._bands and not self._visible[2]:
@@ -426,76 +367,35 @@ class SingleLineSubtitleView:
         self._frame(changed, content=True)
 
     @property
-    def scroll_screens(self) -> float:
-        row = self._rows[1]
-        return row.overflow / max(1, self._size[0] - self.PADDING * 2) if row else 0.
-
-    def chinese_finished(self) -> bool:
-        """A delayed animation frame must not cost the reader the last characters."""
-        row = self._rows[1]
-        if not row or not row.overflow or not self._text_opacity:
-            return True
-        now = self._paused_at if self._paused_at is not None else self._clock()
-        return self._tail_since is not None and now - self._tail_since >= 0.45
-
-    def _motion(self, i: int, row: _Line, now: float) -> tuple[float, bool]:
-        if not row.overflow or not self._text_opacity:
-            return 0.0, False
-        elapsed = max(0.0, now - self._started_at[i])
-        travel = row.overflow / self.SPEED
-        pause = self.PAUSE
-        if i == 1:
-            pause = min(pause, self._fast / 4)
-            travel = min(travel, self._normal - pause - 0.55)
-            phase = elapsed
-            if self._waiting_since is not None:
-                # Change only the remaining journey. Never jump to a new offset.
-                queued = self._waiting_since - self._started_at[i]
-                if queued <= 0:
-                    travel = min(travel, self._fast - pause - 0.55)
-                else:
-                    switch = max(pause, queued)
-                    remaining = pause + travel - switch
-                    budget = queued + WAIT_LIMIT - 0.55 - switch
-                    if remaining > budget and elapsed > switch:
-                        fastest = remaining / travel * (self._fast - pause - 0.55)
-                        phase = switch + (elapsed - switch) * remaining / max(fastest, budget)
-        else:
-            phase = elapsed % (travel + pause * 2)
-        offset = min(row.overflow, max(0.0, phase - pause) * row.overflow / travel)
-        return offset, i in (0, 3) or phase < pause + travel
+    def chinese_overflow(self) -> bool:
+        return any(row is not None and row.overflow > 0 for row in self._rows[1:])
 
     def _frame(self, changed: tuple[int, ...] | list[int], *, content: bool) -> None:
-        now = self._paused_at if self._paused_at is not None else self._clock()
-        if content:
-            hold = self._options.min_hold
-            self._normal = reading_seconds(self._units, NORMAL_RATE, hold, scroll_screens=self.scroll_screens)
-            self._fast = reading_seconds(self._units, CATCHUP_RATE, hold, scroll_screens=self.scroll_screens)
-        animate = False
+        # Chinese pages stay still. Only an optional, over-wide source row moves.
+        source = self._rows[0]
+        animate = bool(source and source.overflow and self._text_opacity)
         for i, row in enumerate(self._rows):
             if row is None:
                 continue
-            offset, moving = self._motion(i, row, now)
-            animate |= moving or (i not in changed and row.offset != offset)
             if i not in changed:
                 continue
+            offset = 0.
+            if i == 0 and animate:
+                elapsed = max(0., self._clock() - self._source_started)
+                phase = elapsed % (row.overflow / self.SPEED + 2 * self.PAUSE)
+                offset = min(row.overflow, max(0., phase - self.PAUSE) * self.SPEED)
             if self._layer is None and (content or row.offset != offset):
                 self.canvas.coords(row.item, row.origin_x - offset, row.origin_y)
                 for item, dx, dy in self._outline_groups.get(row.item, ()):
                     self.canvas.coords(item, row.origin_x - offset + dx, row.origin_y + dy)
             row.offset = offset
-            if i == 1:
-                if moving:
-                    self._tail_since = None
-                elif self._tail_since is None:
-                    self._tail_since = now
         if self._layer is not None:
             offsets = tuple(round(row.offset) for row in self._lines)
             if content:
                 self._present(offsets)
             else:
                 self._layer.move_offsets(offsets)
-        if animate and self._timer is None and self._paused_at is None:
+        if animate and self._timer is None:
             self._timer = self.canvas.after(self.FRAME_MS, self._tick)
         elif not animate:
             self._cancel_animation()
@@ -520,4 +420,4 @@ class SingleLineSubtitleView:
     def _tick(self) -> None:
         self._timer = None
         if not self._destroyed:
-            self._frame(tuple(range(len(self._items))), content=False)
+            self._frame((0,), content=False)

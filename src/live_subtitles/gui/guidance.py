@@ -1,13 +1,13 @@
 """Nonblocking, context-specific help for the overlay and its controls."""
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
 from . import artwork
 from . import settings_theme as theme
 from .i18n import translate
-from .recent import elapsed_label
 from .state import SRT_SKIPPED
 from .workarea import fit_rectangle, work_area
 
@@ -88,6 +88,15 @@ def issue_action(state):
     if state.srt_error:
         return "Captions could not be saved", "More"
     return "", ""
+
+
+def elapsed_label(seconds: float | None) -> str:
+    if seconds is None or not math.isfinite(seconds) or seconds < 0:
+        return ""
+    minutes, seconds_part = divmod(int(seconds), 60)
+    hours, minutes_part = divmod(minutes, 60)
+    prefix = f"{hours}:" if hours else ""
+    return f"{prefix}{minutes_part:02d}:{seconds_part:02d}"
 
 
 class SessionClock:

@@ -21,10 +21,9 @@ def test_event_is_immutable() -> None:
 
 def test_state_defaults_and_status_flags() -> None:
     state = SubtitleViewState()
-    assert state.history_lines == 20
-    assert state.display_lines == 1
+    assert state.captions.layout == 'double' and state.auto_start
     assert state.opacity == 0.88
-    assert state.show_russian and state.topmost and state.borderless
+    assert not state.show_russian and state.topmost and state.borderless
     assert state.position == "bottom"
     assert not state.settings_visible
     assert not state.stopping
@@ -35,29 +34,30 @@ def test_state_defaults_and_status_flags() -> None:
     assert state.listening and not state.preparing
 
 
-def test_history_is_bounded_but_waiting_cues_survive_history_eviction() -> None:
-    state = SubtitleViewState(history_lines=3)
+def test_pending_cues_display_in_order_and_release_after_use() -> None:
+    state = SubtitleViewState()
     for index in range(1, 6):
         assert state.add_subtitle(entry(index))
-    assert [item.index for item in state.entries] == [3, 4, 5]
+    assert [item.index for item in state.reading.pending] == [1, 2, 3, 4, 5]
     for index in range(1, 6):
         state.reading.advance(index * 3.0)
-        assert [item.index for item in state.visible_entries] == [index]
+        assert state.reading.current == entry(index)
+        assert len(state.reading.pending) == 5 - index
 
 
 def test_duplicate_index_is_ignored() -> None:
     state = SubtitleViewState()
     assert state.add_subtitle(entry(1))
     assert not state.add_subtitle(entry(1))
-    assert len(state.entries) == 1
+    assert len(state.reading.pending) == 1
 
 
-def test_standalone_queue_still_drains_but_overlay_holds_until_replacement():
+def test_last_pair_stays_on_screen_until_replaced_or_cleared():
     queue = ReadingQueue()
     queue.pending.append(entry(1))
     assert queue.advance(1.) == entry(1)
     assert queue.advance(5.49) is None and queue.current == entry(1)
-    assert queue.advance(5.5) is None and queue.current is None
+    assert queue.advance(5.5) is None and queue.current == entry(1)
 
     state = SubtitleViewState()
     for reset in (state.clear, state.begin_session):
@@ -70,7 +70,7 @@ def test_standalone_queue_still_drains_but_overlay_holds_until_replacement():
         assert queue.advance(3600.) == entry(2)
 
 
-@pytest.mark.parametrize("size,hold", [(3, 1.5), (30, 3.55)])
+@pytest.mark.parametrize("size,hold", [(3, 1.5), (30, 2.0)])
 def test_waiting_translation_cannot_skip_minimum_reading_time(size, hold):
     queue = SubtitleViewState().reading
     queue.pending.append(SubtitleEntry(1, "ru", "字" * size, 0., .1, .2))
@@ -106,7 +106,7 @@ def test_clear_removes_only_in_memory_text_and_error() -> None:
     state.add_subtitle(entry(1))
     state.set_segment_error("failure")
     state.clear()
-    assert state.entries == ()
+    assert not state.reading.pending and not state.reading.current
     assert state.latest_error == ""
     assert state.status == "Ready"
 
@@ -114,10 +114,6 @@ def test_clear_removes_only_in_memory_text_and_error() -> None:
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"history_lines": 0}, "History"),
-        ({"history_lines": 101}, "History"),
-        ({"display_lines": 0}, "Display"),
-        ({"display_lines": 2}, "Display"),
         ({"opacity": -0.01}, "opacity"),
         ({"opacity": 1.01}, "opacity"),
         ({"text_opacity": -0.01}, "opacity"),
@@ -135,7 +131,8 @@ def test_segment_error_does_not_replace_successful_subtitle() -> None:
     state = SubtitleViewState()
     state.add_subtitle(entry(1))
     state.set_segment_error("Segment 2: translation failed")
-    assert state.entries == (entry(1),)
+    assert state.reading.advance(1.) == entry(1)
+    assert state.chinese_line == 'zh-1'
     assert "translation failed" in state.latest_error
 
 

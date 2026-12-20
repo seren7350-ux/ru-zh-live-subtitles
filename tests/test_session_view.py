@@ -17,7 +17,7 @@ def test_early_confirmation_does_not_rewind_the_visible_russian_sentence():
                                closing=False, fatal_message="")
     assert state.russian_line == "Уже началась"
     assert state.visible_ids == (2, 0)
-    assert not state.entries
+    assert not state.reading.pending
 
 
 def test_cancel_ignores_late_listening_until_worker_exits():
@@ -45,7 +45,7 @@ def test_fatal_tail_caption_is_saved_once_without_erasing_failure():
         assert state.status == "Fatal error"
         assert state.latest_error == "worker died"
     state.reading.advance(1)
-    assert state.visible_entries[0].chinese_text == "你好"
+    assert state.chinese_line == "你好"
 
 
 def test_backend_lifecycle_and_late_messages_during_cancel():

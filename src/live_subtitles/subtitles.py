@@ -148,12 +148,12 @@ class CaptionArchive:
             on_failure(True)
 
     def save(self, index: int, start: float | None, end: float | None,
-             russian: str, chinese: str | None = None) -> None:
+             russian: str, chinese: str | None = None) -> bool:
         target = self.source if chinese is None else self.bilingual
         if target is None:
-            return
+            return False
         try:
-            target.append(index, start, end, russian, chinese or "")
+            return target.append(index, start, end, russian, chinese or "")
         except ValueError:
             # Validation happens before opening the file. Only this cue is bad.
             diagnostic_logger().warning("Skipped invalid SRT cue; segment=%d source_only=%s",
@@ -166,3 +166,4 @@ class CaptionArchive:
             else:
                 self.bilingual = None
             self.on_failure(chinese is None)
+        return False

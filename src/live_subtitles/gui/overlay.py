@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -14,7 +13,7 @@ from .runtime_view import runtime_label
 from .i18n import translate
 from .settings_panel import MicrophonePanelCallbacks, ModelPanelCallbacks, SettingsPanel
 from .workarea import window_placement
-from .commands import bind_caption_commands, bind_start_stop
+from .commands import bind_start_stop
 from .window_coordinator import WindowCoordinator
 from .state import SubtitleViewState
 from .single_line import SingleLineSubtitleView, single_line_text
@@ -174,29 +173,19 @@ class OverlayRenderer:
         self.render_captions(state)
 
     def render_captions(self, state: SubtitleViewState) -> None:
-        show_source = state.show_russian or state.captions.mode == "study"
-        russian = state.russian_line if show_source else ""
+        russian = state.russian_line if state.show_russian else ""
         chinese = state.chinese_line
-        preview = state.preview_line if show_source else ""
-        source, target = state.visible_ids
-        dim = bool(russian and not state.aligned and (source != target or state.live_source[2]))
-        if (dim or preview) and state.captions.preview_label:
-            label = translate("Recognizing" if state.live_source[2] else "Translating", state.ui_language)
-            if preview:
-                preview = f"{label} · {preview}"
-            elif self.subtitle_view is not None:
-                russian = f"{label} · {russian}"
         if self.stage is not None:
             self.stage.set_presence(bool(
                 state.toolbar_visible and state.opacity and state.text_opacity and
-                not russian and not chinese and not preview and not state.entries
+                not russian and not chinese and not state.reading.pending and
+                (not state.listening or not state.russian_line or bool(state.latest_error))
             ))
         if self.subtitle_view is not None:
             self.subtitle_view.render_lines(
                 russian, chinese, cue_ids=state.visible_ids,
-                waiting=bool(state.reading.pending),
-                show_russian=show_source,
-                options=state.captions, extra_preview=preview, dim_source=dim, paused=state.reading.paused,
+                show_russian=state.show_russian,
+                options=state.captions,
                 russian_font_size=state.russian_font_size,
                 chinese_font_size=state.chinese_font_size,
                 text_opacity=state.text_opacity,
@@ -312,15 +301,16 @@ class SubtitleOverlay:
         self.runtime_button = ui.button(self.actions, "", lambda: self._show_page("Diagnostics"),
                                         kind="quiet", base=theme.BAR, small=True)
         self.hints.bind(self.runtime_button, lambda: runtime_label(state.translation_runtime, state.ui_language))
-        self.recent_button = self._control_button("Recent captions", self.show_recent, "history")
+        self.russian_button = ui.button(self.actions, "RU", self.toggle_russian,
+                                        kind="tool", base=theme.BAR)
+        self.russian_button.pack(side="left", padx=px(2))
+        self.hints.bind(self.russian_button, lambda: "Hide Russian" if state.show_russian else "Show Russian")
         self.pin_button = self._control_button("Pinned", self.toggle_topmost, "pin")
         self.settings_button = self._control_button("Settings", self.toggle_settings_panel, "settings")
         self.more_button = self._control_button("More", self._show_more, "more")
         self._tool_sizes: tuple | None = None
         self._compact_tools = False
         self._status_text = ""
-        self.display_clock = time.perf_counter
-        self.on_jump: Callable[[], None] | None = None
         self.control_bar.bind("<Configure>", self._fit_toolbar)
         self.status = tk.Label(self.control_bar, background=theme.BAR, foreground=theme.MUTED,
                                padx=0, pady=0, anchor="w", font=ui.small)
@@ -338,13 +328,6 @@ class SubtitleOverlay:
                                       kind="quiet", base=theme.BAR, glyph="mic", small=True)
         self.input_button.pack(side="left")
         self.hints.bind(self.input_button, self._device_name)
-        self.pause_button = ui.button(self.actions, "Pause display", lambda: self.caption_action("pause"),
-                                      glyph="pause", kind="tool", base=theme.BAR, icon_only=True)
-        self.hints.bind(self.pause_button, shortcut="F9")
-        self.caption_button = ui.button(self.control_bar, "", self._caption_button_action,
-                                        kind="link", base=theme.BAR, small=True)
-        self.hints.bind(self.caption_button, self._caption_hint)
-        self._caption_status: tuple | None = None
         self.more_menu = tk.Menu(root, tearoff=False, background=theme.CARD,
                                  foreground=theme.TEXT, activebackground=theme.SELECTED,
                                  activeforeground=theme.TEXT, borderwidth=0, font=ui.body)
@@ -383,20 +366,13 @@ class SubtitleOverlay:
         menu = self.more_menu
         menu.delete(0, "end")
         if self._compact_tools:
-            menu.add_command(label=tr("Recent captions"), accelerator="Ctrl+F", command=self.show_recent)
+            menu.add_command(label=tr("Hide Russian" if self.state.show_russian else "Show Russian"),
+                             command=self.toggle_russian)
             menu.add_command(label=tr("Unpin" if self.state.topmost else "Always on top"),
                              command=self.toggle_topmost)
             menu.add_separator()
         menu.add_command(label=tr("Clear display"), accelerator="Ctrl+L", command=self.on_clear)
         menu.add_separator()
-        if self.running or self.state.reading.current or self.state.reading.paused:
-            menu.add_command(label=tr("Resume display" if self.state.reading.paused else "Pause display"),
-                             accelerator="F9", command=lambda: self.caption_action("pause"))
-            menu.add_command(label=tr("Go live"), accelerator="F10", command=lambda: self.caption_action("latest"))
-            menu.add_separator()
-        if self._compact_tools:
-            menu.add_command(label=tr("Caption behaviour"), command=lambda: self._show_page("Behaviour"))
-            menu.add_separator()
         menu.add_command(label=tr("Exit application"), accelerator="Ctrl+Q", command=self.on_exit)
         try:
             self.more_menu.tk_popup(self.more_button.winfo_rootx(),
@@ -412,108 +388,11 @@ class SubtitleOverlay:
         if text == "Pinned":
             self.hints.bind(button, lambda: "Unpin" if self.state.topmost else "Always on top")
         else:
-            self.hints.bind(button, shortcut={"Recent captions": "Ctrl+F", "Settings": "Ctrl+,"}.get(text, ""))
+            self.hints.bind(button, shortcut="Ctrl+," if text == "Settings" else "")
         return button
 
     def _fit_toolbar(self, event: Any) -> None:
         self._size_tools(event.width)
-        self._sync_caption_controls(event.width)
-
-    def caption_action(self, action: str) -> None:
-        if self.closing:
-            return
-        if action == "pause":
-            self.state.pause_display(not self.state.reading.paused, self.display_clock())
-        elif action == "latest":
-            self.state.go_live(self.display_clock())
-            if self.state.reading.jump_requested and self.on_jump is not None:
-                self.on_jump()
-                return
-        else:
-            self.state.captions = self.state.captions.for_mode(action)
-        self.render()
-
-    def _show_jump(self) -> bool:
-        state = self.state
-        return bool(state.reading.pending and state.captions.backlog_hint and
-                    (state.reading.paused or state.display_wait >= 1.))
-
-    def _caption_button_action(self) -> None:
-        if self._show_jump():
-            self.caption_action("latest")
-        elif self.state.reading.paused:
-            self.caption_action("pause")
-        else:
-            self._show_page("Behaviour")
-
-    def _caption_hint(self) -> str:
-        state = self.state
-        if self._show_jump():
-            return translate("{seconds:.1f}s behind · {count} pending · Go live", state.ui_language).format(
-                seconds=state.display_wait, count=len(state.reading.pending)) + "    F10"
-        if state.reading.paused:
-            return translate("Resume display", state.ui_language) + "    F9"
-        return translate("Caption behaviour", state.ui_language)
-
-    def refresh_caption_controls(self) -> None:
-        if self.renderer.stage is not None:
-            self._sync_caption_controls(self.control_bar.winfo_width())
-
-    def _sync_caption_controls(self, width: int) -> None:
-        state, ui = self.state, self.ui
-        queue, view = state.reading, self.subtitle_view
-        current = queue.current
-        paused, jump = queue.paused, self._show_jump()
-        signature = (width, state.ui_language, state.captions, self.running, self.closing,
-                     paused, jump, len(queue.pending), round(state.display_wait, 1) if jump else 0,
-                     current, queue.first_shown_at, view.page_index, view.page_count, state.translation_runtime)
-        if signature == self._caption_status:
-            return
-        self._caption_status = signature
-        tr = lambda label: translate(label, state.ui_language)
-        if width >= ui.px(365) and (self.running or current or paused):
-            self.pause_button.configure(
-                text=tr("Resume display" if paused else "Pause display"),
-                image=ui.icon("play" if paused else "pause", 18, theme.ACCENT if paused else theme.TEXT),
-                style=ui.button_style("tinted" if paused else "tool", theme.BAR),
-            )
-            if not self.pause_button.winfo_manager():
-                self.pause_button.pack(side="left", before=self.recent_button, padx=ui.px(1))
-        else:
-            self.pause_button.pack_forget()
-        label = tr(state.captions.mode.title())
-        if view.page_count > 1:
-            label += f"  {view.page_index + 1}/{view.page_count}"
-        if state.captions.show_latency and current and current.chinese_latency_seconds is not None:
-            latency = current.chinese_latency_seconds + max(0., queue.first_shown_at - current.received_at)
-            label += " · " + tr("Latency {seconds:.1f}s").format(seconds=latency)
-        if paused:
-            label = tr("Display paused")
-        if jump:
-            label = tr("{seconds:.1f}s behind · {count} pending · Go live").format(
-                seconds=state.display_wait, count=len(queue.pending))
-        # Keep the primary button, settings and device badge accessible at
-        # narrow widths. A short jump action still has a full localized hint.
-        room = width - self.actions.winfo_reqwidth() - self.start_stop_button.winfo_reqwidth() - ui.px(65)
-        if not jump and not paused:
-            room -= self.status.winfo_reqwidth() + self.time_label.winfo_reqwidth() + ui.px(16)
-        if ui.small.measure(label) > room and jump:
-            label = tr("{seconds:.1f}s · {count} · Go live").format(
-                seconds=state.display_wait, count=len(queue.pending))
-        if ui.small.measure(label) > room and jump:
-            label = tr("Go live")
-        if ui.small.measure(label) <= room and (width >= ui.px(540) or jump or paused or state.captions.show_latency):
-            self.caption_button.configure(text=label, style=ui.button_style(
-                "tinted" if jump or paused else "link", theme.BAR, small=True))
-            anchor = self.status if jump or paused else self.time_label
-            if jump or paused:
-                self.caption_button.pack(side="left", before=anchor, padx=(0, ui.px(5)))
-            elif anchor.winfo_manager():
-                self.caption_button.pack(side="left", after=anchor, padx=(ui.px(8), 0))
-            else:
-                self.caption_button.pack_forget()
-        else:
-            self.caption_button.pack_forget()
 
     def _size_tools(self, width: int) -> None:
         px = self.ui.px
@@ -525,7 +404,7 @@ class SubtitleOverlay:
             self._compact_tools = compact
             self.start_stop_button.pack_configure(padx=(px(6), px(4)) if compact else (px(12), px(10)))
             self.actions.pack_configure(padx=(px(2), px(6)) if compact else (px(4), px(10)))
-            for tool in (self.recent_button, self.pin_button):
+            for tool in (self.russian_button, self.pin_button):
                 if compact:
                     tool.pack_forget()
                 else:
@@ -537,9 +416,8 @@ class SubtitleOverlay:
                 self.time_label.pack(side="left", padx=(px(8), 0), after=self.status)
             else:
                 self.time_label.pack_forget()
-            for button in (self.recent_button, self.settings_button):
-                button.configure(compound="left" if wide else "none")
-            for button in (self.pin_button, self.recent_button, self.settings_button, self.more_button):
+            self.settings_button.configure(compound="left" if wide else "none")
+            for button in (self.pin_button, self.russian_button, self.settings_button, self.more_button):
                 button.configure(padding=px(5 if tiny else 8))
             if wide and self.microphone_callbacks is not None:
                 self.input_space.pack(side="left", fill="x", expand=True, padx=(px(14), 0))
@@ -565,7 +443,7 @@ class SubtitleOverlay:
         text = theme.fit_label(self.ui.small, self._device_text, room) if room >= self.ui.px(60) else ""
         self.input_button.configure(text=text)
 
-    def _show_page(self, page: str, *, find: bool = False) -> None:
+    def _show_page(self, page: str) -> None:
         if self.closing or self.windows.transition_pending:
             return
         panel = self._existing_settings_panel() or self._create_settings_panel(page)
@@ -573,11 +451,6 @@ class SubtitleOverlay:
         panel.show()
         if page == "Diagnostics" and panel.diagnostics:
             panel.diagnostics.reveal()
-        if find:
-            panel.find()
-
-    def show_recent(self) -> None:
-        self._show_page("Recent")
 
     def show_input(self) -> None:
         self._show_page("General")
@@ -611,13 +484,11 @@ class SubtitleOverlay:
         ):
             bind_window_lifecycle(self.root, sequence, callback)
         self.root.bind("<Control-comma>", lambda _event: self._show_page("Appearance"))
-        self.root.bind("<Control-f>", lambda _event: self._show_page("Recent", find=True))
         self.root.bind("<Control-slash>", lambda _event: self._show_page("Shortcuts"))
         self.root.bind("<Control-h>", lambda _event: self.toggle_toolbar())
         self.root.bind("<Control-q>", lambda _event: self.on_exit())
         self.root.bind("<Control-l>", lambda _event: self.on_clear())
         bind_start_stop(self.root, self._start_stop)
-        bind_caption_commands(self.root, self.caption_action)
         self.root.bind("<Escape>", lambda _event: self.hide_settings_panel())
         self.root.bind("<F11>", lambda _event: self.toggle_borderless())
         bind_caption = getattr(self.subtitle_view, "set_pointer_handlers", None)
@@ -692,7 +563,7 @@ class SubtitleOverlay:
             return
         if panel is None:
             # A new Tk Toplevel can already report "normal" before show()
-            # synchronizes the reader, window chrome and work area.
+            # synchronizes the controls, window chrome and work area.
             panel = self._create_settings_panel()
         elif self.state.opacity == 0 and hasattr(panel, "select_page"):
             panel.select_page("Appearance")
@@ -922,7 +793,7 @@ class SubtitleOverlay:
             style = ui.button_style("tinted" if runtime.accelerated else "quiet", theme.BAR, small=True)
             self.runtime_button.configure(text=text, style=style)
             if not self.runtime_button.winfo_manager():
-                first = self.settings_button if self._compact_tools else self.recent_button
+                first = self.settings_button if self._compact_tools else self.russian_button
                 self.runtime_button.pack(side="left", before=first, padx=(0, ui.px(4)))
         if state.preparing:
             self.status.configure(text=tr("Preparing..."), foreground=theme.AMBER)
@@ -939,12 +810,11 @@ class SubtitleOverlay:
                                style=ui.button_style("tinted" if state.topmost else "tool", theme.BAR),
                                image=ui.icon("pin", 19, theme.ACCENT if state.topmost else theme.TEXT))
         self.settings_button.config(text=tr("Settings"))
-        self.recent_button.config(text=tr("Recent captions"))
+        self.russian_button.config(style=ui.button_style("tinted" if state.show_russian else "tool", theme.BAR))
         self.more_button.config(text=tr("More"))
         theme.session_action(ui, self.start_stop_button, state, self.running, theme.BAR, closing=self.closing)
         self._status_text = self.status.cget("text")
         self._size_tools(self.control_bar.winfo_width())
-        self.refresh_caption_controls()
 
     def set_running(self, running: bool, *, closing: bool = False) -> None:
         snapshot = (running, closing, self.state.status, self.state.preparing, self.state.stopping,
@@ -954,11 +824,8 @@ class SubtitleOverlay:
         self.closing = closing
         if snapshot == self._session_controls:
             self.renderer.render_captions(self.state)
-            self.refresh_caption_controls()
-            if self.settings_panel is not None:
-                panel = self._existing_settings_panel()
-                if self.state.settings_visible and panel is not None and panel.is_visible():
-                    panel.refresh_reader()
+            if self.state.settings_visible:
+                self._existing_settings_panel()
         else:
             self._session_controls = snapshot
             self.render()
@@ -993,7 +860,6 @@ class SubtitleOverlay:
             initial_page=initial_page,
         )
         self.settings_panel = panel
-        bind_caption_commands(panel.window, self.caption_action)
         return panel
 
     def _change_language(self) -> None:
@@ -1017,9 +883,6 @@ class SubtitleOverlay:
         if panel is None:
             panel = self._create_settings_panel()
             panel.show()
-            return
-        if getattr(panel, "nav", None) is not None and panel.nav.active == "Recent":
-            self._show_page("Appearance")
             return
         if panel.is_visible():
             panel.hide()

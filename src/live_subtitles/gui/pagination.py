@@ -13,17 +13,24 @@ _NUMBER = r"[+\-−]?\d+(?:[.,]\d+)*(?:[eE][+\-]?\d+)?"
 _NAME = r"[A-Za-zА-Яа-яЁёΑ-Ωα-ωµ][A-Za-zА-Яа-яЁёΑ-Ωα-ωµ0-9_'’\-]*"
 _EXPONENT = r"(?:\^[+−\-]?\d+|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ₀-₉]+)?"
 _UNIT = (
-    r"(?:km/h|m/s|kg/m|mmHg|[fpnumcdkMGTμµ]?(?:Hz|Pa|Wh|[WAVJΩF]|g|mol|m|s|L|B|b|N|K)|°[CF]?|[%％‰℃℉]"
+    r"(?:[kmKMGT]i?B(?:/s)?|[kMGT]?bit/s|km/h|m/s|kg/m|mmHg|[fpnumcdkMGTμµ]?(?:Hz|Pa|Wh|[WAVJΩF]|g|mol|m|s|L|B|b|N|K)|°[CF]?|[%％‰℃℉]"
     r"|(?:千米|公里)[/／]小时|米[/／]秒|毫米|厘米|千米|公里|千克|公斤|毫秒|分钟|小时|伏特|千瓦|赫兹|摄氏度|米|伏|秒|克|度)(?![A-Za-zΑ-Ωα-ω])"
 )
 # Preserve a short parenthesized operand, including a function call. This
 # deliberately avoids parsing arbitrary nested or unbounded mathematical input.
-_GROUP = r"\([A-Za-zΑ-Ωα-ω0-9_.,+\-−×÷*/^²³⁴⁵⁶⁷⁸⁹₀-₉ ]{1,48}\)"
+_GROUP = r"\([A-Za-zΑ-Ωα-ω0-9_.,+\-−×÷*/^²³⁴⁵⁶⁷⁸⁹₀-₉ ]{0,48}\)"
 _VALUE = rf"{_NUMBER}(?:\s*{_UNIT}{_EXPONENT}|[A-Za-zΑ-Ωα-ω]*{_EXPONENT}(?:\s*{_UNIT}{_EXPONENT})?)"
 _ATOM = rf"√?(?>{_VALUE}|(?:{_NAME})?{_GROUP}{_EXPONENT}|(?:{_NAME}|°[CF]|[ℂℍℕℙℚℝℤ∞]){_EXPONENT})"
-_OPERATOR = r"(?:>=|<=|[+−\-×·⋅÷*/=<>≥≤≈≠±∈∉⊂⊆∝→^])"
+_OPERATOR = r"(?:>=|<=|!=|<>|==|[+−\-×·⋅÷*/=<>≥≤≈≠±∈∉⊂⊆∝→^])"
 _NONBREAK = re.compile(
-    rf"{_ATOM}(?:\s*{_OPERATOR}\s*{_ATOM})*"
+    r"(?ai:(?<![\w])(?:(?:LEFT|RIGHT|FULL|INNER|CROSS)(?: OUTER)? JOIN|"
+    r"(?:ORDER|GROUP) BY|IS (?:NOT )?NULL|NOT NULL|(?:PRIMARY|FOREIGN) KEY|"
+    r"CREATE TABLE|SELECT DISTINCT|INSERT INTO|DELETE FROM|UNION ALL)(?![\w]))"
+    r"|(?ai:(?:Python|Java|PostgreSQL|MySQL|Windows|Excel|SQLite|HTTP) \d+(?:\.\d+)*)"
+    r"|(?:[a-zA-Z_][A-Za-z_0-9]*\.)+[a-zA-Z_][A-Za-z_0-9]*(?:\(\))?"
+    rf"|{_ATOM}(?:\s*{_OPERATOR}\s*{_ATOM})*"
+    r"|数据库管理系统|关系数据库|主键|外键|数据库|数据包|线程池|进程间通信|存储过程|分布式系统"
+    r"|不小于|不大于|不超过|不少于|至少|至多|当且仅当"
     r"|线性算子|希尔伯特空间|向量空间|算子|特征值|特征向量|矩阵|大于等于|小于等于|大于或等于|小于或等于"
 )
 _CLOSE = "。，、：；？！…）】》」』”’.,!?;:%)]}»"
