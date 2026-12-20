@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterable, Sequence
 
 from ..vendor.gigaam_timestamps import Word
+from ..translation.terminology import fold
 
 
 _OPEN = frozenset("""
@@ -49,7 +50,23 @@ _TERMS = (
     "потому что", "так как", "так что", "то есть", "в том числе", "для того чтобы", "если бы",
     "больше или равно", "меньше или равно", "не меньше", "не больше", "равно нулю",
     "линейный оператор", "линейные операторы", "векторное пространство",
+    "если и только если", "за исключением", "не менее", "не более", "не должно превышать",
+    "не должен превышать", "не должна превышать", "не должны превышать",
+    "left join", "left outer join", "right join", "right outer join", "inner join",
+    "full outer join", "cross join", "order by", "group by", "union all",
+    "insert into", "delete from", "primary key", "foreign key", "is not null", "not null",
+    "tcp ip", "protocol buffers",
 )
+# These expressions still need an operand, even when all their words are known.
+_OPERANDS = tuple(tuple(s.split()) for s in (
+    "если и только если", "за исключением", "не менее", "не более",
+    "не должно превышать", "не должен превышать", "не должна превышать", "не должны превышать",
+    "не больше", "не меньше", "больше или равно", "меньше или равно",
+    "left outer join", "right outer join", "full outer join", "left join", "right join",
+    "inner join", "cross join", "order by", "group by", "insert into", "delete from",
+    "нельзя", "необходимо", "select", "join", "from", "where", "having", "limit",
+    "offset", "values", "=", "<", ">", "<=", ">=", "!=", "<>", "≥", "≤",
+))
 
 
 def unfinished_condition(text: str) -> bool:
@@ -135,27 +152,31 @@ def _clause_start(words: Sequence[Word], tokens: list[str], at: int, duration: f
 
 
 def _key(text: str) -> str:
-    return text.casefold().strip('«»"“”()[]—:;,!?….')
+    return fold(text).strip('«»"“”()[]—:;,!?….')
 
 
 class SemanticRules:
     def __init__(self, terms: Iterable[str] = ()) -> None:
         # Index the *prefixes* too. A packet can end inside a glossary entry.
-        self.prefixes: set[tuple[str, ...]] = set()
+        self.prefixes: dict[tuple[str, ...], set[str]] = {}
         self.max_prefix = 0
         for phrase in (*_TERMS, *terms):
             words = tuple(map(_key, phrase.split()))
             for i in range(1, len(words)):
-                self.prefixes.add(words[:i])
+                self.prefixes.setdefault(words[:i], set()).add(words[i])
                 self.max_prefix = max(i, self.max_prefix)
 
-    def _open_tail(self, tokens: Sequence[str]) -> int:
+    def _open_tail(self, tokens: Sequence[str], following: str = "") -> int:
         if not tokens:
             return 0
         last = tokens[-1]
         for size in range(min(len(tokens), self.max_prefix), 0, -1):
-            if tuple(tokens[-size:]) in self.prefixes:
+            continuations = self.prefixes.get(tuple(tokens[-size:]))
+            if continuations and (not following or following in continuations):
                 return size
+        for phrase in _OPERANDS:
+            if last == phrase[-1] and tuple(tokens[-len(phrase):]) == phrase:
+                return len(phrase)
         if last in _OPEN or _NUMBER.fullmatch(last) or _ADJECTIVE.fullmatch(last) or not last:
             return 1
         return 0
@@ -218,7 +239,7 @@ class SemanticRules:
             following = tokens[i] if i < len(tokens) else ""
             # "так, а ..." closes a contrast. It cannot be the first half
             # of "так как" or "так что". Respect longer glossary prefixes.
-            tail = self._open_tail(lead + tokens[:i])
+            tail = self._open_tail(lead + tokens[:i], following)
             if tail and not (tail == 1 and last == "так" and text.endswith(",")
                              and following in ("а", "но") and tokens[i-2:i] != ["не", "так"]):
                 continue

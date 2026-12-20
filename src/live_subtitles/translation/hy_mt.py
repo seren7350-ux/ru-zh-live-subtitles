@@ -81,7 +81,7 @@ class HyTranslator:
     @property
     def prediction_key(self) -> tuple:
         """A new profile, lesson snapshot or backend invalidates any in-flight draft."""
-        return self.terminology, self.lesson, self.model_load_count, self.actual_device
+        return self.terminology, self.lesson, self.model_load_count, self.actual_device, self.server.running
 
     @property
     def actual_device(self) -> str:

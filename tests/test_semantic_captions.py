@@ -437,3 +437,71 @@ def test_late_punctuation_does_not_trigger_another_early_translation():
     assert cut("! Следующее слово") == 0
     assert cut("! А потом?") == 3
     assert SemanticRules().prediction(words("!»"), paused=True) is None
+
+
+@pytest.mark.parametrize("fragment", [
+    "не менее", "не более", "не должно превышать", "за исключением",
+    "если и только если", "LEFT OUTER JOIN", "GROUP BY", "ORDER BY",
+    "INSERT INTO", "DELETE FROM", "WHERE", ">=",
+])
+def test_a_required_operand_follows_the_acoustic_cut_once(fragment):
+    phrase = "Сейчас мы запишем " + fragment
+    rules = SemanticRules()
+    tail = rules.carry_count(words(phrase))
+    assert phrase.split()[-tail:] == fragment.split()
+    assert rules.prediction(words(phrase), paused=True) is None
+
+
+def test_only_a_possible_continuation_protects_an_ambiguous_prefix():
+    phrase = "Сейчас мы рассмотрим очень полезную систему, затем обсудим решение"
+    terms = ("систему управления базами данных",)
+    assert cut(phrase, terms=terms, step=.9) == cut(phrase, step=.9) == 6
+    assert cut(phrase.replace("затем", "управления"), terms=terms, step=.9) == 0
+    assert SemanticRules(terms).carry_count(words("изучаем систему управления")) == 2
+    # Spelling of the published tokens remains unchanged.
+    assert cut("Сначала посмотрим на пример удаленного, вызова метода", step=1.1,
+               terms=("удалённого вызова метода",)) == 0
+
+
+def test_forecast_does_not_advance_or_retime_the_confirmed_prefix():
+    guesses = []
+    model = NativeSegmenter(None, smart_segments=True, on_prediction=lambda s, **kw: guesses.append(s))
+    model.start = model.cue_start = 0
+    model.endpoint.origin = 100.
+    model.endpoint.endpoint.current_sample = 76800
+    model.words = words("Мы уже доказали это утверждение ранее, но теперь", step=.58)
+    before = model.words.copy()
+    assert not model._sentence()
+    assert model.cue_start == 0 and model.words == before
+    assert guesses == ["Мы уже доказали это утверждение ранее,"]
+    model.endpoint.endpoint.current_sample = 86400
+    cue, = model._sentence()
+    assert cue.russian_text == guesses[0]
+    assert cue.end_sample == round(before[5].end * 16000)
+    assert [w.text for w in model.words] == ["но", "теперь"]
+
+
+def test_last_two_exact_candidates_survive_a_punctuation_revision_but_expire_at_commit():
+    from live_subtitles.realtime.segment_processor import QueuedSegment
+
+    calls = []
+
+    class Pipeline:
+        translator = SimpleNamespace(actual_device="Vulkan0")
+
+        def translate_text(self, source, *, speculative=False):
+            calls.append((source, speculative))
+            return ("句号" if source.endswith(".") else "问号"), SimpleNamespace(translation_seconds=.01)
+
+    worker = SegmentProcessor(Pipeline(), smart_segments=True)
+    for s in ("Пример,", "Пример.", "Пример?", "Пример."):
+        worker._pretranslate(1, s)
+    assert len(calls) == 3
+    assert worker._lookup(worker._prediction_key(1, "Пример,", "")) is None
+    speech = ConfirmedSpeech(0, 16000, 1., 2., False, "Пример.", .1)
+    result = worker._process(QueuedSegment(1, speech, 2., 2.))
+    assert len(calls) == 3 and result.chinese_text == "句号"
+    assert worker.metrics().pretranslation_hits == 1
+    assert worker._cached is worker._alternate is None
+    worker._process(QueuedSegment(2, speech, 3., 3.))
+    assert calls[-1] == ("Пример.", False)

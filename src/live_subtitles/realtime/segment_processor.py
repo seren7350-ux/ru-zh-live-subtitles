@@ -151,6 +151,7 @@ class SegmentProcessor:
         self._candidate: _Prediction | None = None
         self._pretranslations = self._hits = 0
         self._cached: tuple[tuple, str, TranslationMetrics] | None = None
+        self._alternate: tuple[tuple, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
         self._accepting = False
         self._abandoned = False
@@ -236,13 +237,21 @@ class SegmentProcessor:
         profile = getattr(translator, "prediction_key", None)
         return index, source, previous, profile, getattr(translator, "actual_device", None)
 
+    def _lookup(self, key: tuple) -> tuple[str, TranslationMetrics] | None:
+        # At most two hypotheses for *one* pending cue. A pause can revise
+        # punctuation or extend a prefix which is then confirmed unchanged.
+        for item in (self._cached, self._alternate):
+            if item is not None and item[0] == key:
+                return item[1], item[2]
+        return None
+
     def _pretranslate(self, index: int, source: str, started_at: float | None = None) -> None:
         translator = self.pipeline.translator
         if not translator or translator.actual_device == "cpu":
             return
         previous = self._context(index, source, started_at)
         key = self._prediction_key(index, source, previous)
-        if self._cached and self._cached[0] == key:
+        if self._lookup(key) is not None:
             return
         self._active_sensitive_text = (source, previous) if previous else (source,)
         with self._available:
@@ -253,6 +262,7 @@ class SegmentProcessor:
         except PipelineTranslationError:
             return
         if key == self._prediction_key(index, source, previous):
+            self._alternate = self._cached
             self._cached = key, text, metrics
 
     def enqueue(self, vad_index: int, segment: ConfirmedSpeech) -> None:
@@ -294,12 +304,13 @@ class SegmentProcessor:
         previous = self._context(item.index, russian_text, segment.started_at)
         self._active_sensitive_text = (russian_text, previous) if previous else (russian_text,)
         diagnostic_logger().info("Translation stage started; segment=%d", item.index)
-        cached, self._cached = self._cached, None
+        cached = self._lookup(self._prediction_key(item.index, russian_text, previous))
+        self._cached = self._alternate = None
         try:
-            if cached and cached[0] == self._prediction_key(item.index, russian_text, previous):
+            if cached:
                 with self._available:
                     self._hits += 1
-                _, chinese_text, translation_metrics = cached
+                chinese_text, translation_metrics = cached
             else:
                 context = {"previous": previous} if previous else {}
                 chinese_text, translation_metrics = self.pipeline.translate_text(russian_text, **context)
@@ -418,7 +429,7 @@ class SegmentProcessor:
             )
         finally:
             self._active_sensitive_text = ()
-            self._cached = None
+            self._cached = self._alternate = None
             self._previous = None
             self._worker_exited.set()
             diagnostic_logger().info(

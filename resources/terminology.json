@@ -141,7 +141,7 @@
       {"ru":"графический процессор","zh":"图形处理器","head":2,"en":"GPU"},
       {"ru":"жёсткий диск","zh":"硬盘","head":2,"en":"hard drive"},
       {"ru":"файловая система","zh":"文件系统","head":2,"en":"file system"},
-      {"ru":"информационная технология","zh":"信息技术","head":2,"en":"information technology"},
+      {"ru":"информационная технология","zh":"信息技术","head":2,"when":"program","en":"information technology"},
       {"ru":"программное обеспечение","zh":"软件","head":2,"en":"software"},
       {"ru":"аппаратное обеспечение","zh":"硬件","head":2,"en":"hardware"}
     ],

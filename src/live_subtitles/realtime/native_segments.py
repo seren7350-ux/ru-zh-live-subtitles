@@ -151,6 +151,20 @@ class NativeSegmenter:
         else:
             count = sentence_boundary(self.words, elapsed, safe_end=safe_end)
         if not count:
+            if (self.smart_segments and self.on_prediction and len(self.words) >= 5
+                    and not endpoint.endpoint.temp_end
+                    and observed >= 2.8 and any(w.text.endswith((",", ":", ";")) for w in self.words[:-1])
+                    and (not self.can_pretranslate or self.can_pretranslate())):
+                # A transition may already be visible while the stability
+                # window is open. Forecast the prefix over published words
+                # only. Neither the acoustic clock nor the live cue moves.
+                likely = self.rules.boundary(
+                    self.words, elapsed, observed=observed + 2.56, safe_end=safe_end,
+                    prefix=self.carried_text, pauses=self._pauses,
+                    minimum=endpoint.minimum / 16000,
+                    continued_condition=self._condition_end == self.cue_start)
+                if 0 < likely < len(self.words):
+                    self._predict(self.words[:likely], paused=True)
             return ()
         cut = self.start + round(self.words[count-1].end * 16000)
         if cut - self.cue_start < endpoint.minimum:
