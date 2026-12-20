@@ -39,8 +39,16 @@ def test_version_and_download_links_match_both_languages():
     exe = f"RuZhSubtitles-{__version__}-Setup-x64.exe"
     readme = (ROOT / "README.md").read_text("utf8")
     links = re.findall(r"\((https://[^)]+/releases/download/[^)]+-Setup-x64.exe)\)", readme)
-    expected = f"https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v{__version__}/{exe}"
+    # A branch build has no release URL. Both guides must distinguish the
+    # downloadable stable installer from the package being tested locally.
+    stable = "1.1.1"
+    expected = (f"https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/"
+                f"v{stable}/RuZhSubtitles-{stable}-Setup-x64.exe")
     assert links == [expected, expected]
+    for section in ("中文", "Русский"):
+        guide = readme.split(f"## {section}\n", 1)[1].split("\n## ", 1)[0]
+        assert guide.count(exe) == guide.count(expected) == 1
+        assert "deps-*.zip" in guide
     assert (ROOT / "docs/model-assets-setup.md").read_text("utf8").count(exe) == 3
     assert (ROOT / "docs/development.md").read_text("utf8").startswith(f"# {__version__} ")
 

@@ -1,66 +1,48 @@
 # Application settings and diagnostics
 
-**Live** is the default for a new profile. **Reading** is the default when
-upgrading preferences created by 1.1.1. **Study** always pairs the Russian
-source with the corresponding translation. Use the mode name on the toolbar
-or open **Caption behaviour** to change the display.
+Open the application before starting a slide show. A fresh profile starts
+listening automatically, keeps the overlay on top and shows Chinese only.
+A short translation occupies one line. Longer text wraps and changes pages
+automatically. Turn off **Allow two Chinese lines** to use single-line pages.
+The **Show Russian** button adds one line above the translation. Before the
+first translation this can show a dimmed preview. Once a translation is on
+screen, the Russian line stays with it until the next pair is ready.
 
-In Live and Study, short translations use one line and longer ones use two.
-Very long captions turn pages. Each page uses the current window width, font
-and outline. Reading uses a single scrolling line by default. Choose Scroll
-to switch to one line. Choose Two lines to switch to pages. A dimmer Russian
-preview can lead the translation. Turn on alignment to hold the last pair
-until its replacement is ready. You can add a smaller separate preview.
+![Subtitle controls in Russian, rendered in a Windows test window](design/classroom-130/appearance-ru.png)
 
-The minimum hold is 1–4 seconds per page (default 1.5). Adaptive pacing
-speeds up after the oldest ready translation has waited one and two seconds.
-Only Live may automatically skip old screen content, starting at a configurable
-2–8 seconds (default 3). After two more seconds of backlog, Live favors the
-newest translation. Disabling adaptive pacing also disables automatic skips.
-The backlog button shows how long completed translations have waited.
-The optional latency readout measures the time from the audio segment's
-end to first display. F9 pauses the display, including any scrolling.
-Audio capture, translation and writing continue. F9 resumes from the same
-position. F10 resumes at the newest completed translation.
-
-Smart segmentation and GPU pretranslation apply when listening next starts.
-The remaining caption settings take effect immediately. Only confirmed
-translations appear on screen. Turning a page never requests another translation.
-
+A page stays visible for at least 1.5 seconds during uninterrupted playback.
+Waiting translations shorten the extra time for longer pages. Ordinary
+bursts are shown in order. Severe, sustained backlogs can displace older
+translations that have yet to appear. The final page stays on screen through
+silence and after stopping. **Clear display** clears the current and waiting
+captions. Both archives are independent of this action.
 
 Open the subtitles folder to find a bilingual SRT for each session. Its matching
 file under `russian/` contains every confirmed Russian cue, including those
 whose translation was skipped or failed. **Clear display** keeps both SRT files.
 A translation that finishes after you clear its confirmed Russian line still
-goes to the bilingual file and stays out of the display and recent captions.
+goes to the bilingual file and stays off the screen.
 If you edit or replace an active SRT, the app stops writing to that file when
 it detects the change. The other file can continue receiving captions.
 
 Start, cancel and stop share one control. Select the input name to open the
 microphone settings or the pin to keep the overlay above other applications.
 The toolbar's More menu contains Clear display and Exit. At narrow widths it
-also holds Recent captions and the pin control. Closing the companion window
+also holds the Russian toggle and pin control. Closing the companion window
 leaves the current session running.
 
 | Page | What you can do |
 | --- | --- |
-| Recent captions | Search Russian or Chinese, copy selected text or all matching pairs, open the saved files folder. |
-| Subtitles | Adjust font sizes, Russian visibility, background and text opacity, text color and automatic or manual outlines. |
-| Caption behaviour | Choose a mode, layout, preview, alignment, reading pace, latency and backlog indicators, smart segmentation and GPU pretranslation. |
-| Microphone | Choose or refresh inputs while stopped, change automatic start, check the session and fix input errors. |
+| Subtitles | Choose one or two Chinese lines, font sizes, Russian visibility, background and text opacity, text color and automatic or manual outlines. |
+| Microphone | Choose or refresh inputs while stopped, change automatic start, smart segmentation and GPU pretranslation, check the session and fix input errors. |
 | Window & files | Pin or move the window, change the frame and toolbar, check saving status and open the SRT folder. |
 | Diagnostics | Check or choose the translation device, check offline models, open setup instructions or logs, save thread diagnostics and find the version. |
 | Shortcuts | See keyboard and pointer controls. |
 
-Recent captions searches all completed pairs in the current session, including
-translations skipped on screen. Earlier and Later move between pages of 20
-pairs by default. A selection takes precedence over the Copy button's usual
-scope of the current page or all search results. Timestamps use the start of
-each audio segment.
-Scroll up or select text to keep a passage still. **Jump to latest** resumes
-following. **Clear search** returns to the unfiltered list. Leaving the page
-removes its search text and selection. Clear display and a new session both
-reset the history. The SRT files remain available after either action.
+Smart segmentation and GPU pretranslation take effect the next time you
+start listening. Changing the layout or appearance does not restart the
+session. Confirmed Russian text stays unchanged in the Russian SRT, even
+when a spoken abbreviation is recognized by the translation glossary.
 
 **Move to top** and **Move to bottom** use the nearest monitor's work area.
 You can still drag the subtitle area to move the window and drag its edges to
@@ -69,26 +51,25 @@ resize it. Double-click to hide or show the toolbar and right-click for settings
 | Shortcut | Action |
 | --- | --- |
 | F8 | Start, cancel preparation or stop |
-| F9 | Pause or resume the display |
-| F10 | Jump to the newest completed translation |
-| Ctrl+1 / Ctrl+2 / Ctrl+3 | Live / Reading / Study |
-| Ctrl+F | Search the current session |
 | Ctrl+, | Open subtitle appearance |
 | Ctrl+/ | Open shortcuts |
 | Ctrl+H / F11 | Toggle the toolbar / window frame |
 | Ctrl+L / Ctrl+Q | Clear the display / quit |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous page in the companion window |
-| Esc | Clear the current search or uncommitted number first, then close settings |
+| Esc | Revert an uncommitted number or close settings |
 
 These shortcuts work when the application has focus. Ctrl+Space remains a
 compatibility shortcut but may be intercepted by an input method.
 Reactivating an invisible or toolbar-hidden
 window from the taskbar exposes Settings so it can be recovered.
 
-Appearance, caption behaviour, geometry and input preferences are saved atomically to
+Appearance, layout, geometry and input preferences are saved atomically to
 `preferences.json` in the application data directory. Explicit command-line
 options override saved settings. The app restores a specific input by name and
 host API. Older, name-only settings still work when the name is unique.
+On upgrade the app keeps valid language, microphone, window, appearance,
+layout and engine choices. Retired options are ignored. A saved single-line
+layout now uses static pages. The next save only writes supported fields.
 If the input is missing or ambiguous, capture waits for the device to return
 or for you to choose another input. Select System default to follow changes
 to the Windows default automatically. The preferences file

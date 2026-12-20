@@ -60,11 +60,7 @@
 
 两版都按顺序显示 867 句，其中 487 句发生滚动，待显示队列最多 4 条。横向位移只统计正在移动的采样间隔。句尾停留从最后一个字首次完全可见算起。阅读预算采用[原课堂评测](classroom-reading-061.md)的每秒 6 个全角字符单位、另加 0.55 秒、每句至少 1.5 秒。此处的速度、停留和排队时间可以复查，不能代表每位读者的阅读感受。
 
-复测时，在两个版本的开发环境中分别运行相同的 [scroll_trace.py](../benchmarks/scroll_trace.py)，传入同一份双语 SRT 和含翻译完成时间的工作进程日志。脚本只输出统计结果。
-
-```powershell
-python benchmarks/scroll_trace.py $srt $workerLog
-```
+此处的滚动数据可用[当时的 scroll_trace.py](https://github.com/seren7350-ux/ru-zh-live-subtitles/blob/7a494e3706e2011bc0e2ef1193e733705374cd6e/benchmarks/scroll_trace.py)复查。脚本读取同一份双语 SRT 和含翻译完成时间的工作进程日志，仅适用于保留滚动显示的旧版。
 
 ## 如何复测
 
