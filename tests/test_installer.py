@@ -149,6 +149,39 @@ def test_app_only_build_rejects_changed_dependency_before_publishing(tmp_path, m
     assert not (tmp_path / "update").exists()
 
 
+def test_retained_inno_inputs_have_no_uninstall_targets_outside_the_package(tmp_path, monkeypatch):
+    builder = load_builder(monkeypatch)
+    dist, assets, work = (tmp_path / name for name in ("dist", "assets", "inno"))
+    dist.mkdir()
+    assets.mkdir()
+    iscc = tmp_path / "iscc"
+    iscc.touch()
+    files = {}
+    for name in ("ru-zh-subtitles.exe", "runtime/python311.dll", "assets/terminology.json",
+                 "assets/manifest.json", "assets/mt/Hy-MT3-1.8B-Q8_0.gguf", "assets/vad/silero_vad.onnx",
+                 "assets/asr/v4_rnnt_640ms_stream_step.onnx", "assets/llama/llama-server.exe"):
+        path = tmp_path / "inputs" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+        files[name] = path
+    monkeypatch.setattr(builder, "inputs", lambda *_: files)
+    monkeypatch.setattr(builder, "write_icon", lambda _: None)
+    monkeypatch.setattr(builder.subprocess, "run", lambda *args, **kwargs: None)
+    target = tmp_path / "release"
+    builder.build(dist, assets, target, iscc, None, work_dir=work)
+    assert (target / "dependencies.json").is_file()
+    assert (work / "dependencies.txt").is_file()
+    instructions = (work / "application.iss").read_text(encoding="utf-8-sig").splitlines()
+    assert len(instructions) == 8
+    assert all('DestDir: "{app}' in line and "uninsneveruninstall" not in line for line in instructions)
+    assert all("{user" not in line and "{localappdata}" not in line for line in instructions)
+    with pytest.raises(FileExistsError):
+        builder.build(dist, assets, tmp_path / "new", iscc, None, work_dir=work)
+    for invalid in (dist / "inside", assets / "inside", tmp_path / "new" / "inside"):
+        with pytest.raises(ValueError, match="separate build"):
+            builder.build(dist, assets, tmp_path / "new", iscc, None, work_dir=invalid)
+
+
 def test_locked_model_set_and_runtime_are_consistent(monkeypatch):
     from live_subtitles.installed_assets import REQUIRED_FILES
 
@@ -263,3 +296,68 @@ def test_restage_reuses_verified_weights_and_replaces_only_owned_resource(stage_
     assert not installed_assets.InstalledAssets(target).refresh(verify=True).ready
     with pytest.raises(ValueError, match="manifest"):
         restage(target, location.parent / "invalid")
+
+
+@pytest.mark.parametrize("lock_count", [2, 100])
+def test_publish_retries_only_bounded_windows_locks(stage_source, monkeypatch, lock_count):
+    stage, _, dest = stage_source
+    rename = Path.rename
+    attempts = []
+    waits = []
+
+    def lock(path, target):
+        if target == dest:
+            attempts.append(target)
+            if len(attempts) <= lock_count:
+                error = PermissionError("in use")
+                error.winerror = 5
+                raise error
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", lock)
+    monkeypatch.setattr(stage.time, "sleep", waits.append)
+    if lock_count == 2:
+        stage.main()
+        assert (dest / "manifest.json").is_file() and len(attempts) == 3
+    else:
+        with pytest.raises(PermissionError, match="in use"):
+            stage.main()
+        assert not dest.exists()
+        assert not (dest.parent / "accelerators/ggml-vulkan.dll").exists()
+    assert 0 < sum(waits) < 1.0 and len(waits) + 1 == len(attempts)
+
+
+def test_publish_does_not_overwrite_a_competing_destination(stage_source, tmp_path, monkeypatch):
+    stage, _, _ = stage_source
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_bytes(b"new")
+
+    def lock(path, destination):
+        error = PermissionError("busy")
+        error.winerror = 32
+        raise error
+
+    monkeypatch.setattr(Path, "rename", lock)
+    monkeypatch.setattr(stage.time, "sleep", lambda _: target.write_bytes(b"other"))
+    with pytest.raises(FileExistsError):
+        stage.publish_new(source, target)
+    assert source.read_bytes() == b"new" and target.read_bytes() == b"other"
+
+
+def test_failed_restage_never_exposes_a_partial_development_stage(stage_source, monkeypatch):
+    from live_subtitles import installed_assets
+
+    stage, _, source = stage_source
+    stage.main()
+    monkeypatch.setattr(installed_assets, "REQUIRED_FILES", {"mt/model.gguf", "terminology.json"})
+    restage = importlib.import_module("restage_classroom")
+    target = source.parent.parent / "classroom"
+    write_manifest = restage._write_manifest
+    with monkeypatch.context() as m:
+        m.setattr(restage, "_write_manifest", lambda *_: None)
+        with pytest.raises(ValueError, match="verification"):
+            restage.restage(source, target)
+        assert not target.exists()
+    assert restage._write_manifest is write_manifest
+    assert restage.restage(source, target) == target / "assets"
+    assert installed_assets.InstalledAssets(source).refresh(verify=True).ready

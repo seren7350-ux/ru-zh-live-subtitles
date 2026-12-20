@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -12,7 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
-from stage_assets import TERMINOLOGY, digest as sha256, is_llama_runtime_file
+from stage_assets import TERMINOLOGY, digest as sha256, is_llama_runtime_file, publish_new
 from windows_resources import write_icon
 
 HERE = Path(__file__).resolve().parent
@@ -122,7 +123,8 @@ def inno(value: str) -> str:
     return '"' + value.replace('"', '""').replace("{", "{{") + '"'
 
 
-def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None) -> None:
+def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None, *,
+          work_dir: Path | None = None) -> None:
     files = inputs(dist.resolve(strict=True), assets.resolve(strict=True))
     model_files = json.loads((HERE / "assets-lock.json").read_text("utf8"))["files"]
     groups: dict[str, dict[str, Path]] = {key: {} for key in COMPONENTS}
@@ -137,7 +139,15 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
         raise FileExistsError(f"Select a new output directory: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Publish by a same-volume rename only after every package and the installer are complete.
-    with TemporaryDirectory(dir=output.parent, prefix=".split-build-") as scratch:
+    if work_dir is not None:
+        work_dir = work_dir.resolve()
+        if (work_dir.drive != output.drive or work_dir.is_relative_to(output)
+                or any(work_dir.is_relative_to(p.resolve()) for p in (dist, assets))):
+            raise ValueError("Select a separate build directory on the output volume.")
+        work_dir.mkdir(parents=True)
+    workspace = (nullcontext(work_dir) if work_dir is not None
+                 else TemporaryDirectory(dir=output.parent, prefix=".split-build-"))
+    with workspace as scratch:
         work = Path(scratch)
         delivery = work / "delivery"
         delivery.mkdir()
@@ -190,7 +200,7 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
                         f"/DPackageDir={work}", str(HERE / "offline.iss")], check=True)
         if old is None:
             (delivery / "dependencies.json").write_text(json.dumps(packages, indent=2) + "\n", encoding="utf8")
-        delivery.rename(output)
+        publish_new(delivery, output)
 
 
 if __name__ == "__main__":
@@ -198,5 +208,6 @@ if __name__ == "__main__":
     for flag in ("dist", "assets", "output", "iscc"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--reuse-index", type=Path, help="build only Setup, against a previous dependencies.json")
+    parser.add_argument("--work-dir", type=Path, help="Keep Inno inputs for local inspection in a fresh directory")
     args = parser.parse_args()
-    build(args.dist, args.assets, args.output, args.iscc, args.reuse_index)
+    build(args.dist, args.assets, args.output, args.iscc, args.reuse_index, work_dir=args.work_dir)

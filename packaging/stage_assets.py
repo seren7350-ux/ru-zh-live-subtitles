@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import time
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,6 +21,23 @@ def is_llama_runtime_file(name: str) -> bool:
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def publish_new(source: Path, destination: Path) -> None:
+    """Publish on the same volume. Newly written DLLs can be briefly locked on Windows."""
+    delays = iter((.03, .08, .2, .5))
+    while True:
+        if destination.exists():
+            raise FileExistsError(destination)
+        try:
+            source.rename(destination)
+            return
+        except PermissionError as exc:
+            delay = next(delays, None)
+            if (delay is None or getattr(exc, "winerror", None) not in (5, 32, 33)
+                    or not source.exists()):
+                raise
+            time.sleep(delay)
 
 
 def _asset_lock() -> dict:
@@ -47,7 +65,7 @@ def stage_vulkan(archive_path: Path, target: Path) -> None:
         staged = Path(temp) / dest.name
         _unpack_vulkan(archive_path, staged, _asset_lock())
         target.mkdir(exist_ok=True)
-        staged.rename(dest)
+        publish_new(staged, dest)
 
 
 def main():
@@ -74,12 +92,12 @@ def main():
         _stage_assets(args, lock, staged)
         if args.vulkan_zip:
             plugin.parent.mkdir(exist_ok=True)
-            backend.rename(plugin)
+            publish_new(backend, plugin)
         try:
-            staged.rename(args.target)
+            publish_new(staged, args.target)
         except BaseException:
             if args.vulkan_zip:
-                plugin.rename(backend)
+                publish_new(plugin, backend)
             raise
 
 

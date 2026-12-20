@@ -2,8 +2,9 @@
 import argparse
 from pathlib import Path
 import shutil
+from tempfile import mkdtemp
 
-from stage_assets import TERMINOLOGY, _asset_lock, _write_manifest, digest
+from stage_assets import TERMINOLOGY, _asset_lock, _write_manifest, digest, publish_new
 from live_subtitles.installed_assets import InstalledAssets, _manifest_files
 from live_subtitles.translation.terminology import Terminology, read
 
@@ -28,10 +29,21 @@ def restage(source: Path, destination: Path) -> Path:
     if backend.exists() and digest(backend) != lock["vulkan_backend_sha256"]:
         raise ValueError("Unrecognized Vulkan backend.")
     Terminology(read(TERMINOLOGY))
-    # Copy into a new tree. Never hard-link the glossary, manifest or weights
-    # back to an installation used for baseline comparisons.
-    destination.mkdir(parents=True)
-    target = destination / "assets"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staged = Path(mkdtemp(prefix=".restage-", dir=destination.parent))
+    try:
+        _copy_stage(source, staged, entries, backend, lock)
+        publish_new(staged, destination)
+    except Exception as exc:
+        # Do not select a partially populated directory on the next launch.
+        exc.add_note(f"Unpublished staging files: {staged}")
+        raise
+    return destination / "assets"
+
+
+def _copy_stage(source: Path, staged: Path, entries: list[dict], backend: Path, lock: dict) -> None:
+    # Never hard-link the glossary, manifest or weights back to the baseline.
+    target = staged / "assets"
     for entry in entries:
         key = entry["path"]
         output = target / key
@@ -40,13 +52,14 @@ def restage(source: Path, destination: Path) -> Path:
         if key != "terminology.json" and digest(output) != entry["sha256"]:
             raise ValueError(f"Copy verification failed for {key}.")
     if backend.exists():
-        plugin = destination / "accelerators" / backend.name
+        plugin = staged / "accelerators" / backend.name
         plugin.parent.mkdir()
         shutil.copyfile(backend, plugin)
         if digest(plugin) != lock["vulkan_backend_sha256"]:
             raise ValueError("Vulkan copy failed verification.")
     _write_manifest(target, lock)
-    return target
+    if not InstalledAssets(target).refresh(verify=True).ready:
+        raise ValueError("Restaged asset verification failed.")
 
 
 if __name__ == "__main__":
