@@ -1,4 +1,6 @@
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call
 import importlib
 import json
 import os
@@ -306,33 +308,60 @@ def test_restage_reuses_verified_weights_and_replaces_only_owned_resource(stage_
         restage(target, location.parent / "invalid")
 
 
-@pytest.mark.parametrize("lock_count", [2, 100])
-def test_publish_retries_only_bounded_windows_locks(stage_source, monkeypatch, lock_count):
+@pytest.mark.parametrize("winerror,locks,expected_waits", [
+    (5, 2, [.03, .08]), (32, 1, [.03]), (33, 4, [.03, .08, .2, .5]),
+    (5, 5, [.03, .08, .2, .5]), (87, 1, []),
+])
+def test_publish_retries_only_bounded_windows_locks(monkeypatch, winerror, locks, expected_waits):
+    load_builder(monkeypatch)
+    stage = importlib.import_module("stage_assets")
+    # Count injected faults independently of actual Windows file locks.
+    source, dest = Mock(spec=Path), Mock(spec=Path)
+    source.exists.return_value = True
+    dest.exists.return_value = False
+    error = PermissionError("in use")
+    error.winerror = winerror
+    source.rename.side_effect = [error] * locks + [dest]
+    waits = []
+    monkeypatch.setattr(stage, "time", SimpleNamespace(sleep=waits.append))
+    if locks == len(expected_waits):
+        stage.publish_new(source, dest)
+    else:
+        with pytest.raises(PermissionError, match="in use"):
+            stage.publish_new(source, dest)
+    assert waits == expected_waits and sum(waits) < 1.0
+    assert source.rename.call_args_list == [call(dest)] * (len(waits) + 1)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_stage_publishes_after_transient_lock_or_rolls_back(stage_source, monkeypatch, persistent):
     stage, _, dest = stage_source
     rename = Path.rename
-    attempts = []
-    waits = []
+    injected = 0
 
     def lock(path, target):
-        if target == dest:
-            attempts.append(target)
-            if len(attempts) <= lock_count:
-                error = PermissionError("in use")
-                error.winerror = 5
-                raise error
+        nonlocal injected
+        if target == dest and (persistent or injected < 2):
+            injected += 1
+            error = PermissionError("in use")
+            error.winerror = 5
+            raise error
+        # Real publication may itself encounter another brief lock.
         return rename(path, target)
 
     monkeypatch.setattr(Path, "rename", lock)
-    monkeypatch.setattr(stage.time, "sleep", waits.append)
-    if lock_count == 2:
-        stage.main()
-        assert (dest / "manifest.json").is_file() and len(attempts) == 3
-    else:
+    if persistent:
         with pytest.raises(PermissionError, match="in use"):
             stage.main()
+        assert injected == 5
         assert not dest.exists()
         assert not (dest.parent / "accelerators/ggml-vulkan.dll").exists()
-    assert 0 < sum(waits) < 1.0 and len(waits) + 1 == len(attempts)
+    else:
+        stage.main()
+        assert injected == 2
+        files = json.loads((dest / "manifest.json").read_text("utf8"))["files"]
+        assert files and all(stage.digest(dest / entry["path"]) == entry["sha256"] for entry in files)
+        assert (dest.parent / "accelerators/ggml-vulkan.dll").read_bytes() == b"source"
 
 
 def test_publish_does_not_overwrite_a_competing_destination(stage_source, tmp_path, monkeypatch):
@@ -346,7 +375,7 @@ def test_publish_does_not_overwrite_a_competing_destination(stage_source, tmp_pa
         raise error
 
     monkeypatch.setattr(Path, "rename", lock)
-    monkeypatch.setattr(stage.time, "sleep", lambda _: target.write_bytes(b"other"))
+    monkeypatch.setattr(stage, "time", SimpleNamespace(sleep=lambda _: target.write_bytes(b"other")))
     with pytest.raises(FileExistsError):
         stage.publish_new(source, target)
     assert source.read_bytes() == b"new" and target.read_bytes() == b"other"
