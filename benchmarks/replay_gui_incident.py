@@ -7,6 +7,7 @@ import argparse
 import ctypes
 from ctypes import wintypes
 from dataclasses import asdict
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -100,6 +101,10 @@ def main(argv=None, *, on_listening=None):
         parser.error("Select a stall time strictly inside the observation window.")
     if args.kill_after is not None and (args.kill_after <= 0 or args.stall_after is not None):
         parser.error("Use one positive fault injection at a time.")
+    wav_sha256 = None
+    if args.recording.suffix.lower() == ".wav":
+        with args.recording.open("rb") as audio:
+            wav_sha256 = hashlib.file_digest(audio, "sha256").hexdigest()
     args.out.mkdir(parents=True, exist_ok=False)
     os.environ["RU_ZH_TEST_LECTURE"] = str(args.recording.resolve(strict=True))
     os.environ["RU_ZH_TEST_VAD"] = str(args.vad.resolve(strict=True))
@@ -129,6 +134,7 @@ def main(argv=None, *, on_listening=None):
         timing = {}
         changes = []
         pages = []
+        first_page_layout = {}
         shown_pages = {}
         aligned_cues = set()
         alignment_errors = set()
@@ -215,6 +221,12 @@ def main(argv=None, *, on_listening=None):
                         or line != archive_text.get(translation)):
                     alignment_errors.add(translation)
             if translation and view.page_count:
+                if not first_page_layout:
+                    # A fixed outer geometry alone does not fix line capacity on Windows.
+                    first_page_layout.update(tk_dpi=round(view.canvas.winfo_fpixels("1i"), 2),
+                                             canvas_px=list(view._size),
+                                             chinese_pt=view.effective_chinese_font_size,
+                                             rows=state.captions.layout, show_russian=state.show_russian)
                 key = (translation, view.page_index)
                 if key not in shown_pages:
                     shown_pages[key] = "".join(text for i, text in enumerate(view._visible[1:], 1)
@@ -306,6 +318,8 @@ def main(argv=None, *, on_listening=None):
             "closed_at": closed_at,
             "min_hold": MIN_HOLD,
             "viewport": [args.width, args.height],
+            "wav_sha256": wav_sha256,
+            "first_page_layout": first_page_layout or None,
             "page_paints": pages,
             "display_audit": dict(skipped=skipped, partial_pages=incomplete,
                                   archive_complete=archive_complete,

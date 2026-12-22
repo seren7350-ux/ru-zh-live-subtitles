@@ -124,6 +124,19 @@ def test_caption_targets_use_raw_time_and_require_the_reference_sample(monkeypat
     assert not caption_targets(samples, [1.] * 8)["reference_sample"]
 
 
+def test_page_pattern_detects_reflow_at_equal_page_count(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    from classroom_latency import page_pattern
+
+    first = dict(cue=1, page=1, count=2, rows=2, chars=26, at=2.0)
+    last = dict(first, page=2, rows=1, chars=7, at=4.5)
+    reference = page_pattern([first, last])
+    assert reference and page_pattern([dict(first, at=2.25), last]) == reference
+    assert page_pattern([dict(first, chars=24), dict(last, chars=9)]) != reference
+    assert page_pattern([first, dict(last, rows=2)]) != reference
+    assert page_pattern([]) is None and page_pattern([dict(cue=1, at=2.)]) is None
+
+
 def test_archive_checks_worker_events_after_display_buffer_eviction(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
     from check_classroom_release import archive_matches
@@ -197,6 +210,7 @@ def test_independent_clock_preserves_sample_boundaries_and_excludes_fixed_target
     summary = json.loads(result.read_text("utf8"))
     assert len(summary["word_clock_sha256"]) == 64 and "Мой" not in str(summary)
     data = summary["measurements"]
+    assert data["replay_wav_verified"] is None and data["first_page_layout"] is None
     assert data["delays"]["words"]["translation"]["median"] == 1.05
     assert data["delays"]["sentences"]["translation"]["median"] == .75
     assert data["sentence_last_page"]["median"] == .75
@@ -205,7 +219,15 @@ def test_independent_clock_preserves_sample_boundaries_and_excludes_fixed_target
     with pytest.raises(FileExistsError):
         latency.main()
     sf.write(wav, np.zeros(16000, dtype=np.float32), 16000)
-    with pytest.raises(ValueError, match="recording"):
+    with pytest.raises(ValueError, match="full 16 kHz"):
+        latency.main()
+    report.update(wav_sha256=summary["wav_sha256"], first_page_layout={"tk_dpi": 144})
+    (tmp_path / "report.json").write_text(json.dumps(report), "utf8")
+    verified, _ = latency.measure(tmp_path, [("Мой", .4), ("ответ.", 1.)], fixed_sample=False,
+                                  wav_sha256=summary["wav_sha256"])
+    assert verified["replay_wav_verified"] and verified["first_page_layout"] == {"tk_dpi": 144}
+    sf.write(wav, np.ones(32000, dtype=np.float32), 16000)
+    with pytest.raises(ValueError, match="WAV differs"):
         latency.main()
     for bad in ([], [("Мой", 2.1)], [("Мой", .7), ("ответ.", .1)], [("Мой", float("nan"))]):
         with pytest.raises(ValueError, match="clock"):

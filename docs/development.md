@@ -75,6 +75,8 @@ python benchmarks/evaluate_release.py $assets "$run/fleurs-all" $lecture "$run/e
 
 GUI 默认模拟全新配置，双行中文、无俄文行。`--layout single --show-russian` 检查单行和原文。`--no-smart-segments`、`--no-pretranslate`、`--width` 和 `--height` 用于单项对照。检查器从两份真实 SRT 和页面提交记录核对正文、时间、显示顺序、行数、停留时间与完整性。`loss_counts` 分列音频、空识别、翻译、上屏和归档。识别遗漏需用参考转写另测。逐词比较使用相同的基线词尾文件，遇到增删词或跳过上屏会中止。
 
+比较延迟时，保持显示缩放、窗口尺寸和字号一致。新版回放记录原 WAV 的 SHA-256 和首屏实际 DPI、画布尺寸及字号。对照脚本拒绝哈希不符的 WAV，同时输出词尾文件哈希。`same_page_pattern` 只比较逐页的字幕编号、页码、页数、行数与字符数，不能代替正文核对。译文和断句都相同时，若该项为假，先检查排版差异。旧报告没有录音哈希或布局数据时，对应项为 `null`。
+
 ```powershell
 python benchmarks/classroom_latency.py compare "$run/class.wav" $clock $baseline "$run/class" "$run/comparison.json" --require-targets
 ```

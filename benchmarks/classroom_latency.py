@@ -103,11 +103,23 @@ def caption_targets(paints, waits):
                 ready_to_paint_p95=p95(waits) <= 1.5)
 
 
-def measure(folder, words, *, fixed_sample=True):
+def page_pattern(pages):
+    """Fingerprint pagination independently of timestamps, without storing subtitle text."""
+    keys = ("cue", "page", "count", "rows", "chars")
+    if not pages or any(not all(k in page for k in keys) for page in pages):
+        return None  # Older reports may not contain the individual page sizes.
+    pattern = [[p[key] for key in keys] for p in pages]
+    return hashlib.sha256(json.dumps(pattern).encode()).hexdigest()
+
+
+def measure(folder, words, *, fixed_sample=True, wav_sha256=None):
     checks = audit(folder)
     if not checks["passed"]:
         raise ValueError(checks["checks"])
     report = json.loads((folder / "report.json").read_text("utf8"))
+    recorded = report.get("wav_sha256")
+    if recorded and wav_sha256 and recorded != wav_sha256:
+        raise ValueError("The supplied WAV differs from the GUI replay recording")
     cues = read_srt(next(folder.glob("*.srt")))
     if (not words or not all(0 <= end <= report["seconds"] for _, end in words)
             or any(a[1] > b[1] for a, b in zip(words, words[1:]))):
@@ -153,6 +165,7 @@ def measure(folder, words, *, fixed_sample=True):
             start += duration + GAP
     waits = [r["translation"] - r["translated_ready"] for r in rows]
     metrics = dict(cues=len(cues), display_gap=summary(gaps), gaps_over_9s=sum(g >= 9 for g in gaps),
+                replay_wav_verified=True if recorded and wav_sha256 else None,
                 continuous_gap=summary(active), continuous_gaps_over_9s=sum(g >= 9 for g in active),
                 shortest_hold=round(min(holds), 3) if holds else None, delays=groups,
                 first_paint=round(shown[0], 3), longest_chinese=max(len(lines[1]) for _, lines in cues),
@@ -167,6 +180,8 @@ def measure(folder, words, *, fixed_sample=True):
         if fixed_sample:
             metrics["target_checks"] = caption_targets(paints, waits)
         pages = report["page_paints"]
+        metrics["first_page_layout"] = report.get("first_page_layout")
+        metrics["page_pattern_sha256"] = page_pattern(pages)
         metrics["pages"] = len(pages)
         if pages:
             metrics["page_hold"] = summary([b["at"] - a["at"] for a, b in zip(pages, pages[1:])])
@@ -209,30 +224,34 @@ def main():
     if args.command == "prepare":
         prepare(args.dataset, args.wav)
         return
+    with args.wav.open("rb") as stream:
+        wav_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+    word_clock_sha256 = hashlib.sha256(args.clock.read_bytes()).hexdigest()
     words = [json.loads(line) for line in args.clock.read_text("utf8").splitlines()]
     if args.command == "measure":
         import soundfile as sf
 
         audio = sf.info(args.wav)
-        data, _ = measure(args.run, words, fixed_sample=False)
+        data, _ = measure(args.run, words, fixed_sample=False, wav_sha256=wav_sha256)
         if (audio.samplerate != 16000 or audio.channels != 1
                 or (audio.frames + 511) // 512 != data["processed"]):
             raise ValueError("Expected the full 16 kHz mono recording used by this replay")
         with args.output.open("x", encoding="utf8") as out:
-            json.dump(dict(wav_sha256=hashlib.sha256(args.wav.read_bytes()).hexdigest(),
-                           word_clock_sha256=hashlib.sha256(args.clock.read_bytes()).hexdigest(),
+            json.dump(dict(wav_sha256=wav_sha256, word_clock_sha256=word_clock_sha256,
                            measurements=data), out, indent=2)
             out.write("\n")
         return
-    before, old = measure(args.before, words)
-    after, new = measure(args.after, words)
+    before, old = measure(args.before, words, wav_sha256=wav_sha256)
+    after, new = measure(args.after, words, wav_sha256=wav_sha256)
     paired = {}
     for label in old:
         gains = [a-b for a, b in zip(old[label], new[label], strict=True)]
         paired[label] = dict(earlier_over_1s=sum(g > 1 for g in gains),
                              later_over_1s=sum(g < -1 for g in gains),
                              best_gain=round(max(gains), 3), worst_gain=round(min(gains), 3))
-    result = dict(excerpts=EXCERPTS, gap_seconds=GAP, wav_sha256=hashlib.sha256(args.wav.read_bytes()).hexdigest(),
+    patterns = [m.get("page_pattern_sha256") for m in (before, after)]
+    result = dict(excerpts=EXCERPTS, gap_seconds=GAP, wav_sha256=wav_sha256, word_clock_sha256=word_clock_sha256,
+                  same_page_pattern=patterns[0] == patterns[1] if all(patterns) else None,
                   before=before, after=after, paired=paired)
     with args.output.open("x", encoding="utf8") as out:
         json.dump(result, out, indent=2)
