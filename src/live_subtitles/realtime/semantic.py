@@ -261,12 +261,12 @@ class SemanticRules:
             next_two = tokens[i:i+2]
             comma = text.endswith(",")
             if conditional or continued_condition:
-                # Keep short if/then pairs together. For a lengthy premise
-                # release it only at an explicit ", то" with a continuation,
-                # preserving both connectors and never cutting after "если".
-                if (comma and following == "то" and len(next_two) == 2 and next_two[1] not in ("есть", "что")
+                # A slowly spoken six-word premise can already be long.
+                # Require an explicit consequence with a published continuation.
+                if (comma and following in ("то", "тогда") and len(next_two) == 2
+                        and next_two[1] not in ("есть", "что", "как")
                         and observed >= 5. and duration >= (3. if continued_condition else 3.8)
-                        and i + len(lead) >= 8):
+                        and (i + len(lead) >= 8 or i >= 6 and duration >= 5.)):
                     return i
                 if conditional:
                     continue
@@ -277,6 +277,14 @@ class SemanticRules:
             # A published quote after a colon or a clear clause near the
             # five-second mark need not wait for the next decoder packet.
             if _clause_start(words, tokens, i, duration, gap, observed):
+                candidates.append((2.7, i))
+                continue
+            # The decoder sometimes omits the comma before a reformulation.
+            # Keep both words of the marker with the explanation, and wait
+            # for actual content after it before releasing the introduction.
+            if (not comma and next_two == ["то", "есть"] and i + 2 < len(words)
+                    and last not in ("или", "что", "вот") and i >= 6
+                    and duration >= 3.8 and observed >= 5.):
                 candidates.append((2.7, i))
                 continue
             if following in _DEPENDENT and next_two != ["то", "есть"]:
@@ -307,7 +315,11 @@ class SemanticRules:
                     continue
             # A strong, explicit transition can precede the five-second
             # search window. Duration alone never authorizes a mid-word cut.
-            if observed < 5. and not (natural and transition):
+            # A subject plus a second published word after a comma can be
+            # more informative than waiting for the next acoustic packet.
+            new_subject = (comma and following in _SUBJECTS and len(next_two) == 2
+                           and next_two[1] not in _OPEN and i >= 4 and duration >= 3.5)
+            if observed < 5. and not (natural and transition or new_subject):
                 continue
             priority = 0.
             if natural:

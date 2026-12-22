@@ -74,6 +74,36 @@ def test_long_conditional_keeps_both_connectors_and_short_pair_stays_whole():
     assert not cut(speech.partition(" то ")[0] + " то", step=.6)
 
 
+@pytest.mark.parametrize("then", ["то", "тогда"])
+def test_slow_premise_requires_a_real_consequence(then):
+    premise = "Если сервер перестал принимать новые запросы,"
+    text = f"{premise} {then} клиент ждёт"
+    assert cut(text, step=.9) == 6
+    assert cut(text, step=.45) == 0
+    assert cut(f"{premise} {then}", step=.9) == 0
+    assert cut(f"{premise} {then} как", step=.9) == 0
+    assert cut(f"{premise} то есть ошибка", step=.9) == 0
+
+
+def test_unpunctuated_reformulation_waits_for_the_whole_marker_and_explanation():
+    intro = "Здесь мы задаём время ожидания ответа"
+    assert cut(intro + " то есть", observed=6.) == 0
+    explanation = intro + " то есть таймаут"
+    assert cut(explanation, observed=6.) == 6
+    assert cut(explanation, observed=4.5) == 0
+    assert cut(explanation, observed=6., safe_end=16000) == 0
+    assert cut(explanation, observed=6., terms=("ответа то есть",)) == 0
+
+
+def test_published_subject_can_release_a_complete_clause_before_the_next_packet():
+    intro = "Сначала мы обработали все входящие запросы,"
+    assert cut(intro + " мы получили", observed=4.6, step=.6) == 6
+    assert cut(intro + " мы", observed=4.6, step=.6) == 0
+    assert cut(intro + " мы не", observed=4.6, step=.6) == 0
+    assert cut(intro + " мы получили", observed=4.6, step=.45) == 0
+    assert cut(intro + " которые поступили", observed=4.6, step=.6) == 0
+
+
 @pytest.mark.parametrize("phrase,tail", [
     ("В этом случае решения не", "не"),
     ("Мы видим это потому что", "потому что"),
