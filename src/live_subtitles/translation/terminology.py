@@ -136,10 +136,17 @@ class Terminology:
         if extra is not None:
             custom.update(dictionary(extra))
         self.custom = {k.casefold(): v for k, v in custom.items()}
-        names = sorted(self.custom, key=len, reverse=True)
-        self._literal = (re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)", re.I)
+        # Preserve explicit distinctions such as все / всё. Only fall back
+        # to a folded spelling when the requested translation is unambiguous.
+        self._folded: dict[str, str | None] = {}
+        for spelling, target in self.custom.items():
+            key = fold(spelling)
+            self._folded[key] = target if self._folded.get(key, target) == target else None
+        names = sorted(self._folded, key=len, reverse=True)
+        patterns = (re.escape(name).replace("е", "[её]") for name in names)
+        self._literal = (re.compile(r"(?<!\w)(?:" + "|".join(patterns) + r")(?!\w)", re.I)
                          if names else None)
-        self.phrases = tuple(sorted(phrases.union(names)))
+        self.phrases = tuple(sorted(phrases.union(self.custom)))
 
     def _compile(self, entries: dict, phrases: set[str]) -> None:
         contexts, subjects = entries.get("contexts"), entries.get("subjects")
@@ -193,7 +200,7 @@ class Terminology:
         found = []
         if self._literal:
             for match in self._literal.finditer(text):
-                target = self.custom.get(match.group().casefold())
+                target = self.custom.get(match.group().casefold()) or self._folded.get(fold(match.group()))
                 if target:
                     found.append(_Match(match.start(), match.end(), _Term(target, None, 100, False)))
         for start, word in enumerate(words):

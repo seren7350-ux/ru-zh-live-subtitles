@@ -173,12 +173,15 @@ class HyTranslator:
     def uses_background(self, source: str, previous: str) -> bool:
         return self.terminology.refers_back(source, previous)
 
-    def _prompt(self, source: str, previous: str, terms: dict[str, str]) -> str:
+    def _prompt(self, source: str, previous: str, terms: dict[str, str], *, raw_source: str | None = None) -> str:
         hints = "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items())
-        if self.uses_background(source, previous):
+        # Use the same word count as SegmentProcessor, even when a spoken
+        # alias expands or contracts in the text sent to the model.
+        if self.uses_background(source if raw_source is None else raw_source, previous):
             # Hy-MT3 structured background separates the referent from the
             # text to translate. A plain prefix can repeat the entire last cue.
-            return (f"【背景信息】\n{previous}\n{hints}\n\n"
+            background = previous[-320:] + ("\n" + hints if hints else "")
+            return (f"【背景信息】\n{background}\n\n"
                     f"请结合背景信息将以下文本翻译为中文。\n\n【待翻译文本】\n{source}")
         prefix = "参考上文：\n" + previous[-320:] + "\n\n" if previous else ""
         if terms:
@@ -208,7 +211,7 @@ class HyTranslator:
         else:
             terms = dictionary(terms)
         self.last_terms_ms = (time.perf_counter() - start) * 1000.
-        prompt = self._prompt(source, previous, terms)
+        prompt = self._prompt(source, previous, terms, raw_source=raw_source)
         payload = {
             "model": self.model.name, "messages": [{"role": "user", "content": prompt}],
             "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,

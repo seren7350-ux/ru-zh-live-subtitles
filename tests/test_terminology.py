@@ -86,6 +86,23 @@ def test_guarded_term_only_in_current_source_and_does_not_leak(index):
     assert not index.plan(original).hints
 
 
+@pytest.mark.parametrize("entry,spoken", [
+    ("расчёт вклада", "расчет вклада"),
+    ("расчет вклада", "РАСЧЁТ ВКЛАДА"),
+])
+def test_user_glossary_folds_yo_but_preserves_source_spelling(entry, spoken):
+    for vocab in (Terminology({entry: "存款计算"}), Terminology(read(VOCAB), {entry: "存款计算"})):
+        assert vocab.plan(spoken) == Plan(spoken, ((spoken, "存款计算"),))
+        assert not vocab.plan("пере" + spoken).hints
+
+
+def test_explicit_user_spellings_win_and_ambiguous_fallback_abstains():
+    vocab = Terminology({"все": "所有人", "всё": "一切", "всё ещё": "仍然", "все еще": "还是"})
+    assert vocab.plan("Все и всё").hints == (("Все", "所有人"), ("всё", "一切"))
+    assert vocab.plan("ВСЁ ЕЩЁ").hints == (("ВСЁ ЕЩЁ", "仍然"),)
+    assert not vocab.plan("всё еще").hints
+
+
 def test_user_extensions_win_equal_conflicts_and_budget_is_bounded():
     vocab = Terminology(read(VOCAB), {" Первичный ключ ": "主关键字", "C++": "C++语言"})
     plan = vocab.plan("Первичный ключ и C++")
@@ -135,6 +152,31 @@ def test_prompt_contains_relevant_terms_only_and_raw_size_is_measured(monkeypatc
         assert "外键" not in prompts[0] and "数据库管理系统" not in prompts[0]
     finally:
         model.close()
+
+
+def test_background_uses_original_word_count_when_spoken_name_expands(monkeypatch):
+    from live_subtitles.pipeline.unified import UnifiedPipeline
+    from live_subtitles.realtime.segment_processor import SegmentProcessor
+
+    pipeline = UnifiedPipeline()
+    model = pipeline.translator = HyTranslator(VOCAB, VOCAB, glossary=VOCAB)
+    worker = SegmentProcessor(pipeline, smart_segments=True)
+    prior = "Покажите журнал транзакций."
+    worker._previous = (2, 5., prior)
+    source = "Он использует протобуф для передачи данных между двумя серверами по локальной сети."
+    prompts = []
+    monkeypatch.setattr(model, "prepare", lambda: 0.)
+    monkeypatch.setattr(model, "_complete", lambda p, s: (
+        prompts.append(p["messages"][0]["content"]) or "测试", "stop"))
+    try:
+        previous = worker._context(3, source, 5.5)
+        assert previous == prior and len(source.split()) == 12
+        model.translate(source, previous=previous)
+        assert prompts[0].startswith("【背景信息】\n" + prior + "\n")
+        assert prompts[0].endswith(source.replace("протобуф", "Protocol Buffers"))
+        assert "локальной сети 翻译成 局域网" in prompts[0]
+    finally:
+        pipeline.close()
 
 
 @pytest.mark.parametrize("change", ["terms", "lesson", "backend", "cpu", "midflight"])
@@ -203,7 +245,7 @@ def test_short_reference_uses_only_confirmed_technical_background(utterance):
         assert not worker._context(4, utterance, 5.5)
         assert not worker._context(3, "Укажите точку с запятой.", 6.)
         prompt = model._prompt(utterance, prior, {})
-        assert prompt.startswith("【背景信息】\n" + prior)
+        assert prompt.startswith("【背景信息】\n" + prior + "\n\n请结合背景信息")
         assert prompt.endswith("【待翻译文本】\n" + utterance)
         worker._previous = (2, 5., "Завтра лекция.")
         assert not worker._context(3, utterance, 6.)

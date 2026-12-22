@@ -246,12 +246,8 @@ def pipeline_for(assets: Path, glossary: Path | None, device: str, *, context: s
             return False
 
     class BackgroundPrompt(HyTranslator):
-        def _prompt(self, source, previous, terms):
-            if not previous:
-                return super()._prompt(source, previous, terms)
-            hints = "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items())
-            return (f"【背景信息】\n{previous[-320:]}\n{hints}\n\n"
-                    f"请结合背景信息将以下文本翻译为中文。\n\n【待翻译文本】\n{source}")
+        def uses_background(self, source, previous):
+            return bool(previous)
 
     pipeline = UnifiedPipeline(assets)
     cls = {"structured": BackgroundPrompt, "last": PlainPrompt, "two": PlainPrompt}.get(context, HyTranslator)
