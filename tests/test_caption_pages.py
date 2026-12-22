@@ -153,6 +153,40 @@ def test_optional_word_boundaries_do_not_block_exact_fits(monkeypatch):
     assert len(paginate(phrase, 6, 2, len)) == 1
 
 
+@pytest.mark.parametrize("rows,width", [(1, 12), (2, 6)])
+def test_equal_word_breaks_balance_pages_without_adding_a_turn(monkeypatch, rows, width):
+    from live_subtitles.gui import pagination
+
+    # Twelve characters would leave one short word on the retained page.
+    text = "介绍网络协议以及数据传输方式"
+    monkeypatch.setattr(pagination, "word_boundaries", lambda _: set(range(2, len(text) + 1, 2)))
+    a, b = paginate(text, width, rows, len)
+    assert sorted([len(a.text), len(b.text)]) == [6, 8]
+    assert a.text + b.text == text
+    assert a.end == b.start
+
+
+def test_balancing_preserves_sentences_and_does_not_manufacture_word_breaks(monkeypatch):
+    from live_subtitles.gui import pagination
+
+    assert paginate("最后再演示一次。结束。", 8, 1, len)[0].text == "最后再演示一次。"
+    text = "继续分析网络和数据库"
+    monkeypatch.setattr(pagination, "word_boundaries", lambda _: {2, 7, len(text)})
+    a, b = paginate(text, 8, 1, len)
+    assert (a.text, b.text) == ("继续分析网络和", "数据库")
+
+
+def test_balancing_works_back_from_the_last_of_three_pages(monkeypatch):
+    from live_subtitles.gui import pagination
+
+    text = "页面" * 13
+    monkeypatch.setattr(pagination, "word_boundaries", lambda _: set(range(2, len(text) + 1, 2)))
+    pages = paginate(text, 6, 2, len)
+    assert len(pages) == 3
+    assert min(len(p.text) for p in pages) >= 6
+    assert "".join(p.text for p in pages) == text
+
+
 def test_word_offsets_are_python_indices_and_native_handles_are_released(monkeypatch):
     from live_subtitles.gui import word_breaks
 

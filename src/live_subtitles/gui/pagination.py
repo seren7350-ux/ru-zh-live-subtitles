@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .reading import reading_units
 from .word_breaks import word_boundaries
 
 
@@ -135,18 +136,31 @@ def paginate(text: str, width: int, rows: int, measure: Callable[[str], int]) ->
         pages.append(page)
         start = page.end
 
-    # A break between pages is more disruptive than an ordinary line wrap.
-    # Move a whole phrase to the next page only when both still fit. Prefer
-    # sentence and clause endings, then the most balanced pair of pages.
-    for i in range(1, len(pages)):
+    if len(pages) == 1:
+        return tuple(pages)
+
+    # Work back from the tail. A nearly empty last page used to stay on
+    # screen through the next pause even when two equally good word breaks
+    # were available. Score reading load separately from physical fit.
+    units = [0.]
+    for char in text:
+        units.append(units[-1] + reading_units(char))
+
+    def score(k: int, start: int, end: int) -> float:
+        balance = abs(2 * units[k] - units[start] - units[end]) / max(1., units[end] - units[start])
+        return penalty(k) + .60 * balance
+
+    for i in reversed(range(1, len(pages))):
         left, right = pages[i-1], pages[i]
-        old = penalty(left.end)
-        if not old:
+        if not penalty(left.end):
             continue
-        earliest = left.start + (left.end - left.start + 1) // 2
-        options = [k for k in range(earliest, left.end) if k not in blocked and penalty(k) < old]
-        options.sort(key=lambda k: (penalty(k), abs(2 * k - left.start - right.end)))
-        for cut in options:
+        # Do not introduce a break inside a term to improve balance.
+        old = score(left.end, left.start, right.end)
+        options = [(score(k, left.start, right.end), k) for k in range(left.start + 1, left.end)
+                   if k not in blocked and penalty(k) < .50]
+        for cost, cut in sorted(options):
+            if cost >= old:
+                break
             second = wrap(cut, right.end)
             if second.end != right.end:
                 continue
