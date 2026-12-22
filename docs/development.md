@@ -1,4 +1,4 @@
-# 1.3.0 开发与验证
+# 1.3.1 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -45,7 +45,21 @@ python benchmarks/evaluate_computing.py $assets "$run/text.json" --split dev tun
 
 0.6.3 在本机使用实际 HyperX Cloud III 和 Realtek 端点，通过测试进程的 `PA_RECOMMENDED_INPUT_DEVICE` 覆盖 MME 默认设备，在同一 Tk 窗口中来回切换四次。每次直接查询仍返回旧默认，点击刷新后四次均显示新默认，从按钮调用到控件更新为 27–33 ms。HyperX 的 WASAPI 端点通过 16 kHz 单声道格式协商。此次自动化验证用设备表回放覆盖拔出、编号重用及重插。原始记录在本地 `output/validation-063/windows-microphone.json`。
 
+## 放映窗口回归
+
+在 Windows 测试环境安装 pywin32、psutil。执行 `python benchmarks/verify_overlay_windows.py` 可在独立桌面上测试字幕窗口的点击、拖动、缩放、工具栏和找回。另加 `--powerpoint` 可改用本机 64 位 Office 和自动生成的三张纯色幻灯片。脚本遇到已运行的 PowerPoint 会拒绝启动第二个实例。
+
+独立桌面可以检查放映线程的活动窗口、键盘焦点、翻页和各图层的任务栏样式。这里没有 Explorer，系统前台句柄可能为空。还需在交互桌面全屏放映，按住和松开鼠标时分别核对前台、底边遮挡和方向键，检查设置打开后是否只有一个任务栏入口。
+
 ## 课堂评测
+
+比较两版的连续讲话节奏时，先按下文在每个版本中用同一份 WAV、模型和显示参数各运行一次完整的 `replay_gui_incident.py --resources`。每轮使用全新的应用数据目录，串行运行。分别成对比较 `RU_ZH_TRANSLATION_DEVICE=cpu` 和 `auto`，检查实际设备。两次回放均须通过归档与显示审计。保留原始结果在本机。可在开发前按音频时间指定分界点，以下为一小时录音的示例。
+
+```powershell
+python benchmarks/classroom_pacing.py "$run/before" "$run/after" "$run/pacing.json" --split 1500 2400
+```
+
+按语音起点把一条字幕的所有页面归入同一段，另算整场。连续讲话统计同一条内的翻页和相邻语音间隔不超过 1 秒的换句。间隔取实际页面首次绘制时间差，停顿时上一页仍在。另列全部间隔、换句间隔、每页字符数及相邻页字数变化的绝对值。阅读速度按每页字符数或等效全角字数除以实际停留秒数，段末页缺少下一次绘制时间，单独由回放器检查整场末页最低停留。按语音结束到首、末页分别计算延迟。逐条一致性检验可发现文本变化，准确率仍需独立参考。
 
 [1.3.0 对照](classroom-core-130.md)使用[1.2.0 固定回放](caption-engine-120.md)的输入与门槛。[上轮回归记录](review-regression.md)列出了基线、故障注入和安装验证。日常回归可使用下面的 260 秒样本。
 
@@ -123,7 +137,7 @@ python benchmarks/audit_render_windows.py "$run/render-alpha" --verify --contras
 
 构建过程使用 `packaging/windows_resources.py` 从应用图标绘制代码生成十种 Windows 图标尺寸。资源管理器显示的版本来自 `pyproject.toml`。安装器使用 Inno Setup 7 自带的英语、简体中文和俄语语言文件。
 
-按上文准备 `output/classroom/assets`。构建含 GPU 加速的发行版时，先按[加速组件准备步骤](low-latency.md)在重新生成资源目录前放置 `output/accelerators/ggml-vulkan.dll`，否则仅打包 CPU 版本。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。为每次发行选择新的 `--workpath`、`--distpath` 和 `--output`，避免增量打包带入旧模块。可指定独立的新目录 `--work-dir build/inno-130` 留存编译输入，核对 `application.iss` 和 `dependencies.txt`。其中包含本机路径，无需分发。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
+按上文准备 `output/classroom/assets`。构建含 GPU 加速的发行版时，先按[加速组件准备步骤](low-latency.md)在重新生成资源目录前放置 `output/accelerators/ggml-vulkan.dll`，否则仅打包 CPU 版本。在仓库根目录执行以下命令，`$iscc` 指向 Inno Setup 7 的 ISCC.exe。为每次发行选择新的 `--workpath`、`--distpath` 和 `--output`，避免增量打包带入旧模块。可指定独立的新目录 `--work-dir build/inno-131` 留存编译输入，核对 `application.iss` 和 `dependencies.txt`。其中包含本机路径，无需分发。第一次构建生成 Setup、五个依赖 ZIP，以及供维护者留存的 `dependencies.json`。
 
 ```powershell
 python -m PyInstaller --distpath dist/current --workpath build/current packaging/offline.spec
