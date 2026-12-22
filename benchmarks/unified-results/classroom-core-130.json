@@ -1,0 +1,3602 @@
+{
+  "base_commit": "7a494e3706e2011bc0e2ef1193e733705374cd6e",
+  "application_commit": "183627422775d8a0b8874d16877ae190f37157ee",
+  "machine": {
+    "os": "Windows 11 x64",
+    "cpu": "Intel Core i7-13700H",
+    "ram_GiB": 16,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU 8 GiB",
+    "backend": "Vulkan0, 33/33 layers unless specified"
+  },
+  "assets": {
+    "identical_except": "terminology.json",
+    "same_file_hashes": 38,
+    "total": 39,
+    "glossary_sha256": "55388eea6ed6e61d9ff956ca83efd6ab7893f309791a5d7ae2c0e620eea7c2e6",
+    "manifest_sha256": "b715440a3aa51e1b983006f4c161faef7e6c505f39983410d38960e3b0aedc87"
+  },
+  "default_layouts": {
+    "1.2.0": "Live, Russian row, two Chinese rows",
+    "1.3.0": "Two Chinese rows, Russian row off"
+  },
+  "validation_commit": "a60121202853223dc676b315b6e2467b20c9f61a",
+  "diagnostics": {
+    "measurement_boundaries": {
+      "task": "Diagnostic after evaluation. 28 AI-written fragment pairs and one ASR example. Split at a final decimal, move the last token to the next fragment (carry, period retained), or join and drop the period. Surface checks only. Ambiguous fragments repeat the hundredths suffix after a decimal. No matching criterion can establish the intended value there.",
+      "unit": {
+        "n": 12,
+        "split": {
+          "numeric_substring": 12,
+          "number_followed_by_known_unit": 0
+        },
+        "carry": {
+          "numeric_substring": 12,
+          "number_followed_by_known_unit": 2
+        },
+        "join": {
+          "numeric_substring": 12,
+          "number_followed_by_known_unit": 12
+        }
+      },
+      "ambiguous_fraction": {
+        "n": 8,
+        "split": {
+          "numeric_substring": 8,
+          "number_followed_by_known_unit": 0
+        },
+        "carry": {
+          "numeric_substring": 8,
+          "number_followed_by_known_unit": 0
+        },
+        "join": {
+          "numeric_substring": 8,
+          "number_followed_by_known_unit": 0
+        }
+      },
+      "closed": {
+        "n": 8,
+        "split": {
+          "numeric_substring": 8,
+          "number_followed_by_known_unit": null
+        },
+        "carry": {
+          "numeric_substring": 8,
+          "number_followed_by_known_unit": null
+        },
+        "join": {
+          "numeric_substring": 8,
+          "number_followed_by_known_unit": null
+        }
+      },
+      "original": {
+        "n": 1,
+        "split": {
+          "numeric_substring": 1,
+          "number_followed_by_known_unit": 0
+        },
+        "carry": {
+          "numeric_substring": 1,
+          "number_followed_by_known_unit": 1
+        },
+        "join": {
+          "numeric_substring": 1,
+          "number_followed_by_known_unit": 0
+        }
+      }
+    },
+    "io_translation": {
+      "task": "Post-evaluation diagnostic. AI-written I/O examples. One missing concept in a spoken article evaluated separately.",
+      "n": 32,
+      "triggered": 31,
+      "variants": {
+        "default": {
+          "equivalent_forms": 32,
+          "canonical_chinese": 31,
+          "original_omission_recovered": false
+        },
+        "plain": {
+          "equivalent_forms": 32,
+          "canonical_chinese": 4,
+          "original_omission_recovered": true
+        },
+        "marked": {
+          "equivalent_forms": 32,
+          "canonical_chinese": 0,
+          "original_omission_recovered": false
+        }
+      }
+    }
+  },
+  "term_matcher": {
+    "primary_forms_total": 6,
+    "negative_pairs_total": 8,
+    "rss_delta_unit": "bytes",
+    "dependencies": {
+      "pymorphy3": {
+        "version": "2.0.6",
+        "installed_bytes": 198917
+      },
+      "pymorphy3-dicts-ru": {
+        "version": "2.4.417150.4580142",
+        "installed_bytes": 16021094
+      },
+      "pyahocorasick": {
+        "version": "2.3.1",
+        "installed_bytes": 75560
+      }
+    },
+    "literal": {
+      "setup_ms": 3.65,
+      "rss_delta": 757760,
+      "first_pass_p95_ms": 0.0056,
+      "warm_p95_ms": 0.0042,
+      "primary_forms": 1,
+      "invalid_pairs": 1
+    },
+    "lemma": {
+      "setup_ms": 198.35,
+      "rss_delta": 22700032,
+      "first_pass_p95_ms": 0.8137,
+      "warm_p95_ms": 0.8404,
+      "primary_forms": 6,
+      "invalid_pairs": 5
+    },
+    "lemma_cached": {
+      "setup_ms": 85.62,
+      "rss_delta": 22880256,
+      "first_pass_p95_ms": 0.2683,
+      "warm_p95_ms": 0.0056,
+      "primary_forms": 6,
+      "invalid_pairs": 5
+    },
+    "aho": {
+      "setup_ms": 63.29,
+      "rss_delta": 1900544,
+      "first_pass_p95_ms": 0.0047,
+      "warm_p95_ms": 0.004,
+      "primary_forms": 6,
+      "invalid_pairs": 1
+    },
+    "trie": {
+      "setup_ms": 7.81,
+      "rss_delta": 1892352,
+      "first_pass_p95_ms": 0.0048,
+      "warm_p95_ms": 0.0046,
+      "primary_forms": 6,
+      "invalid_pairs": 1
+    },
+    "shipping": {
+      "setup_ms": 27.87,
+      "rss_delta": 4501504,
+      "first_pass_p95_ms": 0.0192,
+      "warm_p95_ms": 0.0196,
+      "primary_forms": 6,
+      "invalid_pairs": 0
+    }
+  },
+  "offline_text": {
+    "labels": "AI-authored references and non-expert paired review. Severe = object or decision. Same model and device.",
+    "model": "Hy-MT3-1.8B-Q8_0.gguf",
+    "device": "Vulkan0",
+    "ablations": [
+      {
+        "version": "1.2.0",
+        "variant": "legacy",
+        "context": "production",
+        "dev": {
+          "n": 144,
+          "chrF": 52.2956,
+          "terms": [
+            183,
+            234
+          ],
+          "continuation_chrF": 48.2897,
+          "term_p95_ms": null,
+          "mt_p95_ms": 166.2821
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 42.3266,
+          "terms": [
+            99,
+            125
+          ],
+          "continuation_chrF": 27.5974,
+          "term_p95_ms": null,
+          "mt_p95_ms": 168.3735
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "literal",
+        "context": "none",
+        "dev": {
+          "n": 144,
+          "chrF": 54.1999,
+          "terms": [
+            209,
+            234
+          ],
+          "continuation_chrF": 50.4267,
+          "term_p95_ms": 0.0421,
+          "mt_p95_ms": 164.9705
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 47.1251,
+          "terms": [
+            111,
+            125
+          ],
+          "continuation_chrF": 37.81,
+          "term_p95_ms": 0.0414,
+          "mt_p95_ms": 178.6836
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "inflected",
+        "context": "none",
+        "dev": {
+          "n": 144,
+          "chrF": 55.1452,
+          "terms": [
+            225,
+            234
+          ],
+          "continuation_chrF": 53.3446,
+          "term_p95_ms": 0.0527,
+          "mt_p95_ms": 175.282
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 49.696,
+          "terms": [
+            122,
+            125
+          ],
+          "continuation_chrF": 43.3355,
+          "term_p95_ms": 0.0479,
+          "mt_p95_ms": 178.3984
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "full",
+        "context": "none",
+        "dev": {
+          "n": 144,
+          "chrF": 57.5281,
+          "terms": [
+            234,
+            234
+          ],
+          "continuation_chrF": 53.3446,
+          "term_p95_ms": 0.0474,
+          "mt_p95_ms": 165.6766
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 50.5232,
+          "terms": [
+            123,
+            125
+          ],
+          "continuation_chrF": 43.3355,
+          "term_p95_ms": 0.0511,
+          "mt_p95_ms": 184.4206
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "full",
+        "context": "evidence",
+        "dev": {
+          "n": 144,
+          "chrF": 57.583,
+          "terms": [
+            234,
+            234
+          ],
+          "continuation_chrF": 53.8063,
+          "term_p95_ms": null,
+          "mt_p95_ms": 166.7704
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 50.5232,
+          "terms": [
+            123,
+            125
+          ],
+          "continuation_chrF": 43.3355,
+          "term_p95_ms": null,
+          "mt_p95_ms": 182.2851
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "full",
+        "context": "last",
+        "dev": {
+          "n": 144,
+          "chrF": 57.6914,
+          "terms": [
+            234,
+            234
+          ],
+          "continuation_chrF": 54.7394,
+          "term_p95_ms": 0.0563,
+          "mt_p95_ms": 172.1483
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 50.8443,
+          "terms": [
+            123,
+            125
+          ],
+          "continuation_chrF": 46.9941,
+          "term_p95_ms": 0.0454,
+          "mt_p95_ms": 189.7912
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "full",
+        "context": "two",
+        "dev": {
+          "n": 144,
+          "chrF": 57.6348,
+          "terms": [
+            234,
+            234
+          ],
+          "continuation_chrF": 54.2779,
+          "term_p95_ms": 0.0508,
+          "mt_p95_ms": 168.4598
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 50.8443,
+          "terms": [
+            123,
+            125
+          ],
+          "continuation_chrF": 46.9941,
+          "term_p95_ms": 0.0479,
+          "mt_p95_ms": 187.9836
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "full",
+        "context": "structured",
+        "dev": {
+          "n": 144,
+          "chrF": 58.2082,
+          "terms": [
+            234,
+            234
+          ],
+          "continuation_chrF": 59.3297,
+          "term_p95_ms": 0.0521,
+          "mt_p95_ms": 168.481
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 50.6997,
+          "terms": [
+            123,
+            125
+          ],
+          "continuation_chrF": 45.3969,
+          "term_p95_ms": 0.0461,
+          "mt_p95_ms": 184.6467
+        }
+      },
+      {
+        "version": "1.3.0",
+        "variant": "full",
+        "context": "production",
+        "dev": {
+          "n": 144,
+          "chrF": 57.6978,
+          "terms": [
+            234,
+            234
+          ],
+          "continuation_chrF": 54.7734,
+          "term_p95_ms": 0.0537,
+          "mt_p95_ms": 164.2463
+        },
+        "tune": {
+          "n": 80,
+          "chrF": 50.5232,
+          "terms": [
+            123,
+            125
+          ],
+          "continuation_chrF": 43.3355,
+          "term_p95_ms": 0.0472,
+          "mt_p95_ms": 193.385
+        }
+      }
+    ],
+    "holdout": {
+      "before": {
+        "scores": {
+          "n": 100,
+          "chrf": 48.6384,
+          "all_terms_per_cue": {
+            "hits": 75,
+            "total": 94,
+            "rate": 0.79787
+          },
+          "continuation_terms": {
+            "hits": 14,
+            "total": 18,
+            "rate": 0.77778
+          },
+          "digits": {
+            "hits": 7,
+            "total": 7,
+            "rate": 1.0
+          },
+          "identifier": {
+            "hits": 29,
+            "total": 29,
+            "rate": 1.0
+          },
+          "operator": {
+            "hits": 1,
+            "total": 1,
+            "rate": 1.0
+          },
+          "ordinary_false_alarm": {
+            "hits": 0,
+            "total": 10,
+            "rate": 0.0
+          },
+          "relation_marker": {
+            "hits": 42,
+            "total": 44,
+            "rate": 0.95455
+          },
+          "term_recall": {
+            "hits": 136,
+            "total": 158,
+            "rate": 0.86076
+          },
+          "units": {
+            "hits": 4,
+            "total": 4,
+            "rate": 1.0
+          },
+          "probe_precision": {
+            "hits": 136,
+            "total": 136,
+            "rate": 1.0
+          }
+        },
+        "continuation_chrf": 47.1832,
+        "input_sha256": "9bf30c437bf7ae7f6648f33842041133d66f070148778edfbab8dca6d11a3ac3",
+        "output_sha256": "83075b55c07bf303c9d51dbaeec355fd31018b3b53f237767f2f1c9f76e49099",
+        "ms": {
+          "p50": 131.4019,
+          "p95": 182.9495,
+          "max": 229.0989
+        },
+        "term_ms": {},
+        "semantic_review": {
+          "reviewed": 100,
+          "decision": 2,
+          "object": 12,
+          "addition": 2,
+          "omission": 1,
+          "uncertain": 4,
+          "severe": 14
+        }
+      },
+      "after": {
+        "scores": {
+          "n": 100,
+          "chrf": 49.9885,
+          "all_terms_per_cue": {
+            "hits": 82,
+            "total": 94,
+            "rate": 0.87234
+          },
+          "continuation_terms": {
+            "hits": 15,
+            "total": 18,
+            "rate": 0.83333
+          },
+          "digits": {
+            "hits": 7,
+            "total": 7,
+            "rate": 1.0
+          },
+          "identifier": {
+            "hits": 29,
+            "total": 29,
+            "rate": 1.0
+          },
+          "operator": {
+            "hits": 1,
+            "total": 1,
+            "rate": 1.0
+          },
+          "ordinary_false_alarm": {
+            "hits": 0,
+            "total": 10,
+            "rate": 0.0
+          },
+          "relation_marker": {
+            "hits": 42,
+            "total": 44,
+            "rate": 0.95455
+          },
+          "term_recall": {
+            "hits": 146,
+            "total": 158,
+            "rate": 0.92405
+          },
+          "units": {
+            "hits": 4,
+            "total": 4,
+            "rate": 1.0
+          },
+          "probe_precision": {
+            "hits": 146,
+            "total": 146,
+            "rate": 1.0
+          }
+        },
+        "continuation_chrf": 46.066,
+        "input_sha256": "9bf30c437bf7ae7f6648f33842041133d66f070148778edfbab8dca6d11a3ac3",
+        "output_sha256": "78efe31928dd65e03a63e520bc5a0afe1691004e97791108c033e64fca9f2bff",
+        "ms": {
+          "p50": 140.169,
+          "p95": 196.6644,
+          "max": 244.3591
+        },
+        "term_ms": {
+          "p50": 0.0283,
+          "p95": 0.0436,
+          "max": 0.0627
+        },
+        "semantic_review": {
+          "reviewed": 100,
+          "decision": 2,
+          "object": 6,
+          "addition": 1,
+          "omission": 2,
+          "uncertain": 4,
+          "severe": 8
+        }
+      },
+      "paired": {
+        "changed_cues": 24,
+        "recovered_labels": 10,
+        "lost_labels": 0
+      }
+    }
+  },
+  "holdout_diagnostics": {
+    "legend": "Per relation [marker hits, annotated occurrences, cues also flagged for any changed decision by AI]. Labels overlap. A hit cannot prove correctness.",
+    "1.2.0": {
+      "relation_counts": {
+        "neg": [
+          19,
+          19,
+          0
+        ],
+        "must": [
+          5,
+          5,
+          0
+        ],
+        "if": [
+          5,
+          6,
+          0
+        ],
+        "cause": [
+          3,
+          3,
+          0
+        ],
+        "least": [
+          1,
+          1,
+          0
+        ],
+        "only": [
+          3,
+          3,
+          0
+        ],
+        "except": [
+          1,
+          1,
+          0
+        ],
+        "most": [
+          2,
+          2,
+          0
+        ],
+        "less": [
+          1,
+          1,
+          0
+        ],
+        "more": [
+          1,
+          1,
+          0
+        ],
+        "order": [
+          1,
+          1,
+          0
+        ],
+        "iff": [
+          0,
+          1,
+          1
+        ]
+      },
+      "by_topic": {
+        "plan": {
+          "n": 10,
+          "chrF": 44.4589,
+          "terms": [
+            11,
+            13
+          ]
+        },
+        "reports": {
+          "n": 10,
+          "chrF": 41.9289,
+          "terms": [
+            12,
+            14
+          ]
+        },
+        "replica": {
+          "n": 10,
+          "chrF": 39.999,
+          "terms": [
+            14,
+            15
+          ]
+        },
+        "shuffle": {
+          "n": 10,
+          "chrF": 60.8941,
+          "terms": [
+            15,
+            16
+          ]
+        },
+        "collection": {
+          "n": 10,
+          "chrF": 35.9398,
+          "terms": [
+            13,
+            17
+          ]
+        },
+        "contract": {
+          "n": 10,
+          "chrF": 44.0618,
+          "terms": [
+            14,
+            19
+          ]
+        },
+        "machine": {
+          "n": 10,
+          "chrF": 64.7155,
+          "terms": [
+            19,
+            20
+          ]
+        },
+        "budget": {
+          "n": 10,
+          "chrF": 53.3287,
+          "terms": [
+            13,
+            17
+          ]
+        },
+        "support": {
+          "n": 10,
+          "chrF": 54.6261,
+          "terms": [
+            16,
+            18
+          ]
+        },
+        "outside": {
+          "n": 10,
+          "chrF": 45.3779,
+          "terms": [
+            9,
+            9
+          ]
+        }
+      }
+    },
+    "1.3.0": {
+      "relation_counts": {
+        "neg": [
+          19,
+          19,
+          0
+        ],
+        "must": [
+          5,
+          5,
+          0
+        ],
+        "if": [
+          5,
+          6,
+          0
+        ],
+        "cause": [
+          3,
+          3,
+          0
+        ],
+        "least": [
+          1,
+          1,
+          0
+        ],
+        "only": [
+          3,
+          3,
+          0
+        ],
+        "except": [
+          1,
+          1,
+          0
+        ],
+        "most": [
+          2,
+          2,
+          0
+        ],
+        "less": [
+          1,
+          1,
+          0
+        ],
+        "more": [
+          1,
+          1,
+          0
+        ],
+        "order": [
+          1,
+          1,
+          0
+        ],
+        "iff": [
+          0,
+          1,
+          1
+        ]
+      },
+      "by_topic": {
+        "plan": {
+          "n": 10,
+          "chrF": 42.9228,
+          "terms": [
+            11,
+            13
+          ]
+        },
+        "reports": {
+          "n": 10,
+          "chrF": 45.9217,
+          "terms": [
+            14,
+            14
+          ]
+        },
+        "replica": {
+          "n": 10,
+          "chrF": 39.4038,
+          "terms": [
+            14,
+            15
+          ]
+        },
+        "shuffle": {
+          "n": 10,
+          "chrF": 64.751,
+          "terms": [
+            16,
+            16
+          ]
+        },
+        "collection": {
+          "n": 10,
+          "chrF": 40.6547,
+          "terms": [
+            15,
+            17
+          ]
+        },
+        "contract": {
+          "n": 10,
+          "chrF": 44.867,
+          "terms": [
+            16,
+            19
+          ]
+        },
+        "machine": {
+          "n": 10,
+          "chrF": 59.9948,
+          "terms": [
+            19,
+            20
+          ]
+        },
+        "budget": {
+          "n": 10,
+          "chrF": 53.3566,
+          "terms": [
+            14,
+            17
+          ]
+        },
+        "support": {
+          "n": 10,
+          "chrF": 58.8144,
+          "terms": [
+            18,
+            18
+          ]
+        },
+        "outside": {
+          "n": 10,
+          "chrF": 45.3779,
+          "terms": [
+            9,
+            9
+          ]
+        }
+      }
+    },
+    "topic_sensitivity": {
+      "method": "Recompute on 90 of 100 cues omitting each of the ten topics once. Changes from 1.2.0 to 1.3.0. Ranges are a sensitivity check, not confidence intervals.",
+      "chrF_change": [
+        0.9376,
+        1.8825
+      ],
+      "extra_term_hits": [
+        8,
+        10
+      ],
+      "fewer_severe_cues": [
+        4,
+        6
+      ]
+    }
+  },
+  "real_technical_readings": {
+    "origin": "Public Russian spoken Wikipedia. Two readers. Four excerpts. AI listening notes, written-form reference and translation, no expert review or classroom recordings. One credit per probe per excerpt, irrespective of repeats. Exact Latin identifiers and Arabic digits are strict copy probes.",
+    "sources": [
+      {
+        "name": "RU_Pentium_P6_intro.ogg",
+        "start": 0,
+        "end_seconds": 55,
+        "ogg_sha256": "5086c3f782970c4d87b0371b9aef9c8a8527d0586c5924493e26cc46ca42dec5",
+        "exact_latin": [
+          "Intel",
+          "P6",
+          "Pentium Pro",
+          "Pentium II",
+          "Pentium III",
+          "Celeron",
+          "Xeon",
+          "x86",
+          "CISC",
+          "RISC"
+        ],
+        "numeric_forms": [],
+        "concept_probes": [
+          "超标量",
+          "超流水线",
+          "微处理器",
+          "内核|核心",
+          "指令",
+          "微操作|微指令"
+        ]
+      },
+      {
+        "name": "RU_Athlon_XP.ogg",
+        "start": 0,
+        "end_seconds": 50.8,
+        "ogg_sha256": "901fd9a59ca0dccbd26dcd71dad6385d601441faffd9310ab5738aaffd650049",
+        "exact_latin": [
+          "AMD",
+          "Athlon",
+          "XP",
+          "x86",
+          "K7",
+          "SSE",
+          "3DNow",
+          "TLB"
+        ],
+        "numeric_forms": [],
+        "concept_probes": [
+          "架构|体系结构",
+          "处理器",
+          "指令集",
+          "虚拟内存|虚拟存储",
+          "预取"
+        ]
+      },
+      {
+        "name": "RU_Atari_400_800_XE_XL.ogg",
+        "start": 0,
+        "end_seconds": 65,
+        "ogg_sha256": "af2e9853a256277d9f6e1f9169abe2c07a80ba6eff2632b4018c6668e52d3575",
+        "exact_latin": [
+          "Atari",
+          "XL",
+          "XE",
+          "MOS Technology",
+          "PAL"
+        ],
+        "numeric_forms": [
+          "400",
+          "800",
+          "1979",
+          "1992",
+          "6502",
+          "1.79|1,79",
+          "1.77|1,77"
+        ],
+        "concept_probes": [
+          "家用计算机|家用电脑",
+          "中央处理器|CPU",
+          "兆赫|MHz",
+          "输入输出|输入/输出|I/O",
+          "芯片|集成电路"
+        ]
+      },
+      {
+        "name": "Ru-audacity.ogg",
+        "start": 0,
+        "end_seconds": 62.8,
+        "ogg_sha256": "c5e3f458a5144fdd823ace7983ab4ad0746632df6ccb4e252ac75461dcbd465e",
+        "exact_latin": [
+          "Audacity",
+          "GNU",
+          "GPL",
+          "Linux",
+          "Mac OS",
+          "Microsoft Windows",
+          "WAV",
+          "MP3",
+          "LAME",
+          "Ogg Vorbis",
+          "FLAC"
+        ],
+        "numeric_forms": [
+          "16"
+        ],
+        "concept_probes": [
+          "跨平台|多平台",
+          "音频文件|声音文件",
+          "操作系统",
+          "导入",
+          "导出",
+          "麦克风|话筒",
+          "声卡"
+        ]
+      }
+    ],
+    "seconds": 233.6,
+    "pcm_sha256": "09738eec74d551f5b570175d9affd106e019c6be11c28d72167464ef4fd45c38",
+    "same_raw_cues": 4,
+    "1.2.0": {
+      "raw_words": {
+        "words": 278,
+        "edits": 40,
+        "substitutions": 29,
+        "deletions": 4,
+        "insertions": 7
+      },
+      "wer": 0.143885,
+      "empty_transcripts": 0,
+      "strict_clip_probes": {
+        "asr_names": [
+          22,
+          34
+        ],
+        "translation_names": [
+          19,
+          34
+        ],
+        "translation_terms": [
+          19,
+          23
+        ],
+        "joined_names": [
+          22,
+          34
+        ],
+        "joined_terms": [
+          23,
+          23
+        ],
+        "written_names": [
+          29,
+          34
+        ],
+        "written_terms": [
+          23,
+          23
+        ],
+        "asr_numbers": [
+          8,
+          8
+        ],
+        "translation_numbers": [
+          8,
+          8
+        ],
+        "joined_numbers": [
+          8,
+          8
+        ],
+        "written_numbers": [
+          8,
+          8
+        ]
+      },
+      "end_to_end": {
+        "n": 4,
+        "chrF": 40.7179,
+        "terms": [
+          46,
+          65
+        ]
+      },
+      "joined": {
+        "n": 4,
+        "chrF": 49.1384,
+        "terms": [
+          53,
+          65
+        ]
+      },
+      "written": {
+        "n": 4,
+        "chrF": 55.7584,
+        "terms": [
+          60,
+          65
+        ]
+      }
+    },
+    "1.3.0": {
+      "raw_words": {
+        "words": 278,
+        "edits": 40,
+        "substitutions": 29,
+        "deletions": 4,
+        "insertions": 7
+      },
+      "wer": 0.143885,
+      "empty_transcripts": 0,
+      "strict_clip_probes": {
+        "asr_names": [
+          22,
+          34
+        ],
+        "translation_names": [
+          19,
+          34
+        ],
+        "translation_terms": [
+          20,
+          23
+        ],
+        "joined_names": [
+          22,
+          34
+        ],
+        "joined_terms": [
+          23,
+          23
+        ],
+        "written_names": [
+          29,
+          34
+        ],
+        "written_terms": [
+          22,
+          23
+        ],
+        "asr_numbers": [
+          8,
+          8
+        ],
+        "translation_numbers": [
+          8,
+          8
+        ],
+        "joined_numbers": [
+          8,
+          8
+        ],
+        "written_numbers": [
+          8,
+          8
+        ]
+      },
+      "end_to_end": {
+        "n": 4,
+        "chrF": 40.6014,
+        "terms": [
+          47,
+          65
+        ]
+      },
+      "joined": {
+        "n": 4,
+        "chrF": 49.6073,
+        "terms": [
+          53,
+          65
+        ]
+      },
+      "written": {
+        "n": 4,
+        "chrF": 54.8472,
+        "terms": [
+          59,
+          65
+        ]
+      }
+    }
+  },
+  "synthetic_turns": {
+    "origin": "Windows Irina, synthetic dev probes, 52 independent turns",
+    "same_raw_asr": true,
+    "audio_sha256": "012e7ac3adf8d27ad215f29b11aa006b5714825716514839fba7c5748f2a3bc7",
+    "seconds": 239.66,
+    "edits": 47,
+    "words": 393,
+    "wer": 0.119593,
+    "empty_samples": 0,
+    "asr_spoken_anchor": {
+      "term": {
+        "hits": 28,
+        "total": 28,
+        "rate": 1.0
+      },
+      "initials": {
+        "hits": 0,
+        "total": 8,
+        "rate": 0.0
+      },
+      "name": {
+        "hits": 2,
+        "total": 8,
+        "rate": 0.25
+      },
+      "number": {
+        "hits": 0,
+        "total": 8,
+        "rate": 0.0
+      }
+    },
+    "asr_literal_name": {
+      "initials": {
+        "hits": 4,
+        "total": 8,
+        "rate": 0.5
+      },
+      "name": {
+        "hits": 2,
+        "total": 8,
+        "rate": 0.25
+      }
+    },
+    "translation": {
+      "1.2.0": {
+        "end_to_end": {
+          "n": 52,
+          "chrF": 41.758,
+          "terms": [
+            47,
+            72
+          ]
+        },
+        "joined": {
+          "n": 52,
+          "chrF": 41.6958,
+          "terms": [
+            47,
+            72
+          ]
+        },
+        "reference_input": {
+          "n": 52,
+          "chrF": 43.4561,
+          "terms": [
+            44,
+            72
+          ]
+        },
+        "end_to_end_by_kind": {
+          "term": {
+            "n": 28,
+            "chrF": 42.7804,
+            "terms": [
+              24,
+              40
+            ]
+          },
+          "initials": {
+            "n": 8,
+            "chrF": 46.0426,
+            "terms": [
+              4,
+              8
+            ]
+          },
+          "name": {
+            "n": 8,
+            "chrF": 42.5379,
+            "terms": [
+              4,
+              8
+            ]
+          },
+          "number": {
+            "n": 8,
+            "chrF": 26.6888,
+            "terms": [
+              15,
+              16
+            ]
+          }
+        }
+      },
+      "1.3.0": {
+        "end_to_end": {
+          "n": 52,
+          "chrF": 48.1278,
+          "terms": [
+            70,
+            72
+          ]
+        },
+        "joined": {
+          "n": 52,
+          "chrF": 48.6538,
+          "terms": [
+            70,
+            72
+          ]
+        },
+        "reference_input": {
+          "n": 52,
+          "chrF": 53.5738,
+          "terms": [
+            72,
+            72
+          ]
+        },
+        "end_to_end_by_kind": {
+          "term": {
+            "n": 28,
+            "chrF": 47.3833,
+            "terms": [
+              40,
+              40
+            ]
+          },
+          "initials": {
+            "n": 8,
+            "chrF": 56.9991,
+            "terms": [
+              7,
+              8
+            ]
+          },
+          "name": {
+            "n": 8,
+            "chrF": 52.6631,
+            "terms": [
+              7,
+              8
+            ]
+          },
+          "number": {
+            "n": 8,
+            "chrF": 30.2346,
+            "terms": [
+              16,
+              16
+            ]
+          }
+        }
+      }
+    }
+  },
+  "public_speech": {
+    "legacy_fleurs": {
+      "1.2.0": {
+        "words": 450,
+        "edits": 25,
+        "recognized_words": 444,
+        "empty": 0,
+        "segments": 35,
+        "wer": 0.055556,
+        "audio_seconds": 281.88,
+        "empty_chinese": 0,
+        "chrF": 30.06608
+      },
+      "1.3.0": {
+        "words": 450,
+        "edits": 25,
+        "recognized_words": 444,
+        "empty": 0,
+        "segments": 35,
+        "wer": 0.055556,
+        "audio_seconds": 281.88,
+        "empty_chinese": 0,
+        "chrF": 30.06608
+      },
+      "records": 24,
+      "same_asr_hash": 24,
+      "same_translation": 24,
+      "dataset_revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
+    },
+    "lectures": {
+      "savvateev": {
+        "1.2.0": {
+          "words": 2016,
+          "edits": 345,
+          "recognized_words": 2055,
+          "empty": 4,
+          "segments": 259,
+          "substitutions": 194,
+          "deletions": 56,
+          "insertions": 95,
+          "wer": 0.171131,
+          "audio_seconds": 1033.234
+        },
+        "1.3.0": {
+          "words": 2016,
+          "edits": 345,
+          "recognized_words": 2055,
+          "empty": 4,
+          "segments": 259,
+          "substitutions": 194,
+          "deletions": 56,
+          "insertions": 95,
+          "wer": 0.171131,
+          "audio_seconds": 1033.234
+        },
+        "records": 1,
+        "same_asr_hash": 1
+      },
+      "zaliznyak": {
+        "1.2.0": {
+          "words": 2758,
+          "edits": 317,
+          "recognized_words": 2742,
+          "empty": 5,
+          "segments": 348,
+          "substitutions": 167,
+          "deletions": 83,
+          "insertions": 67,
+          "wer": 0.114938,
+          "audio_seconds": 1810.769
+        },
+        "1.3.0": {
+          "words": 2758,
+          "edits": 317,
+          "recognized_words": 2742,
+          "empty": 5,
+          "segments": 348,
+          "substitutions": 167,
+          "deletions": 83,
+          "insertions": 67,
+          "wer": 0.114938,
+          "audio_seconds": 1810.769
+        },
+        "records": 1,
+        "same_asr_hash": 1
+      }
+    },
+    "includes_legacy_24": true,
+    "expanded_fleurs": {
+      "1.2.0": {
+        "words": 6782,
+        "edits": 342,
+        "recognized_words": 6761,
+        "empty": 0,
+        "segments": 581,
+        "substitutions": 279,
+        "deletions": 42,
+        "insertions": 21,
+        "wer": 0.050428,
+        "audio_seconds": 4040.4,
+        "empty_chinese": 0,
+        "chrF": 27.64637
+      },
+      "1.3.0": {
+        "words": 6782,
+        "edits": 342,
+        "recognized_words": 6761,
+        "empty": 0,
+        "segments": 580,
+        "substitutions": 279,
+        "deletions": 42,
+        "insertions": 21,
+        "wer": 0.050428,
+        "audio_seconds": 4040.4,
+        "empty_chinese": 0,
+        "chrF": 27.65283
+      },
+      "records": 343,
+      "same_asr_hash": 343,
+      "same_translation": 341,
+      "manifest_sha256": "53605a7700df36d74d7473f616511b70d9fa119745b6a24ec3fb9a55aea92bdf",
+      "dataset_revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+      "changed_translations": {
+        "1798": {
+          "sentence_chrF": {
+            "1.2.0": 13.5634,
+            "1.3.0": 16.4697
+          },
+          "reference_words": 19,
+          "edits": 3,
+          "rerun": {
+            "1.2.0": {
+              "cues": 2,
+              "forced": [
+                false,
+                false
+              ],
+              "context": [
+                false,
+                false
+              ],
+              "cue_token_counts": [
+                15,
+                2
+              ],
+              "latin_brand_in_asr": false
+            },
+            "1.3.0": {
+              "cues": 1,
+              "forced": [
+                false
+              ],
+              "context": [
+                false
+              ],
+              "hints": [
+                []
+              ],
+              "normalized": [
+                false
+              ],
+              "no_hints_equals_v120": false,
+              "no_hints_equals_v130": true,
+              "resegment_as_before_without_previous_equals_v120": true,
+              "cue_token_counts": [
+                17
+              ],
+              "latin_brand_in_asr": false
+            }
+          }
+        },
+        "1995": {
+          "sentence_chrF": {
+            "1.2.0": 13.136,
+            "1.3.0": 11.5805
+          },
+          "reference_words": 32,
+          "edits": 2,
+          "rerun": {
+            "1.2.0": {
+              "cues": 2,
+              "forced": [
+                true,
+                false
+              ],
+              "context": [
+                false,
+                false
+              ],
+              "cue_token_counts": [
+                24,
+                8
+              ],
+              "latin_brand_in_asr": null
+            },
+            "1.3.0": {
+              "cues": 2,
+              "forced": [
+                true,
+                false
+              ],
+              "context": [
+                false,
+                false
+              ],
+              "hints": [
+                [
+                  "软件"
+                ],
+                []
+              ],
+              "normalized": [
+                false,
+                false
+              ],
+              "no_hints_equals_v120": true,
+              "no_hints_equals_v130": false,
+              "cue_token_counts": [
+                24,
+                8
+              ],
+              "latin_brand_in_asr": null
+            }
+          }
+        }
+      }
+    }
+  },
+  "gui_fixed": {
+    "excerpts": [
+      [
+        "zaliznyak",
+        1380,
+        128
+      ],
+      [
+        "savvateev",
+        288,
+        128
+      ]
+    ],
+    "gap_seconds": 4,
+    "wav_sha256": "36c36590b094061c7029c506f3f74b2948e3d1b4544d7b7bd84823a32b9fb0cf",
+    "seconds": 260,
+    "viewport": [
+      760,
+      260
+    ],
+    "sentence_ends": 35,
+    "word_ends": 456,
+    "word_clock_sha256": "9413ce35419fdc47a958c10a49ec1807ce300cf33c566bd89559a68f4f26ad80",
+    "identical_page_pattern_in_all_six_runs": true,
+    "page_pattern_sha256": "dab358688f8fcc9bad045bd4b38883ae8025dc804bf43b975cc14e6e823a63aa",
+    "key": "External display. Same 260 s replay. Each time pair is [median,p95] in seconds. Columns in run order. Identical counters collapsed, null means not measured. Whole-adapter samples include other processes. ASR and MT include confirmed segments with advance inference.",
+    "changed_translations_by_pair": [
+      0,
+      0,
+      0
+    ],
+    "same_source_timestamps": true,
+    "1.2.0": {
+      "gates_passed": 3,
+      "throughput": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 8125,
+        "detected": 57,
+        "ignored_short": 0,
+        "translated": 57,
+        "shown": 57,
+        "pages": 60,
+        "checked_pairs": 0,
+        "source_cues": 57,
+        "mt_predictions": 66,
+        "mt_hits": 29,
+        "mt_loads": 1,
+        "audio_queue_peak": [
+          7,
+          4,
+          5
+        ],
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": null,
+        "queues_drained": true,
+        "median_asr_s": null,
+        "p95_asr_s": null,
+        "median_mt_s": null,
+        "p95_mt_s": null,
+        "p95_confirmed_processing_s": [
+          0.4164,
+          0.3614,
+          0.3936
+        ],
+        "source_srt": 57,
+        "bilingual_srt": 57,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": null,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      },
+      "resources": {
+        "tree_avg_cpu_cores": [
+          0.3916,
+          0.3121,
+          0.3201
+        ],
+        "peak_tree_rss_mib": [
+          1633.2,
+          1635.38,
+          1625.59
+        ],
+        "peak_tree_private_mib": [
+          4978.23,
+          4977.42,
+          4980.02
+        ],
+        "whole_adapter": null
+      },
+      "delays_s": {
+        "sentence": [
+          [
+            0.757,
+            1.881
+          ],
+          [
+            0.673,
+            1.808
+          ],
+          [
+            0.719,
+            1.789
+          ]
+        ],
+        "word": [
+          [
+            3.269,
+            6.399
+          ],
+          [
+            3.183,
+            6.358
+          ],
+          [
+            3.24,
+            6.37
+          ]
+        ],
+        "ready": [
+          [
+            0.04,
+            1.011
+          ],
+          [
+            0.029,
+            1.016
+          ],
+          [
+            0.029,
+            0.998
+          ]
+        ],
+        "sentence_last_page": [
+          [
+            0.76,
+            3.07
+          ],
+          [
+            0.709,
+            3.028
+          ],
+          [
+            0.735,
+            3.034
+          ]
+        ],
+        "first_paint": [
+          6.246,
+          6.201,
+          6.297
+        ],
+        "max_continuous_gap": [
+          8.635,
+          8.589,
+          8.603
+        ],
+        "min_measured_page_hold": [
+          1.505,
+          1.518,
+          1.509
+        ]
+      },
+      "median_of_trials_s": {
+        "sentence": [
+          0.719,
+          1.808
+        ],
+        "word": [
+          3.24,
+          6.37
+        ],
+        "ready": [
+          0.029,
+          1.011
+        ],
+        "sentence_last_page": [
+          0.735,
+          3.034
+        ],
+        "first_paint": 6.246,
+        "max_continuous_gap": 8.603,
+        "min_measured_page_hold": 1.509
+      }
+    },
+    "1.3.0": {
+      "gates_passed": 3,
+      "throughput": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 8125,
+        "detected": 57,
+        "ignored_short": 0,
+        "translated": 57,
+        "shown": 57,
+        "pages": 60,
+        "checked_pairs": 57,
+        "source_cues": 57,
+        "mt_predictions": [
+          71,
+          69,
+          71
+        ],
+        "mt_hits": [
+          35,
+          34,
+          34
+        ],
+        "mt_loads": 1,
+        "audio_queue_peak": [
+          3,
+          5,
+          6
+        ],
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": [
+          0.4321,
+          0.4367,
+          0.518
+        ],
+        "p95_asr_s": [
+          0.6503,
+          0.6471,
+          0.8941
+        ],
+        "median_mt_s": [
+          0.1684,
+          0.1744,
+          0.2067
+        ],
+        "p95_mt_s": [
+          0.4059,
+          0.4236,
+          0.4993
+        ],
+        "p95_confirmed_processing_s": [
+          0.3916,
+          0.3338,
+          0.4446
+        ],
+        "source_srt": 57,
+        "bilingual_srt": 57,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      },
+      "resources": {
+        "tree_avg_cpu_cores": [
+          0.304,
+          0.3139,
+          0.3776
+        ],
+        "peak_tree_rss_mib": [
+          1636.53,
+          1637.32,
+          1638.52
+        ],
+        "peak_tree_private_mib": [
+          4977.61,
+          4977.82,
+          4979.61
+        ],
+        "whole_adapter": {
+          "samples": 274,
+          "mean_busy_percent": [
+            14.18,
+            10.3,
+            10.07
+          ],
+          "initial_mib": [
+            1503,
+            1527,
+            1483
+          ],
+          "peak_mib": [
+            3686,
+            3559,
+            3859
+          ]
+        }
+      },
+      "delays_s": {
+        "sentence": [
+          [
+            0.672,
+            1.582
+          ],
+          [
+            0.673,
+            1.612
+          ],
+          [
+            0.727,
+            1.643
+          ]
+        ],
+        "word": [
+          [
+            3.124,
+            6.352
+          ],
+          [
+            3.107,
+            6.361
+          ],
+          [
+            3.174,
+            6.375
+          ]
+        ],
+        "ready": [
+          [
+            0.024,
+            0.67
+          ],
+          [
+            0.028,
+            0.661
+          ],
+          [
+            0.031,
+            0.664
+          ]
+        ],
+        "sentence_last_page": [
+          [
+            0.677,
+            3.007
+          ],
+          [
+            0.68,
+            3.018
+          ],
+          [
+            0.734,
+            3.065
+          ]
+        ],
+        "first_paint": [
+          6.177,
+          6.31,
+          6.351
+        ],
+        "max_continuous_gap": [
+          8.625,
+          8.594,
+          8.635
+        ],
+        "min_measured_page_hold": [
+          1.513,
+          1.507,
+          1.518
+        ]
+      },
+      "median_of_trials_s": {
+        "sentence": [
+          0.673,
+          1.612
+        ],
+        "word": [
+          3.124,
+          6.361
+        ],
+        "ready": [
+          0.028,
+          0.664
+        ],
+        "sentence_last_page": [
+          0.68,
+          3.018
+        ],
+        "first_paint": 6.31,
+        "max_continuous_gap": 8.625,
+        "min_measured_page_hold": 1.513
+      }
+    }
+  },
+  "gui_cpu": {
+    "1.2.0": {
+      "target_checks": {
+        "reference_sample": true,
+        "sentence_median": false,
+        "sentence_p95": true,
+        "word_median": false,
+        "word_p95": false,
+        "ready_to_paint_p95": true
+      },
+      "delays_s": {
+        "sentence": [
+          1.684,
+          2.807
+        ],
+        "word": [
+          4.034,
+          7.36
+        ],
+        "ready": [
+          0.028,
+          1.155
+        ],
+        "sentence_last_page": [
+          1.684,
+          4.222
+        ],
+        "first_paint": 6.699,
+        "max_continuous_gap": 8.815,
+        "min_measured_page_hold": 1.504
+      },
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 8125,
+        "detected": 57,
+        "ignored_short": 0,
+        "translated": 57,
+        "shown": 57,
+        "pages": 61,
+        "checked_pairs": 0,
+        "source_cues": 57,
+        "mt_predictions": 0,
+        "mt_hits": 0,
+        "mt_loads": 1,
+        "audio_queue_peak": 5,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": null,
+        "queues_drained": true,
+        "median_asr_s": null,
+        "p95_asr_s": null,
+        "median_mt_s": null,
+        "p95_mt_s": null,
+        "p95_confirmed_processing_s": 1.4414,
+        "source_srt": 57,
+        "bilingual_srt": 57,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": null,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      },
+      "resources": {
+        "tree_avg_cpu_cores": 0.937,
+        "peak_tree_rss_mib": 3194.33,
+        "peak_tree_private_mib": 2684.74,
+        "whole_adapter": null
+      }
+    },
+    "1.3.0": {
+      "target_checks": {
+        "reference_sample": true,
+        "sentence_median": false,
+        "sentence_p95": true,
+        "word_median": false,
+        "word_p95": false,
+        "ready_to_paint_p95": true
+      },
+      "delays_s": {
+        "sentence": [
+          1.661,
+          2.827
+        ],
+        "word": [
+          3.98,
+          7.415
+        ],
+        "ready": [
+          0.027,
+          1.131
+        ],
+        "sentence_last_page": [
+          1.661,
+          4.227
+        ],
+        "first_paint": 6.803,
+        "max_continuous_gap": 8.852,
+        "min_measured_page_hold": 1.504
+      },
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 8125,
+        "detected": 57,
+        "ignored_short": 0,
+        "translated": 57,
+        "shown": 57,
+        "pages": 61,
+        "checked_pairs": 57,
+        "source_cues": 57,
+        "mt_predictions": 0,
+        "mt_hits": 0,
+        "mt_loads": 1,
+        "audio_queue_peak": 4,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": 0.4639,
+        "p95_asr_s": 0.7582,
+        "median_mt_s": 0.6641,
+        "p95_mt_s": 1.3789,
+        "p95_confirmed_processing_s": 1.3796,
+        "source_srt": 57,
+        "bilingual_srt": 57,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      },
+      "resources": {
+        "tree_avg_cpu_cores": 0.924,
+        "peak_tree_rss_mib": 3195.1,
+        "peak_tree_private_mib": 2687.88,
+        "whole_adapter": null
+      }
+    },
+    "page_pattern_sha256": "c7468a4fa1851f70a51719a5097b73a9332ced4b554e92066861df3928c455de",
+    "same_page_pattern": true
+  },
+  "gui_soak": {
+    "seconds": 5400,
+    "wall_session_seconds": 5400.084,
+    "origin": "Public lectures, zaliznyak then savvateev, repeated continuously to 5,400 s. One partial second cycle.",
+    "flow": {
+      "audit": true,
+      "failed_checks": [],
+      "processed_blocks": 168750,
+      "detected": 1151,
+      "ignored_short": 1,
+      "translated": 1151,
+      "shown": 1151,
+      "pages": 1279,
+      "checked_pairs": 1151,
+      "source_cues": 1151,
+      "mt_predictions": 1584,
+      "mt_hits": 696,
+      "mt_loads": 1,
+      "audio_queue_peak": 6,
+      "translation_queue_peak": 1,
+      "gui_queue_peak": 3,
+      "display_queue_peak": 2,
+      "queues_drained": true,
+      "median_asr_s": 0.3958,
+      "p95_asr_s": 0.9074,
+      "median_mt_s": 0.1905,
+      "p95_mt_s": 0.4259,
+      "p95_confirmed_processing_s": 0.3797,
+      "source_srt": 1151,
+      "bilingual_srt": 1151,
+      "loss_counts": {
+        "audio_dropped": 0,
+        "audio_sequence_gaps": 0,
+        "asr_empty_windows": 14,
+        "source_events_missing": 0,
+        "translation_not_queued": 0,
+        "translation_skipped": 0,
+        "translation_failed": 0,
+        "translation_abandoned": 0,
+        "translation_events_missing": 0,
+        "translated_not_shown": 0,
+        "partial_cues": 0,
+        "display_interrupted": 0,
+        "missing_source_srt": 0,
+        "missing_bilingual_srt": 0
+      }
+    },
+    "first_full_cycle": {
+      "sample_count": 45504055,
+      "seconds": 2844.003438,
+      "complete_cues": 612,
+      "audio_file_sha256": "a74e4be0a6683eae8f46ee18d8c1e868955353016560eb736f64a1b839e57782",
+      "words_out": 4817,
+      "words": 4774,
+      "edits": 650,
+      "substitutions": 367,
+      "deletions": 120,
+      "insertions": 163,
+      "wer": 0.136154
+    },
+    "first_lecture_asr_sha_matches_standalone": true,
+    "minimum_hold_including_last_page_s": 1.5019,
+    "ready_to_paint_p95_s": 1.39,
+    "device": "Vulkan0",
+    "resources": {
+      "tree_avg_cpu_cores": 0.3377,
+      "peak_tree_rss_mib": 2597.7,
+      "peak_tree_private_mib": 6186.59,
+      "whole_adapter": {
+        "samples": 5372,
+        "mean_busy_percent": 15.83,
+        "initial_mib": 1570,
+        "peak_mib": 4070
+      }
+    },
+    "samples": 356,
+    "processes": {
+      "gui": {
+        "median_private_mib_per_10_minutes": [
+          659.06,
+          660.53,
+          662.46,
+          663.57,
+          664.7,
+          665.71,
+          666.76,
+          667.78,
+          668.81
+        ],
+        "handles": {
+          "min": 323,
+          "max": 327,
+          "first": 327,
+          "last": 325
+        },
+        "average_cpu_cores": 0.04005,
+        "peak_active_rss_mib": 81.26,
+        "gdi": {
+          "min": 142,
+          "max": 143,
+          "first": 142,
+          "last": 143
+        },
+        "user": {
+          "min": 49,
+          "max": 51,
+          "first": 49,
+          "last": 49
+        }
+      },
+      "worker": {
+        "median_private_mib_per_10_minutes": [
+          2764.25,
+          2766.36,
+          2766.72,
+          2767.65,
+          2768.43,
+          2768.09,
+          2768.43,
+          2767.65,
+          2767.7
+        ],
+        "handles": {
+          "min": 304,
+          "max": 308,
+          "first": 308,
+          "last": 306
+        },
+        "average_cpu_cores": 0.22067,
+        "peak_active_rss_mib": 2050.95
+      },
+      "mt": {
+        "median_private_mib_per_10_minutes": [
+          2600.21,
+          2607.92,
+          2728.53,
+          2730.88,
+          2734.24,
+          2739.34,
+          2739.41,
+          2739.55,
+          2746.88
+        ],
+        "handles": {
+          "min": 420,
+          "max": 424,
+          "first": 421,
+          "last": 420
+        },
+        "average_cpu_cores": 0.07787,
+        "peak_active_rss_mib": 467.07
+      }
+    },
+    "release": {
+      "worker_exited": true,
+      "microphone_closed": true,
+      "translation_exited": true
+    }
+  },
+  "incidents": {
+    "translator_exit": {
+      "seconds": 64,
+      "gui_exit": 0,
+      "worker_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "python_socket_audit": {
+        "processes": 3,
+        "loopback_events": 110,
+        "denied": 0
+      },
+      "gpu_or_cpu": [
+        "Vulkan0",
+        "Vulkan0"
+      ],
+      "layers": [
+        33,
+        33
+      ],
+      "columns": "double",
+      "source_row": true,
+      "viewport": [
+        760,
+        260
+      ],
+      "killed_after": 2,
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 2000,
+        "detected": 12,
+        "ignored_short": 0,
+        "translated": 12,
+        "shown": 12,
+        "pages": 13,
+        "checked_pairs": 12,
+        "source_cues": 12,
+        "mt_predictions": 7,
+        "mt_hits": 6,
+        "mt_loads": 2,
+        "audio_queue_peak": 3,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 2,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": 0.527,
+        "p95_asr_s": 0.6927,
+        "median_mt_s": 0.2213,
+        "p95_mt_s": 0.4836,
+        "p95_confirmed_processing_s": 3.305,
+        "source_srt": 12,
+        "bilingual_srt": 12,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      }
+    },
+    "stalled_audio": {
+      "seconds": 55,
+      "gui_exit": 2,
+      "worker_exit": 0,
+      "stop_reason": "microphone stopped delivering audio",
+      "python_socket_audit": {
+        "processes": 2,
+        "loopback_events": 37,
+        "denied": 0
+      },
+      "gpu_or_cpu": [
+        "Vulkan0"
+      ],
+      "layers": [
+        33
+      ],
+      "columns": "double",
+      "source_row": false,
+      "viewport": [
+        760,
+        260
+      ],
+      "stalled_at": 25,
+      "input_closed": true,
+      "both_workers_exited": true,
+      "source_and_bilingual_and_shown": 6
+    },
+    "single_with_source": {
+      "seconds": 68,
+      "gui_exit": 0,
+      "worker_exit": 0,
+      "stop_reason": "end of recorded lecture",
+      "python_socket_audit": {
+        "processes": 3,
+        "loopback_events": 75,
+        "denied": 0
+      },
+      "gpu_or_cpu": [
+        "Vulkan0"
+      ],
+      "layers": [
+        33
+      ],
+      "columns": "single",
+      "source_row": true,
+      "viewport": [
+        590,
+        230
+      ],
+      "killed_after": null,
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 2125,
+        "detected": 12,
+        "ignored_short": 0,
+        "translated": 12,
+        "shown": 12,
+        "pages": 26,
+        "checked_pairs": 12,
+        "source_cues": 12,
+        "mt_predictions": 9,
+        "mt_hits": 8,
+        "mt_loads": 1,
+        "audio_queue_peak": 3,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 2,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": 0.5236,
+        "p95_asr_s": 0.7104,
+        "median_mt_s": 0.2626,
+        "p95_mt_s": 0.4348,
+        "p95_confirmed_processing_s": 0.3741,
+        "source_srt": 12,
+        "bilingual_srt": 12,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      }
+    },
+    "suspend_during_no_smart_segments": {
+      "context": "System standby interrupted the no-smart-segmentation run. The real-time WAV feeder overran the audio queue on resume. Incomplete, excluded from timings and repeated separately.",
+      "gui_exit": 2,
+      "captured_blocks": 6873,
+      "audio_queue_capacity": 320,
+      "released": true,
+      "flow": {
+        "audit": false,
+        "failed_checks": [
+          "clean_exit",
+          "all_blocks",
+          "continuous",
+          "last_hold"
+        ],
+        "processed_blocks": 6553,
+        "detected": 28,
+        "ignored_short": 0,
+        "translated": 28,
+        "shown": 28,
+        "pages": 49,
+        "checked_pairs": 28,
+        "source_cues": 28,
+        "mt_predictions": 34,
+        "mt_hits": 15,
+        "mt_loads": 1,
+        "audio_queue_peak": 320,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": 1,
+        "queues_drained": false,
+        "median_asr_s": 0.7246,
+        "p95_asr_s": 1.9179,
+        "median_mt_s": 0.333,
+        "p95_mt_s": 0.7549,
+        "p95_confirmed_processing_s": 0.5005,
+        "source_srt": 28,
+        "bilingual_srt": 28,
+        "loss_counts": {
+          "audio_dropped": 1,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      }
+    }
+  },
+  "installation": {
+    "signed": false,
+    "version": "1.3.0",
+    "setup_sha256": "e7ce03cc6f80ec27276c80a540a403a5adba2b6d28bd8051b29db43770155151",
+    "setup_bytes": 18030165,
+    "setup_bytes_before": 18037100,
+    "dependency_zips": 5,
+    "zip_bytes": 2460799245,
+    "complete_folder_bytes": 2478834328,
+    "fresh_files_verified": 1128,
+    "inplace_exe_only_chain": [
+      "1.2.0",
+      "1.3.0",
+      "1.1.1",
+      "1.3.0"
+    ],
+    "unchanged_dependency_files": 1111,
+    "missing_zip_exit": 7,
+    "incorrect_zip_sha256_exit": 7,
+    "equal_size_term_corruption_detected": true,
+    "exe_only_repair": true,
+    "fixture": "Isolated unregistered Inno build with separate AppId and same payload. Uninstaller removed all 1128 files and both of its own files. External profile fixtures unchanged.",
+    "frozen_gui_no_auto_start_s": {
+      "migration": 0.831,
+      "new": 0.73
+    },
+    "validation": "Private Windows desktop. Offline flags, unusable external HTTP proxy, loopback allowed. No system network changes.",
+    "frozen_verify_audio": [
+      {
+        "mode": "auto",
+        "seconds": 30.0,
+        "elapsed_s": 27.786,
+        "cues": 4,
+        "empty": 0,
+        "backend": "Vulkan0",
+        "layers": 33,
+        "total_layers": 33,
+        "reason": null,
+        "ip_samples": 649,
+        "external": 0,
+        "children_left": 0
+      },
+      {
+        "mode": "cpu",
+        "seconds": 30.0,
+        "elapsed_s": 15.94,
+        "cues": 4,
+        "empty": 0,
+        "backend": "cpu",
+        "layers": 0,
+        "total_layers": 0,
+        "reason": "cpu",
+        "ip_samples": 385,
+        "external": 0,
+        "children_left": 0
+      },
+      {
+        "mode": "fallback",
+        "seconds": 30.0,
+        "elapsed_s": 16.08,
+        "cues": 4,
+        "empty": 0,
+        "backend": "cpu",
+        "layers": 0,
+        "total_layers": 0,
+        "reason": "no_device",
+        "ip_samples": 388,
+        "external": 0,
+        "children_left": 0
+      }
+    ]
+  },
+  "source_checks": {
+    "3.11": {
+      "tests": 1079,
+      "coverage_percent": 90.56,
+      "ruff": true,
+      "mypy_files": 78
+    },
+    "3.12": {
+      "tests": 1079,
+      "coverage_percent": 90.53,
+      "ruff": true,
+      "mypy_files": 78
+    },
+    "3.13": {
+      "tests": 1079,
+      "coverage_percent": 90.52,
+      "ruff": true,
+      "mypy_files": 78
+    }
+  },
+  "synthetic_continuous_session": {
+    "1.2.0": {
+      "origin": "synthetic",
+      "seconds": 292,
+      "pcm_f32le_sha256": "f8db2fd94125f2977e3c099959e3f9231af10f0fc97fbd4489d2b9e032cc5ec8",
+      "manifest_sha256": "c4c6dd32b7c4678ecb51cddd9f4fde2706ba0ece23fbe4e90b86bcfd9deebe32",
+      "cues": 55,
+      "asr": {
+        "words": 393,
+        "edits": 46,
+        "substitutions": 25,
+        "deletions": 21,
+        "insertions": 0,
+        "empty": 0,
+        "wer": 0.117048
+      },
+      "asr_anchors": {
+        "term": {
+          "hits": 28,
+          "total": 28,
+          "rate": 1.0
+        },
+        "initials": {
+          "hits": 5,
+          "total": 8,
+          "rate": 0.625
+        },
+        "name": {
+          "hits": 2,
+          "total": 8,
+          "rate": 0.25
+        },
+        "number": {
+          "hits": 8,
+          "total": 8,
+          "rate": 1.0
+        }
+      },
+      "missing_translations": 0,
+      "n": 52,
+      "chrF": 41.3692,
+      "terms": [
+        48,
+        72
+      ],
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 9125,
+        "detected": 55,
+        "ignored_short": 0,
+        "translated": 55,
+        "shown": 55,
+        "pages": 57,
+        "checked_pairs": 0,
+        "source_cues": 55,
+        "mt_predictions": 60,
+        "mt_hits": 53,
+        "mt_loads": 1,
+        "audio_queue_peak": 4,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 2,
+        "display_queue_peak": null,
+        "queues_drained": true,
+        "median_asr_s": null,
+        "p95_asr_s": null,
+        "median_mt_s": null,
+        "p95_mt_s": null,
+        "p95_confirmed_processing_s": 0.0007,
+        "source_srt": 55,
+        "bilingual_srt": 55,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": null,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      }
+    },
+    "1.3.0": {
+      "origin": "synthetic",
+      "seconds": 292,
+      "pcm_f32le_sha256": "f8db2fd94125f2977e3c099959e3f9231af10f0fc97fbd4489d2b9e032cc5ec8",
+      "manifest_sha256": "c4c6dd32b7c4678ecb51cddd9f4fde2706ba0ece23fbe4e90b86bcfd9deebe32",
+      "cues": 55,
+      "asr": {
+        "words": 393,
+        "edits": 46,
+        "substitutions": 25,
+        "deletions": 21,
+        "insertions": 0,
+        "empty": 0,
+        "wer": 0.117048
+      },
+      "asr_anchors": {
+        "term": {
+          "hits": 28,
+          "total": 28,
+          "rate": 1.0
+        },
+        "initials": {
+          "hits": 5,
+          "total": 8,
+          "rate": 0.625
+        },
+        "name": {
+          "hits": 2,
+          "total": 8,
+          "rate": 0.25
+        },
+        "number": {
+          "hits": 8,
+          "total": 8,
+          "rate": 1.0
+        }
+      },
+      "missing_translations": 0,
+      "n": 52,
+      "chrF": 49.9651,
+      "terms": [
+        70,
+        72
+      ],
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 9125,
+        "detected": 55,
+        "ignored_short": 0,
+        "translated": 55,
+        "shown": 55,
+        "pages": 56,
+        "checked_pairs": 55,
+        "source_cues": 55,
+        "mt_predictions": 60,
+        "mt_hits": 53,
+        "mt_loads": 1,
+        "audio_queue_peak": 4,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 2,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": 0.4685,
+        "p95_asr_s": 0.8106,
+        "median_mt_s": 0.2935,
+        "p95_mt_s": 0.379,
+        "p95_confirmed_processing_s": 0.0008,
+        "source_srt": 55,
+        "bilingual_srt": 55,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      }
+    }
+  },
+  "cpu_threads": {
+    "task": "Same 57 fixed Russian cues from CPU GUI, same order and neighboring context, isolated CPU MT only. Four threads at both ends.",
+    "runs": [
+      {
+        "threads": 4,
+        "p50_s": 0.6193,
+        "p95_s": 1.4598,
+        "total_s": 38.3681,
+        "identical_to_gui": 57
+      },
+      {
+        "threads": 6,
+        "p50_s": 0.5607,
+        "p95_s": 1.237,
+        "total_s": 33.8575,
+        "identical_to_gui": 57
+      },
+      {
+        "threads": 8,
+        "p50_s": 0.542,
+        "p95_s": 1.1537,
+        "total_s": 34.0114,
+        "identical_to_gui": 57
+      },
+      {
+        "threads": 10,
+        "p50_s": 0.5352,
+        "p95_s": 1.2126,
+        "total_s": 32.7136,
+        "identical_to_gui": 57
+      },
+      {
+        "threads": 4,
+        "p50_s": 0.7164,
+        "p95_s": 1.5283,
+        "total_s": 45.2722,
+        "identical_to_gui": 57
+      }
+    ]
+  },
+  "built_in_display": {
+    "key": "Built-in display. One 260 s run each. Compare all GPU rows to 1.3.0 default on this display. CPU 8 threads compared with CPU 4 on this display. Time pairs [median,p95] in seconds. No pooling with the three external display runs. Older harnesses may omit first-page DPI.",
+    "default_gpu": {
+      "1.2.0": {
+        "enabled_smart": true,
+        "enabled_pretranslation": true,
+        "backend": "Vulkan0",
+        "flow": {
+          "audit": true,
+          "failed_checks": [],
+          "processed_blocks": 8125,
+          "detected": 57,
+          "ignored_short": 0,
+          "translated": 57,
+          "shown": 57,
+          "pages": 65,
+          "checked_pairs": 0,
+          "source_cues": 57,
+          "mt_predictions": 64,
+          "mt_hits": 28,
+          "mt_loads": 1,
+          "audio_queue_peak": 6,
+          "translation_queue_peak": 1,
+          "gui_queue_peak": 3,
+          "display_queue_peak": null,
+          "queues_drained": true,
+          "median_asr_s": null,
+          "p95_asr_s": null,
+          "median_mt_s": null,
+          "p95_mt_s": null,
+          "p95_confirmed_processing_s": 0.4409,
+          "source_srt": 57,
+          "bilingual_srt": 57,
+          "loss_counts": {
+            "audio_dropped": 0,
+            "audio_sequence_gaps": 0,
+            "asr_empty_windows": 0,
+            "source_events_missing": 0,
+            "translation_not_queued": 0,
+            "translation_skipped": 0,
+            "translation_failed": 0,
+            "translation_abandoned": null,
+            "translation_events_missing": 0,
+            "translated_not_shown": 0,
+            "partial_cues": 0,
+            "display_interrupted": 0,
+            "missing_source_srt": 0,
+            "missing_bilingual_srt": 0
+          }
+        },
+        "resources": {
+          "tree_avg_cpu_cores": 0.4189,
+          "peak_tree_rss_mib": 1634.66,
+          "peak_tree_private_mib": 4978.91,
+          "whole_adapter": null
+        },
+        "same_ru_words": true,
+        "same_bilingual_srt": true,
+        "same_page_pattern": false,
+        "first_page_layout": null,
+        "page_pattern_sha256": "871e36cb15d0afb8939a0decbc039c0bb4529e806e97f4b4bf78812aa0055fc5",
+        "gates": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "delays_s": {
+          "sentence": [
+            0.76,
+            1.872
+          ],
+          "word": [
+            3.286,
+            6.425
+          ],
+          "ready": [
+            0.049,
+            1.018
+          ],
+          "sentence_last_page": [
+            0.782,
+            3.124
+          ],
+          "first_paint": 6.105,
+          "max_continuous_gap": 8.568,
+          "min_measured_page_hold": 1.504
+        }
+      },
+      "1.3.0": {
+        "enabled_smart": true,
+        "enabled_pretranslation": true,
+        "backend": "Vulkan0",
+        "flow": {
+          "audit": true,
+          "failed_checks": [],
+          "processed_blocks": 8125,
+          "detected": 57,
+          "ignored_short": 0,
+          "translated": 57,
+          "shown": 57,
+          "pages": 69,
+          "checked_pairs": 57,
+          "source_cues": 57,
+          "mt_predictions": 68,
+          "mt_hits": 34,
+          "mt_loads": 1,
+          "audio_queue_peak": 6,
+          "translation_queue_peak": 1,
+          "gui_queue_peak": 3,
+          "display_queue_peak": 1,
+          "queues_drained": true,
+          "median_asr_s": 0.6108,
+          "p95_asr_s": 0.975,
+          "median_mt_s": 0.2742,
+          "p95_mt_s": 0.5834,
+          "p95_confirmed_processing_s": 0.5424,
+          "source_srt": 57,
+          "bilingual_srt": 57,
+          "loss_counts": {
+            "audio_dropped": 0,
+            "audio_sequence_gaps": 0,
+            "asr_empty_windows": 0,
+            "source_events_missing": 0,
+            "translation_not_queued": 0,
+            "translation_skipped": 0,
+            "translation_failed": 0,
+            "translation_abandoned": 0,
+            "translation_events_missing": 0,
+            "translated_not_shown": 0,
+            "partial_cues": 0,
+            "display_interrupted": 0,
+            "missing_source_srt": 0,
+            "missing_bilingual_srt": 0
+          }
+        },
+        "resources": {
+          "tree_avg_cpu_cores": 0.4465,
+          "peak_tree_rss_mib": 1633.21,
+          "peak_tree_private_mib": 4971.59,
+          "whole_adapter": null
+        },
+        "first_page_layout": {
+          "tk_dpi": 143.86,
+          "canvas_px": [
+            710,
+            185
+          ],
+          "chinese_pt": 31,
+          "rows": "double",
+          "show_russian": false
+        },
+        "page_pattern_sha256": "bac7f0dbfcbee6d5c94458fe7fc362715e92aec6a13f23c1beb42d597b51d59f",
+        "gates": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "delays_s": {
+          "sentence": [
+            0.738,
+            1.773
+          ],
+          "word": [
+            3.274,
+            6.427
+          ],
+          "ready": [
+            0.03,
+            0.673
+          ],
+          "sentence_last_page": [
+            0.784,
+            3.215
+          ],
+          "first_paint": 6.51,
+          "max_continuous_gap": 8.617,
+          "min_measured_page_hold": 1.51
+        }
+      }
+    },
+    "gpu_no_pretranslation": {
+      "enabled_smart": true,
+      "enabled_pretranslation": false,
+      "backend": "Vulkan0",
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 8125,
+        "detected": 57,
+        "ignored_short": 0,
+        "translated": 57,
+        "shown": 57,
+        "pages": 69,
+        "checked_pairs": 57,
+        "source_cues": 57,
+        "mt_predictions": 0,
+        "mt_hits": 0,
+        "mt_loads": 1,
+        "audio_queue_peak": 4,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": 0.4593,
+        "p95_asr_s": 0.672,
+        "median_mt_s": 0.2961,
+        "p95_mt_s": 0.5407,
+        "p95_confirmed_processing_s": 0.5414,
+        "source_srt": 57,
+        "bilingual_srt": 57,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      },
+      "resources": {
+        "tree_avg_cpu_cores": 0.2731,
+        "peak_tree_rss_mib": 1637.52,
+        "peak_tree_private_mib": 4977.58,
+        "whole_adapter": null
+      },
+      "same_ru_words": true,
+      "same_bilingual_srt": true,
+      "same_page_pattern": true,
+      "first_page_layout": null,
+      "page_pattern_sha256": "bac7f0dbfcbee6d5c94458fe7fc362715e92aec6a13f23c1beb42d597b51d59f",
+      "gates": {
+        "reference_sample": true,
+        "sentence_median": false,
+        "sentence_p95": true,
+        "word_median": true,
+        "word_p95": true,
+        "ready_to_paint_p95": true
+      },
+      "delays_s": {
+        "sentence": [
+          1.027,
+          1.598
+        ],
+        "word": [
+          3.384,
+          6.604
+        ],
+        "ready": [
+          0.028,
+          0.69
+        ],
+        "sentence_last_page": [
+          1.158,
+          3.16
+        ],
+        "first_paint": 6.298,
+        "max_continuous_gap": 8.946,
+        "min_measured_page_hold": 1.506
+      }
+    },
+    "gpu_no_smart_segments": {
+      "enabled_smart": false,
+      "enabled_pretranslation": true,
+      "backend": "Vulkan0",
+      "flow": {
+        "audit": true,
+        "failed_checks": [],
+        "processed_blocks": 8125,
+        "detected": 41,
+        "ignored_short": 0,
+        "translated": 41,
+        "shown": 41,
+        "pages": 64,
+        "checked_pairs": 41,
+        "source_cues": 41,
+        "mt_predictions": 49,
+        "mt_hits": 24,
+        "mt_loads": 1,
+        "audio_queue_peak": 8,
+        "translation_queue_peak": 1,
+        "gui_queue_peak": 3,
+        "display_queue_peak": 1,
+        "queues_drained": true,
+        "median_asr_s": 0.6365,
+        "p95_asr_s": 1.6757,
+        "median_mt_s": 0.3352,
+        "p95_mt_s": 0.6425,
+        "p95_confirmed_processing_s": 0.481,
+        "source_srt": 41,
+        "bilingual_srt": 41,
+        "loss_counts": {
+          "audio_dropped": 0,
+          "audio_sequence_gaps": 0,
+          "asr_empty_windows": 0,
+          "source_events_missing": 0,
+          "translation_not_queued": 0,
+          "translation_skipped": 0,
+          "translation_failed": 0,
+          "translation_abandoned": 0,
+          "translation_events_missing": 0,
+          "translated_not_shown": 0,
+          "partial_cues": 0,
+          "display_interrupted": 0,
+          "missing_source_srt": 0,
+          "missing_bilingual_srt": 0
+        }
+      },
+      "resources": {
+        "tree_avg_cpu_cores": 0.4408,
+        "peak_tree_rss_mib": 1642.91,
+        "peak_tree_private_mib": 4957.71,
+        "whole_adapter": null
+      },
+      "same_ru_words": true,
+      "same_bilingual_srt": false,
+      "same_page_pattern": false,
+      "first_page_layout": {
+        "tk_dpi": 143.86,
+        "canvas_px": [
+          710,
+          185
+        ],
+        "chinese_pt": 31,
+        "rows": "double",
+        "show_russian": false
+      },
+      "page_pattern_sha256": "0549b431159848de546c73866c40530091112272dab287f613a55eec1d0b6e8a",
+      "gates": {
+        "reference_sample": true,
+        "sentence_median": true,
+        "sentence_p95": false,
+        "word_median": false,
+        "word_p95": false,
+        "ready_to_paint_p95": false
+      },
+      "delays_s": {
+        "sentence": [
+          0.778,
+          5.191
+        ],
+        "word": [
+          4.024,
+          10.71
+        ],
+        "ready": [
+          0.043,
+          1.758
+        ],
+        "sentence_last_page": [
+          1.322,
+          5.982
+        ],
+        "first_paint": 11.738,
+        "max_continuous_gap": 14.221,
+        "min_measured_page_hold": 1.509
+      }
+    },
+    "cpu_mt_threads": {
+      "4": {
+        "enabled_smart": true,
+        "enabled_pretranslation": true,
+        "backend": "cpu",
+        "flow": {
+          "audit": true,
+          "failed_checks": [],
+          "processed_blocks": 8125,
+          "detected": 57,
+          "ignored_short": 0,
+          "translated": 57,
+          "shown": 57,
+          "pages": 70,
+          "checked_pairs": 57,
+          "source_cues": 57,
+          "mt_predictions": 0,
+          "mt_hits": 0,
+          "mt_loads": 1,
+          "audio_queue_peak": 7,
+          "translation_queue_peak": 1,
+          "gui_queue_peak": 3,
+          "display_queue_peak": 2,
+          "queues_drained": true,
+          "median_asr_s": 0.4784,
+          "p95_asr_s": 0.8669,
+          "median_mt_s": 0.643,
+          "p95_mt_s": 1.3266,
+          "p95_confirmed_processing_s": 1.3272,
+          "source_srt": 57,
+          "bilingual_srt": 57,
+          "loss_counts": {
+            "audio_dropped": 0,
+            "audio_sequence_gaps": 0,
+            "asr_empty_windows": 0,
+            "source_events_missing": 0,
+            "translation_not_queued": 0,
+            "translation_skipped": 0,
+            "translation_failed": 0,
+            "translation_abandoned": 0,
+            "translation_events_missing": 0,
+            "translated_not_shown": 0,
+            "partial_cues": 0,
+            "display_interrupted": 0,
+            "missing_source_srt": 0,
+            "missing_bilingual_srt": 0
+          }
+        },
+        "resources": {
+          "tree_avg_cpu_cores": 0.9261,
+          "peak_tree_rss_mib": 3192.78,
+          "peak_tree_private_mib": 2687.26,
+          "whole_adapter": null
+        },
+        "first_page_layout": {
+          "tk_dpi": 143.86,
+          "canvas_px": [
+            710,
+            185
+          ],
+          "chinese_pt": 31,
+          "rows": "double",
+          "show_russian": false
+        },
+        "page_pattern_sha256": "f0c816a87c325b8fef58fdefbdc10ac7e32c0c5772a779b410361606014cef7e",
+        "gates": {
+          "reference_sample": true,
+          "sentence_median": false,
+          "sentence_p95": false,
+          "word_median": false,
+          "word_p95": false,
+          "ready_to_paint_p95": true
+        },
+        "delays_s": {
+          "sentence": [
+            1.628,
+            3.729
+          ],
+          "word": [
+            4.054,
+            7.36
+          ],
+          "ready": [
+            0.039,
+            1.134
+          ],
+          "sentence_last_page": [
+            1.696,
+            4.727
+          ],
+          "first_paint": 6.805,
+          "max_continuous_gap": 8.872,
+          "min_measured_page_hold": 1.507
+        }
+      },
+      "8": {
+        "enabled_smart": true,
+        "enabled_pretranslation": true,
+        "backend": "cpu",
+        "flow": {
+          "audit": true,
+          "failed_checks": [],
+          "processed_blocks": 8125,
+          "detected": 57,
+          "ignored_short": 0,
+          "translated": 57,
+          "shown": 57,
+          "pages": 70,
+          "checked_pairs": 57,
+          "source_cues": 57,
+          "mt_predictions": 0,
+          "mt_hits": 0,
+          "mt_loads": 1,
+          "audio_queue_peak": 7,
+          "translation_queue_peak": 1,
+          "gui_queue_peak": 3,
+          "display_queue_peak": 2,
+          "queues_drained": true,
+          "median_asr_s": 0.4959,
+          "p95_asr_s": 0.8293,
+          "median_mt_s": 0.5507,
+          "p95_mt_s": 1.2371,
+          "p95_confirmed_processing_s": 1.2376,
+          "source_srt": 57,
+          "bilingual_srt": 57,
+          "loss_counts": {
+            "audio_dropped": 0,
+            "audio_sequence_gaps": 0,
+            "asr_empty_windows": 0,
+            "source_events_missing": 0,
+            "translation_not_queued": 0,
+            "translation_skipped": 0,
+            "translation_failed": 0,
+            "translation_abandoned": 0,
+            "translation_events_missing": 0,
+            "translated_not_shown": 0,
+            "partial_cues": 0,
+            "display_interrupted": 0,
+            "missing_source_srt": 0,
+            "missing_bilingual_srt": 0
+          }
+        },
+        "resources": {
+          "tree_avg_cpu_cores": 1.5306,
+          "peak_tree_rss_mib": 3192.93,
+          "peak_tree_private_mib": 2687.08,
+          "whole_adapter": null
+        },
+        "same_ru_words": true,
+        "same_bilingual_srt": true,
+        "same_page_pattern": true,
+        "first_page_layout": {
+          "tk_dpi": 143.86,
+          "canvas_px": [
+            710,
+            185
+          ],
+          "chinese_pt": 31,
+          "rows": "double",
+          "show_russian": false
+        },
+        "page_pattern_sha256": "f0c816a87c325b8fef58fdefbdc10ac7e32c0c5772a779b410361606014cef7e",
+        "gates": {
+          "reference_sample": true,
+          "sentence_median": false,
+          "sentence_p95": true,
+          "word_median": false,
+          "word_p95": false,
+          "ready_to_paint_p95": true
+        },
+        "delays_s": {
+          "sentence": [
+            1.522,
+            3.487
+          ],
+          "word": [
+            3.911,
+            7.241
+          ],
+          "ready": [
+            0.027,
+            1.078
+          ],
+          "sentence_last_page": [
+            1.664,
+            4.539
+          ],
+          "first_paint": 6.676,
+          "max_continuous_gap": 8.797,
+          "min_measured_page_hold": 1.504
+        }
+      }
+    },
+    "gpu_language_controls": {
+      "description": "Same desktop and viewport. Test profiles differ only in Russian visibility. Match 1.2.0 Chinese-only against 1.3.0 default and 1.3.0 bilingual against 1.2.0 default.",
+      "chinese_only_120": {
+        "enabled_smart": true,
+        "enabled_pretranslation": true,
+        "backend": "Vulkan0",
+        "flow": {
+          "audit": true,
+          "failed_checks": [],
+          "processed_blocks": 8125,
+          "detected": 57,
+          "ignored_short": 0,
+          "translated": 57,
+          "shown": 57,
+          "pages": 69,
+          "checked_pairs": 0,
+          "source_cues": 57,
+          "mt_predictions": 65,
+          "mt_hits": 28,
+          "mt_loads": 1,
+          "audio_queue_peak": 6,
+          "translation_queue_peak": 1,
+          "gui_queue_peak": 3,
+          "display_queue_peak": null,
+          "queues_drained": true,
+          "median_asr_s": null,
+          "p95_asr_s": null,
+          "median_mt_s": null,
+          "p95_mt_s": null,
+          "p95_confirmed_processing_s": 0.4964,
+          "source_srt": 57,
+          "bilingual_srt": 57,
+          "loss_counts": {
+            "audio_dropped": 0,
+            "audio_sequence_gaps": 0,
+            "asr_empty_windows": 0,
+            "source_events_missing": 0,
+            "translation_not_queued": 0,
+            "translation_skipped": 0,
+            "translation_failed": 0,
+            "translation_abandoned": null,
+            "translation_events_missing": 0,
+            "translated_not_shown": 0,
+            "partial_cues": 0,
+            "display_interrupted": 0,
+            "missing_source_srt": 0,
+            "missing_bilingual_srt": 0
+          }
+        },
+        "resources": {
+          "tree_avg_cpu_cores": 0.3903,
+          "peak_tree_rss_mib": 1634.84,
+          "peak_tree_private_mib": 4976.14,
+          "whole_adapter": null
+        },
+        "same_ru_words": true,
+        "same_bilingual_srt": true,
+        "same_page_pattern": true,
+        "first_page_layout": null,
+        "page_pattern_sha256": "bac7f0dbfcbee6d5c94458fe7fc362715e92aec6a13f23c1beb42d597b51d59f",
+        "gates": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "delays_s": {
+          "sentence": [
+            0.719,
+            1.867
+          ],
+          "word": [
+            3.289,
+            6.401
+          ],
+          "ready": [
+            0.034,
+            1.023
+          ],
+          "sentence_last_page": [
+            0.819,
+            3.169
+          ],
+          "first_paint": 6.4,
+          "max_continuous_gap": 8.61,
+          "min_measured_page_hold": 1.504
+        }
+      },
+      "bilingual_130": {
+        "enabled_smart": true,
+        "enabled_pretranslation": true,
+        "backend": "Vulkan0",
+        "flow": {
+          "audit": true,
+          "failed_checks": [],
+          "processed_blocks": 8125,
+          "detected": 57,
+          "ignored_short": 0,
+          "translated": 57,
+          "shown": 57,
+          "pages": 65,
+          "checked_pairs": 57,
+          "source_cues": 57,
+          "mt_predictions": 69,
+          "mt_hits": 34,
+          "mt_loads": 1,
+          "audio_queue_peak": 7,
+          "translation_queue_peak": 1,
+          "gui_queue_peak": 3,
+          "display_queue_peak": 1,
+          "queues_drained": true,
+          "median_asr_s": 0.5845,
+          "p95_asr_s": 1.0563,
+          "median_mt_s": 0.2221,
+          "p95_mt_s": 0.5519,
+          "p95_confirmed_processing_s": 0.4822,
+          "source_srt": 57,
+          "bilingual_srt": 57,
+          "loss_counts": {
+            "audio_dropped": 0,
+            "audio_sequence_gaps": 0,
+            "asr_empty_windows": 0,
+            "source_events_missing": 0,
+            "translation_not_queued": 0,
+            "translation_skipped": 0,
+            "translation_failed": 0,
+            "translation_abandoned": 0,
+            "translation_events_missing": 0,
+            "translated_not_shown": 0,
+            "partial_cues": 0,
+            "display_interrupted": 0,
+            "missing_source_srt": 0,
+            "missing_bilingual_srt": 0
+          }
+        },
+        "resources": {
+          "tree_avg_cpu_cores": 0.4121,
+          "peak_tree_rss_mib": 1622.25,
+          "peak_tree_private_mib": 4977.27,
+          "whole_adapter": null
+        },
+        "same_ru_words": true,
+        "same_bilingual_srt": true,
+        "same_page_pattern": false,
+        "first_page_layout": {
+          "tk_dpi": 143.86,
+          "canvas_px": [
+            710,
+            185
+          ],
+          "chinese_pt": 25,
+          "rows": "double",
+          "show_russian": true
+        },
+        "page_pattern_sha256": "871e36cb15d0afb8939a0decbc039c0bb4529e806e97f4b4bf78812aa0055fc5",
+        "gates": {
+          "reference_sample": true,
+          "sentence_median": true,
+          "sentence_p95": true,
+          "word_median": true,
+          "word_p95": true,
+          "ready_to_paint_p95": true
+        },
+        "delays_s": {
+          "sentence": [
+            0.724,
+            1.653
+          ],
+          "word": [
+            3.256,
+            6.453
+          ],
+          "ready": [
+            0.033,
+            0.679
+          ],
+          "sentence_last_page": [
+            0.73,
+            3.185
+          ],
+          "first_paint": 6.381,
+          "max_continuous_gap": 8.622,
+          "min_measured_page_hold": 1.502
+        },
+        "same_page_pattern_as_old_bilingual": true
+      }
+    }
+  },
+  "native_render": {
+    "hz": 20,
+    "method": "Native DIBs vs independent full-frame rasterization, offscreen. Opaque, outline, hidden, resize, reverse and invisible scenes.",
+    "external": {
+      "updates": 540,
+      "submits": 205,
+      "wrong_dib_pixels_frames": 0,
+      "submitted_reversals": 0,
+      "submitted_blank": 0
+    },
+    "built_in": {
+      "updates": 540,
+      "submits": 204,
+      "wrong_dib_pixels_frames": 0,
+      "submitted_reversals": 0,
+      "submitted_blank": 0
+    }
+  }
+}
