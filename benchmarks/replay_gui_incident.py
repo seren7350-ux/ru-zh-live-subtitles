@@ -134,7 +134,7 @@ def main(argv=None, *, on_listening=None):
         timing = {}
         changes = []
         pages = []
-        first_page_layout = {}
+        page_layouts = []
         shown_pages = {}
         aligned_cues = set()
         alignment_errors = set()
@@ -221,12 +221,13 @@ def main(argv=None, *, on_listening=None):
                         or line != archive_text.get(translation)):
                     alignment_errors.add(translation)
             if translation and view.page_count:
-                if not first_page_layout:
-                    # A fixed outer geometry alone does not fix line capacity on Windows.
-                    first_page_layout.update(tk_dpi=round(view.canvas.winfo_fpixels("1i"), 2),
-                                             canvas_px=list(view._size),
-                                             chinese_pt=view.effective_chinese_font_size,
-                                             rows=state.captions.layout, show_russian=state.show_russian)
+                # A resize can change capacity long after the first frame.
+                # Include reflows of the same page without counting a new paint.
+                layout = dict(tk_dpi=round(view.canvas.winfo_fpixels("1i"), 2),
+                              canvas_px=list(view._size), chinese_pt=view.effective_chinese_font_size,
+                              rows=state.captions.layout, show_russian=state.show_russian)
+                if not page_layouts or page_layouts[-1]["layout"] != layout:
+                    page_layouts.append(dict(at=now, cue=translation, layout=layout))
                 key = (translation, view.page_index)
                 if key not in shown_pages:
                     shown_pages[key] = "".join(text for i, text in enumerate(view._visible[1:], 1)
@@ -319,7 +320,8 @@ def main(argv=None, *, on_listening=None):
             "min_hold": MIN_HOLD,
             "viewport": [args.width, args.height],
             "wav_sha256": wav_sha256,
-            "first_page_layout": first_page_layout or None,
+            "first_page_layout": page_layouts[0]["layout"] if page_layouts else None,
+            "page_layouts": page_layouts,
             "page_paints": pages,
             "display_audit": dict(skipped=skipped, partial_pages=incomplete,
                                   archive_complete=archive_complete,

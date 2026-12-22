@@ -69,6 +69,11 @@ def test_pacing_binds_the_recording_viewport_and_actual_backend(pacing):
     baseline = pacing.conditions(r)
     assert pacing.conditions(dict(r, wav_sha256="a"*64)) != baseline
     assert pacing.conditions(dict(r, first_page_layout={"tk_dpi": 96.})) != baseline
+    initial = {"at": 1., "layout": r["first_page_layout"]}
+    assert pacing.conditions(dict(r, page_layouts=[initial])) == baseline
+    resized = {"at": 61., "layout": {"tk_dpi": 144., "canvas_px": [960, 210]}}
+    with pytest.raises(ValueError, match="layout changed"):
+        pacing.conditions(dict(r, page_layouts=[initial, resized, initial]))
     r["translation_backends"].append(dict(device="Vulkan0", gpu_layers=33))
     with pytest.raises(ValueError):
         pacing.conditions(r)

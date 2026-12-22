@@ -27,6 +27,10 @@ def conditions(report):
     """The same requested GPU mode is insufficient if one run fell back to CPU."""
     if not re.fullmatch("[0-9a-f]{64}", report["wav_sha256"]) or not report["first_page_layout"]:
         raise ValueError("Missing recording fingerprint or actual caption layout")
+    if "page_layouts" in report:
+        layouts = report["page_layouts"]
+        if len(layouts) != 1 or layouts[0]["layout"] != report["first_page_layout"]:
+            raise ValueError("Caption layout changed during playback")
     active = {(r["device"], r["gpu_layers"]) for r in report["translation_backends"] if r["device"]}
     if len(active) != 1 or next(iter(active))[0] != report["translation_device"]:
         raise ValueError("Cannot establish one stable translation device")
@@ -130,7 +134,8 @@ def compare(before, after, splits):
             raise ValueError("Missing archive verification")
         reports.append(conditions(r))
         timelines.append(timeline(r, read_srt(next(folder.glob("*.srt")))))
-        runs.append(dict(version=r["version"], loss_counts=check["loss_counts"],
+        runs.append(dict(version=r["version"], layout_tracked="page_layouts" in r,
+                         loss_counts=check["loss_counts"],
                          complete=check["sources"], resources=check["resources"],
                          pending_peak=r["gui"]["display_queue_high_watermark"],
                          translation_loads=r["translation_model_loads"]))
