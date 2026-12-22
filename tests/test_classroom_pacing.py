@@ -1,8 +1,36 @@
 """The pacing benchmark measures actual page changes and exact source/target agreement."""
 from copy import deepcopy
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows replay desktop")
+def test_replay_maps_tk_on_a_separate_desktop():
+    # A thread cannot move between desktops once it has created windows.
+    # Exercise the real Win32 calls in a disposable process, outside pytest.
+    probe = """
+import ctypes
+import sys
+sys.path[:0] = ["src", "benchmarks"]
+from replay_gui_incident import _isolate_cli_desktop
+from live_subtitles.gui.win32 import bind
+
+desktop = bind(ctypes.windll.user32, "GetThreadDesktop", ctypes.c_void_p, ctypes.c_ulong)
+thread = ctypes.windll.kernel32.GetCurrentThreadId()
+original = desktop(thread)
+_isolate_cli_desktop()
+assert original and desktop(thread) and desktop(thread) != original
+import tkinter
+root = tkinter.Tk()
+root.update()
+assert root.winfo_ismapped()
+root.destroy()
+"""
+    subprocess.run([sys.executable, "-c", probe], check=True, timeout=30,
+                   cwd=Path(__file__).resolve().parents[1])
 
 
 @pytest.fixture

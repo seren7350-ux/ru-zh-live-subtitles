@@ -1,7 +1,7 @@
 """Windows classroom replay through the Tk overlay, its spawned worker and the native text layer.
 
-The recorded device replaces PortAudio. The test window is mapped off-screen so animation
-and native painting still run. To test an old release, use its matching harness revision.
+The recorded device replaces PortAudio. The CLI maps real windows on a private Win32
+desktop. To test an old release, use its matching harness revision.
 """
 import argparse
 import ctypes
@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import time
+import uuid
 
 import live_subtitles
 from live_subtitles.caption_options import CaptionOptions, LAYOUTS
@@ -21,9 +22,25 @@ from live_subtitles.diagnostic_logging import configure_diagnostic_logging
 from live_subtitles.fault_diagnostics import close_fault_diagnostics, enable_fault_diagnostics
 from live_subtitles.gui import app, process_controller
 from live_subtitles.gui.events import ListeningEvent, RussianConfirmed, SubtitleEvent
+from live_subtitles.gui.win32 import bind
 from live_subtitles.realtime.vad_model import SileroOnnxVad
 from replay_lecture import RecordedInput, read_lecture
 from soak_audio import working_set_mib
+
+
+def _isolate_cli_desktop():
+    # The overlay fits its first mapped window into the monitor work area, even
+    # if given a negative X coordinate. Never switch the user's input desktop.
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    create = bind(user, "CreateDesktopW", wintypes.HANDLE, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                  ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p)
+    attach = bind(user, "SetThreadDesktop", wintypes.BOOL, wintypes.HANDLE)
+    # Read/write objects, create windows and menus, enumerate. No switch permission.
+    desktop = create("RuZhReplay" + uuid.uuid4().hex, None, None, 0, 0x00C7, None)
+    if not desktop or not attach(desktop):
+        raise ctypes.WinError(ctypes.get_last_error())
+    # The dedicated CLI thread uses this handle through Tk shutdown. Windows
+    # releases it at process exit. Do not redirect a caller importing main().
 
 
 def recorded_session(config, on_result, on_listening, emit):
@@ -101,6 +118,8 @@ def main(argv=None, *, on_listening=None):
         parser.error("Select a stall time strictly inside the observation window.")
     if args.kill_after is not None and (args.kill_after <= 0 or args.stall_after is not None):
         parser.error("Use one positive fault injection at a time.")
+    if __name__ == "__main__":
+        _isolate_cli_desktop()
     wav_sha256 = None
     if args.recording.suffix.lower() == ".wav":
         with args.recording.open("rb") as audio:

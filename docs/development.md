@@ -53,6 +53,8 @@ python benchmarks/evaluate_computing.py $assets "$run/text.json" --split dev tun
 
 ## 课堂评测
 
+Windows 命令行回放会在独立桌面上绘制真实字幕窗口。首次显示时应用会把窗口移回屏幕内，单靠负坐标无法隔离回放。独立桌面创建或绑定失败时，脚本会在打开录音前退出。直接导入并调用 `main()` 的测试需要自行隔离桌面。
+
 比较两版的连续讲话节奏时，先按下文在每个版本中用同一份 WAV、模型和显示参数各运行一次完整的 `replay_gui_incident.py --resources`。每轮使用全新的应用数据目录，串行运行。分别成对比较 `RU_ZH_TRANSLATION_DEVICE=cpu` 和 `auto`，检查实际设备。两次回放均须通过归档与显示审计。保留原始结果在本机。可在开发前按音频时间指定分界点，以下为一小时录音的示例。
 
 ```powershell
