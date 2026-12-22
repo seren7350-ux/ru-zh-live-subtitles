@@ -8,6 +8,7 @@ from typing import Any, Callable, Sequence
 
 from .caption_bitmap import CaptionBitmap
 from .win32 import bind, checked_window_long, window_api
+from .windows_pointer import keep_pointer_focus
 
 
 class _WindowOwner:
@@ -36,6 +37,7 @@ class _WindowOwner:
         window_style = self.get_style(hwnd, -16)
         if window_style & 0x40000000 or not window_style & 0x80000000:
             raise RuntimeError("Caption surface must be a top-level popup, not a child window.")
+        keep_pointer_focus(hwnd)
         # A helper must never add a taskbar entry or become a foreground window.
         style = self.get_style(hwnd, -20)
         wanted = (style | 0x80 | 0x08000000) & ~0x40000  # TOOLWINDOW | NOACTIVATE, no APPWINDOW

@@ -358,6 +358,7 @@ def test_close_destroys_owned_surface_and_never_recreates_it(surface):
 def native_owner(monkeypatch):
     """Exercise the native decisions without loading user32 or creating windows."""
     owner = caption_layer._WindowOwner.__new__(caption_layer._WindowOwner)
+    monkeypatch.setattr(caption_layer, "keep_pointer_focus", Mock())
     window, root = SimpleNamespace(hwnd=101), SimpleNamespace(hwnd=202)
     styles = {
         (window.hwnd, -16): 0x80000000,  # WS_POPUP
@@ -437,6 +438,7 @@ def test_native_attachment_rejects_child_or_non_popup_before_any_mutation(native
 def test_native_attachment_keeps_caption_out_of_taskbar_and_repairs_owner_only_when_needed(native_owner):
     native = native_owner
     native.api.attach(native.window, native.root)
+    caption_layer.keep_pointer_focus.assert_called_once_with(native.window.hwnd)
     flags = native.styles[(native.window.hwnd, -20)]
     assert flags & 0x80  # WS_EX_TOOLWINDOW
     assert flags & 0x08000000  # WS_EX_NOACTIVATE

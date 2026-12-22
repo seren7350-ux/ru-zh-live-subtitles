@@ -11,6 +11,7 @@ def taskbar(monkeypatch):
     # Exercise the shell contract on CI without creating a real desktop window.
     monkeypatch.setattr(win.ctypes, "set_last_error", lambda error: None, raising=False)
     bar = win.WindowsTaskbar.__new__(win.WindowsTaskbar)
+    monkeypatch.setattr(win, "keep_pointer_focus", Mock())
     bar._user32 = Mock()
     bar._user32.GetAncestor.return_value = 123
     bar._user32.GetWindowLongW.side_effect = lambda hwnd, index: {
@@ -31,18 +32,19 @@ def test_registers_current_wrapper_and_keeps_layered_topmost_style(taskbar):
     api.GetAncestor.side_effect = [123, 456]
     api.GetWindowLongW.side_effect = lambda hwnd, index: (
         win.WS_MINIMIZEBOX | win.WS_SYSMENU if index == win.GWL_STYLE
-        else layered_topmost | (win.WS_EX_TOOLWINDOW if hwnd == 123 else win.WS_EX_APPWINDOW)
+        else layered_topmost | (win.WS_EX_TOOLWINDOW if hwnd == 123 else win.WS_EX_APPWINDOW | win.WS_EX_NOACTIVATE)
     )
     taskbar.ensure_button(ROOT)
     taskbar.ensure_button(ROOT)
 
+    assert win.keep_pointer_focus.call_args_list == [call(123), call(456)]
     assert api.GetAncestor.call_args_list == [call(42, win.GA_ROOT)] * 2
     assert api.GetWindowLongW.call_args_list == [
         call(123, win.GWL_STYLE), call(123, win.GWL_EXSTYLE),
         call(456, win.GWL_STYLE), call(456, win.GWL_EXSTYLE),
     ]
     api.SetWindowLongW.assert_called_once_with(
-        123, win.GWL_EXSTYLE, layered_topmost | win.WS_EX_APPWINDOW
+        123, win.GWL_EXSTYLE, layered_topmost | win.WS_EX_APPWINDOW | win.WS_EX_NOACTIVATE
     )
     assert api.SetWindowPos.call_args_list == [
         call(123, None, 0, 0, 0, 0, win.KEEP_PLACEMENT | win.SWP_HIDEWINDOW),
@@ -67,7 +69,7 @@ def test_borderless_wrapper_supports_shell_minimize_without_adding_frame(taskbar
     api = taskbar._user32
     # GetWindowLongW returns a signed LONG, including for a popup/minimized HWND.
     native_style -= 1 << 32
-    existing_exstyle = 0x80000 | 0x8 | win.WS_EX_APPWINDOW
+    existing_exstyle = 0x80000 | 0x8 | win.WS_EX_APPWINDOW | win.WS_EX_NOACTIVATE
     api.GetWindowLongW.side_effect = lambda hwnd, index: {
         win.GWL_STYLE: native_style,
         win.GWL_EXSTYLE: existing_exstyle,
@@ -111,7 +113,7 @@ def test_decorated_wrapper_keeps_existing_native_and_extended_styles(taskbar):
     api = taskbar._user32
     api.GetWindowLongW.side_effect = lambda hwnd, index: {
         win.GWL_STYLE: 0x16CF0008,
-        win.GWL_EXSTYLE: 0xC0108,
+        win.GWL_EXSTYLE: 0xC0108 | win.WS_EX_NOACTIVATE,
     }[index]
 
     taskbar.ensure_button(ROOT)
@@ -139,3 +141,12 @@ def test_denied_foreground_request_flashes_existing_button(taskbar):
     taskbar.activate(ROOT)
     flash = api.FlashWindowEx.call_args.args[0]._obj
     assert (flash.hwnd, flash.dwFlags, flash.uCount) == (123, win.FLASHW_TRAY, 3)
+
+
+def test_pointer_raise_preserves_foreground_and_never_signals_the_taskbar(taskbar):
+    taskbar.raise_without_activation(ROOT)
+    assert taskbar._user32.method_calls == [
+        call.GetAncestor(42, win.GA_ROOT),
+        call.SetWindowPos(123, 0, 0, 0, 0, 0, win.KEEP_PLACEMENT & ~win.SWP_NOZORDER),
+    ]
+    assert taskbar._user32.SetWindowPos.call_args.args[-1] & 0x10  # SWP_NOACTIVATE

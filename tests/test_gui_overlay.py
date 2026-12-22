@@ -672,6 +672,18 @@ def test_settings_is_modeless_without_permanent_native_owner() -> None:
     assert panel.window.transient_owner is None
 
 
+def test_windows_settings_are_a_tool_window_before_first_show(monkeypatch):
+    from live_subtitles.gui import settings_panel
+
+    monkeypatch.setattr(settings_panel, "sys", SimpleNamespace(platform="win32"))
+    panel, *_ = build_panel()
+    assert panel.window.attribute_calls[0] == ("-toolwindow", True)
+    panel.show()
+    panel.hide()
+    panel.show()
+    assert ("-toolwindow", False) not in panel.window.attribute_calls
+
+
 def test_input_page_shows_failure_detail_and_clears_it_on_retry():
     panel, _root, _tk, _calls = build_panel()
     panel.state_model.ui_language = "zh"
@@ -730,13 +742,33 @@ def test_numeric_scale_keyboard_moves_and_clamps():
     assert control.value == 100
 
 
-def test_click_subtitle_activates_once_without_opening_settings() -> None:
+def test_non_windows_click_lifts_once_without_opening_settings() -> None:
     overlay, root = overlay_stub()
     overlay._begin_pointer_action(pointer(300, 700))
     assert root.options["lift_calls"] == 1
     assert overlay.settings_panel is None
     overlay._pointer_drag(pointer(320, 720))
     assert root.options["lift_calls"] == 1
+
+
+@pytest.mark.parametrize("x", [101, 350])
+def test_passive_pointer_keeps_taskbar_recovery_for_hidden_controls(x):
+    overlay, root = overlay_stub()
+    overlay.windows.taskbar = taskbar = Mock()
+    overlay.state.toolbar_visible = False
+    overlay.settings_panel = panel = FakePanel(overlay.state)
+    panel.hide()
+    overlay._begin_pointer_action(pointer(x, 700))
+    overlay._pointer_drag(pointer(x + 15, 715))
+    overlay._end_pointer_action(pointer(x + 15, 715))
+    root.run_idle()
+    assert not panel.is_visible()
+    assert taskbar.method_calls == [call.raise_without_activation(root)]
+    # The presentation stayed active, so there is no FocusOut between the
+    # caption gesture and the subsequent explicit taskbar activation.
+    overlay._on_root_focus(SimpleNamespace(widget=root))
+    root.run_idle()
+    assert panel.is_visible()
 
 
 @pytest.mark.parametrize("x", [101, 350])
@@ -749,7 +781,7 @@ def test_caption_click_does_not_recover_settings_during_drag_or_resize(x, opacit
     overlay.subtitle_view.set_cursor = Mock()
     focus_event = SimpleNamespace(widget=root)
     overlay._on_root_focus(focus_event)
-    overlay.windows.activate_from_pointer = lambda: overlay._on_root_focus(focus_event)
+    overlay.windows.raise_from_pointer = lambda: overlay._on_root_focus(focus_event)
     overlay._begin_pointer_action(pointer(x, 700))
     root.run_idle()
     assert not panel.is_visible()

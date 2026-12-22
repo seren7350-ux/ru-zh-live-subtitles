@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from functools import partial
+import sys
 from typing import Any, Callable
 
 from ..installed_assets import InstalledAssetsReport
@@ -106,6 +107,10 @@ class SettingsPanel:
         # A native transient owner would force the panel above the captions
         # even after the user clicks the captions. Keep only the Tk parent.
         self.window = window = tk_module.Toplevel(root, background=theme.SURFACE)
+        if sys.platform == "win32":
+            # Set before first mapping so Explorer only sees the subtitle
+            # taskbar button. Settings still accepts ordinary keyboard input.
+            window.attributes("-toolwindow", True)
         self._timers: set[str] = set()
         window.bind("<Destroy>", self._dispose)
         window.attributes("-topmost", bool(state.topmost))

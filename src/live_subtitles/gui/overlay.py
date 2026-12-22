@@ -354,6 +354,18 @@ class SubtitleOverlay:
             settings=self._existing_settings_panel,
             closing=lambda: self.closing,
         )
+        if self.windows.taskbar is not None:
+            # ttk::button normally calls clickToFocus on press. Keep its
+            # pressed state and ordinary release/leave bindings, and leave
+            # keyboard traversal intact when the overlay has been activated.
+            for button in (self.start_stop_button, self.russian_button, self.pin_button,
+                           self.settings_button, self.more_button, self.runtime_button,
+                           self.input_button, self.issue_button):
+                button.bind("<ButtonPress>", (
+                    '+if {%b == 1 && ([focus -displayof %W] eq "" || '
+                    '[winfo toplevel [focus -displayof %W]] ne [winfo toplevel %W])} {'
+                    '%W instate !disabled {%W state pressed}; break}'
+                ))
         self._bind_interactions_once()
         self._sync_toolbar()
         self.render()
@@ -653,8 +665,11 @@ class SubtitleOverlay:
         self._resize_session = None
         if self.closing or self._pointer_on_control(event):
             return
-        self._suppress_focus_recovery()
-        self.windows.activate_from_pointer()
+        # A passive Windows click has no matching FocusOut. Suppressing the
+        # next FocusIn here would also suppress a later taskbar recovery.
+        if self.windows.taskbar is None:
+            self._suppress_focus_recovery()
+        self.windows.raise_from_pointer()
         self._begin_resize(event)
         if self._resize_session is None:
             self._begin_drag(event)

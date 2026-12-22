@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from .win32 import checked_window_long, window_api
+from .windows_pointer import keep_pointer_focus
 
 
 GWL_STYLE = -16
@@ -17,6 +18,7 @@ WS_SYSMENU = 0x80000
 WS_EX_TOPMOST = 0x8
 WS_EX_TOOLWINDOW = 0x80
 WS_EX_APPWINDOW = 0x40000
+WS_EX_NOACTIVATE = 0x08000000
 GA_ROOT = 2
 GW_HWNDPREV = 3
 SWP_NOZORDER = 0x0004
@@ -133,13 +135,19 @@ class WindowsTaskbar:
 
     def ensure_button(self, root: Any) -> None:
         hwnd = self.wrapper(root)
+        self._ensure_button_styles(hwnd)
+        keep_pointer_focus(hwnd)
+
+    def _ensure_button_styles(self, hwnd: int) -> None:
         window_style = checked_window_long(self._user32.GetWindowLongW, hwnd, GWL_STYLE)
         # Explorer only minimizes an active taskbar window when its native
         # styles advertise that capability. Tk removes these for an override-
         # redirect window; restoring them does not add a caption or frame.
         wanted_window_style = window_style | WS_MINIMIZEBOX | WS_SYSMENU
         style = checked_window_long(self._user32.GetWindowLongW, hwnd, GWL_EXSTYLE)
-        wanted = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
+        # Tell Windows before it dispatches WM_MOUSEACTIVATE. APPWINDOW keeps
+        # the taskbar entry available for explicit activation and recovery.
+        wanted = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW | WS_EX_NOACTIVATE
         if wanted == style and wanted_window_style == window_style:
             return
         # Let Explorer reevaluate a mapped tool window as an application
@@ -157,6 +165,11 @@ class WindowsTaskbar:
                     checked_window_long(self._user32.SetWindowLongW, hwnd, index, new_style)
         finally:
             self._position(hwnd, SWP_FRAMECHANGED | (SWP_SHOWWINDOW if remap else 0))
+
+    def raise_without_activation(self, root: Any) -> None:
+        # HWND_TOP with SWP_NOACTIVATE keeps the current topmost band and
+        # keyboard target, even when bringing the captions above Settings.
+        self._position(self.wrapper(root), 0, behind=0)
 
     def activate(self, root: Any) -> None:
         hwnd = self.wrapper(root)
