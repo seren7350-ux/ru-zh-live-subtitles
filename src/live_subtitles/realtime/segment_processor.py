@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Callable
 
 from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
 from ..pipeline.base import PipelineTranslationError
+from ..translation.streaming import Continuation
 if TYPE_CHECKING:
     from ..pipeline.unified import UnifiedPipeline
     from ..translation.base import TranslationMetrics
@@ -75,6 +76,8 @@ class LiveSubtitleResult:
     # Audio sample positions relative to capture start, including initial silence.
     start_seconds: float | None = None
     end_seconds: float | None = None
+    first_clause_at: float | None = None
+    clause_matches: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,7 @@ class SegmentProcessorMetrics:
     p95_asr_seconds: float = 0.
     median_translation_seconds: float = 0.
     p95_translation_seconds: float = 0.
+    prefills: int = 0
 
 
 class SegmentProcessor:
@@ -126,6 +130,7 @@ class SegmentProcessor:
         smart_segments: bool = False,
         fatal_event: threading.Event | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
+        on_clause: Callable[[int, str, float], None] | None = None,
         on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
         on_skipped: Callable[[int], None] | None = None,
         retain_results: bool = True,
@@ -144,8 +149,10 @@ class SegmentProcessor:
         self.skip_on_backlog = skip_on_backlog
         self.smart_segments = smart_segments
         self._previous: tuple[int, float, str] | None = None
+        self._link: Continuation | None = None
         self.fatal_event = fatal_event or threading.Event()
         self.on_result = on_result
+        self.on_clause = on_clause
         self._clock = clock
         self.join_timeout = join_timeout
         self._pending: deque[QueuedSegment] = deque()
@@ -155,6 +162,7 @@ class SegmentProcessor:
         self.on_confirmed = on_confirmed
         self._candidate: _Prediction | None = None
         self._pretranslations = self._hits = 0
+        self._prefills = 0
         self._cached: tuple[tuple, str, TranslationMetrics] | None = None
         self._alternate: tuple[tuple, str, TranslationMetrics] | None = None
         self.on_skipped = on_skipped
@@ -237,12 +245,19 @@ class SegmentProcessor:
                 return previous
         return ""
 
-    def _prediction_key(self, index: int, source: str, previous: str) -> tuple:
+    def _linked_pair(self, index: int, source: str, at: float | None) -> Continuation | None:
+        if (self._link and at is not None and self._previous and self._previous[0] == index - 1
+                and at == self._previous[1] and self._link.accepts(source)):
+            return self._link
+        return None
+
+    def _prediction_key(self, index: int, source: str, previous: str,
+                        link: Continuation | None = None) -> tuple:
         # Source and confirmed context determine a deterministic hint plan.
         # A vocabulary swap, lesson change or backend restart also changes it.
         translator = getattr(self.pipeline, "translator", None)
         profile = getattr(translator, "prediction_key", None)
-        return index, source, previous, profile, getattr(translator, "actual_device", None)
+        return index, source, previous, profile, getattr(translator, "actual_device", None), link
 
     def _lookup(self, key: tuple) -> tuple[str, TranslationMetrics] | None:
         # At most two hypotheses for *one* pending cue. A pause can revise
@@ -254,21 +269,33 @@ class SegmentProcessor:
 
     def _pretranslate(self, index: int, source: str, started_at: float | None = None) -> None:
         translator = self.pipeline.translator
-        if not translator or translator.actual_device == "cpu":
+        if not translator:
             return
         previous = self._context(index, source, started_at)
-        key = self._prediction_key(index, source, previous)
+        link = self._linked_pair(index, source, started_at)
+        options = {"continuation": link} if link else {}
+        self._active_sensitive_text = (source, previous, link.source, link.target) if link else (source, previous)
+        if translator.actual_device == "cpu":
+            prefill = getattr(translator, "prefill", None)
+            if prefill and self.smart_segments:
+                with self._available:
+                    if self._pending or not self._accepting:
+                        return
+                if prefill(source, previous, **options):
+                    with self._available:
+                        self._prefills += 1
+            return
+        key = self._prediction_key(index, source, previous, link)
         if self._lookup(key) is not None:
             return
-        self._active_sensitive_text = (source, previous) if previous else (source,)
         with self._available:
             self._pretranslations += 1
         try:
             context = {"previous": previous} if previous else {}
-            text, metrics = self.pipeline.translate_text(source, speculative=True, **context)
+            text, metrics = self.pipeline.translate_text(source, speculative=True, **context, **options)
         except PipelineTranslationError:
             return
-        if key == self._prediction_key(index, source, previous):
+        if key == self._prediction_key(index, source, previous, link):
             self._alternate = self._cached
             self._cached = key, text, metrics
 
@@ -309,18 +336,39 @@ class SegmentProcessor:
         russian_text = segment.russian_text
         error: str | None
         previous = self._context(item.index, russian_text, segment.started_at)
-        self._active_sensitive_text = (russian_text, previous) if previous else (russian_text,)
+        link = self._linked_pair(item.index, russian_text, segment.started_at)
+        self._link = None
+        self._active_sensitive_text = (russian_text, previous)
+        if link:
+            self._active_sensitive_text += (link.source, link.target)
         diagnostic_logger().info("Translation stage started; segment=%d", item.index)
-        cached = self._lookup(self._prediction_key(item.index, russian_text, previous))
+        cached = self._lookup(self._prediction_key(item.index, russian_text, previous, link))
         self._cached = self._alternate = None
+        first_clause = ""
+        first_clause_at = None
+
+        def publish(text: str) -> None:
+            nonlocal first_clause, first_clause_at
+            if first_clause or not text or not self.on_clause or self._abandoned:
+                return
+            first_clause, first_clause_at = text, self._clock()
+            self._active_sensitive_text += (text,)
+            self.on_clause(item.index, text, first_clause_at)
+
         try:
             if cached:
                 with self._available:
                     self._hits += 1
                 chinese_text, translation_metrics = cached
             else:
-                context = {"previous": previous} if previous else {}
-                chinese_text, translation_metrics = self.pipeline.translate_text(russian_text, **context)
+                options = {"continuation": link} if link else {}
+                if self.on_clause is not None and self.smart_segments:
+                    chinese_text, translation_metrics = self.pipeline.translate_text(
+                        russian_text, previous=previous, on_clause=publish, **options,
+                    )
+                else:
+                    context = {"previous": previous} if previous else {}
+                    chinese_text, translation_metrics = self.pipeline.translate_text(russian_text, **context, **options)
         except PipelineTranslationError as exc:
             diagnostic_logger().exception(
                 "Translation stage failed; segment=%d", item.index,
@@ -333,6 +381,10 @@ class SegmentProcessor:
         else:
             if self.smart_segments:
                 self._previous = item.index, segment.ended_at, russian_text
+                # One hop only. A translation conditioned on an earlier
+                # answer cannot act as another assistant prefix.
+                if segment.joins_next and not segment.forced_split and link is None:
+                    self._link = Continuation(russian_text, chinese_text)
             self._active_sensitive_text = (russian_text, chinese_text)
             finished = self._clock()
             error = None
@@ -369,6 +421,8 @@ class SegmentProcessor:
             error=error,
             start_seconds=segment.start_sample / SAMPLE_RATE,
             end_seconds=segment.end_sample / SAMPLE_RATE,
+            first_clause_at=first_clause_at,
+            clause_matches=chinese_text.startswith(first_clause) if first_clause else None,
         )
 
     def _record_result(self, result: LiveSubtitleResult) -> None:
@@ -444,6 +498,7 @@ class SegmentProcessor:
             self._active_sensitive_text = ()
             self._cached = self._alternate = None
             self._previous = None
+            self._link = None
             self._worker_exited.set()
             diagnostic_logger().info(
                 "Subtitle processing worker exited; reason=%s; processed_segments=%d",
@@ -508,6 +563,7 @@ class SegmentProcessor:
             p95_translation_seconds=mt_p95,
             pretranslations=self._pretranslations,
             pretranslation_hits=self._hits,
+            prefills=self._prefills,
             successful_segments=self._successful,
             failed_segments=self._failed,
             average_queue_wait_seconds=queue_average,

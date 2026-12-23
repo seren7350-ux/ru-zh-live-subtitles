@@ -51,13 +51,16 @@ def apply_session_event(
             start_seconds=event.start_seconds,
         ))
     elif isinstance(event, SegmentErrorEvent):
+        state.cancel_clause(event.index)
         state.set_segment_error(
             "Translation is catching up"
             if event.stage == "backlog" else f"Segment {event.index}: {event.stage} failed — {event.message}"
         )
     elif isinstance(event, (SessionFinishedEvent, StoppedEvent)):
+        state.cancel_clause()
         state.set_status("Stopping..." if running else "Stopped")
     elif isinstance(event, FatalErrorEvent):
+        state.cancel_clause()
         state.set_status("Fatal error")
     if fatal_message:
         state.set_status("Fatal error")

@@ -24,6 +24,7 @@ from .events import (
     ModelsReadyEvent,
     PreparingEvent,
     GuiEvent,
+    ChineseClause,
     RussianConfirmed,
     RussianPreview,
     SegmentErrorEvent,
@@ -254,6 +255,11 @@ class GuiRuntime:
     def _caption_texts(self) -> tuple[str, ...]:
         state = self.state
         texts = {state.preview, state._source, state.russian_line, state.chinese_line}
+        # While a clause is visible, the previous final and the sources
+        # waiting behind it can also occur in a rendering exception.
+        texts.update(state._waiting_sources.values())
+        if state.reading.current:
+            texts.update((state.reading.current.russian_text, state.reading.current.chinese_text))
         for entry in state.reading.pending:
             texts.update((entry.russian_text, entry.chinese_text))
         texts.discard("")
@@ -661,6 +667,17 @@ class GuiRuntime:
                 self.root.after(self.ui_poll_ms, self._poll_close)
 
     def _consume_event(self, event: GuiEvent) -> bool:
+        if isinstance(event, ChineseClause):
+            view = self.overlay.subtitle_view
+            if (not self.closing and not self._fatal_message and self.state.listening
+                    and view is not None and view.fits_clause(event.text, self.state.waiting_words(event.index))):
+                queue = self.state.reading
+                now = self.clock()
+                if (queue.current and queue.leading is None
+                        and getattr(view, "rendered_ids", self.state.visible_ids)[1] == queue.current.index):
+                    queue.update_page(view.page_text, now)
+                self.state.show_clause(event.index, event.text, now)
+            return False
         if isinstance(event, PreparingEvent):
             self._logger.info("%s", event.message)
         elif isinstance(event, TranslationRuntimeEvent):
@@ -755,6 +772,7 @@ class GuiRuntime:
             self.state.latest_error = fatal_message
             self.controller.request_stop("GUI event transport failure")
         if self._fatal_message:
+            self.state.cancel_clause()
             self.state.set_status("Fatal error")
             self.state.latest_error = self._fatal_message
         elif self.state.stopping and not self._session_active():
@@ -766,8 +784,14 @@ class GuiRuntime:
         view = self.overlay.subtitle_view
         metrics = self.controller.metrics
         now = self.clock()
-        more = bool(getattr(view, "has_next_page", False))
-        if queue.current:
+        # The last final page was already read before admitting a prefix.
+        # Never charge a prefix (including a resize) against either final cue.
+        # A cancellation can leave the previous frame on screen for one
+        # poll. Its text and page count belong to the failed cue.
+        current_visible = (queue.current is not None and queue.leading is None
+                           and getattr(view, "rendered_ids", self.state.visible_ids)[1] == queue.current.index)
+        more = current_visible and bool(getattr(view, "has_next_page", False))
+        if queue.current and current_visible:
             queue.update_page(getattr(view, "page_text", queue.current.chinese_text), now)
         turned = bool(more and queue.current and queue.due(now, more_pages=True))
         if turned:

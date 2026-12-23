@@ -46,10 +46,12 @@ def sentence_boundary(words, elapsed, *, safe_end=None):
 
 class NativeSegmenter:
     def __init__(self, recognizer, *, on_preview=None, on_pause=None, can_pretranslate=None,
-                 smart_segments=False, terms=(), on_prediction=None, **settings):
+                 smart_segments=False, terms=(), on_prediction=None, on_prefix=None, **settings):
         self.smart_segments = smart_segments
         self.rules = SemanticRules(terms)
         self.on_prediction = on_prediction
+        self.on_prefix = on_prefix
+        self._prefix_words = 0
         self._carry: ConfirmedSpeech | None = None
         self._condition_end: int | None = None
         self._pauses: list[float] = []
@@ -79,6 +81,7 @@ class NativeSegmenter:
         self.pending = list(pieces)
         self.samples = sum(map(len, self.pending))
         self.words.clear()
+        self._prefix_words = 0
         self._pauses.clear()
         self.decode_seconds = 0.
 
@@ -115,17 +118,18 @@ class NativeSegmenter:
                 self.preview = text
                 self.on_preview(text)
 
-    def _take(self, words, cut, *, forced=False, next_preview=""):
+    def _take(self, words, cut, *, forced=False, next_preview="", joins_next=False):
         origin = self.endpoint.origin
         assert origin is not None
         text = " ".join(word.text for word in words).strip()
         cue = ConfirmedSpeech(self.cue_start, cut, origin+self.cue_start/16000,
-                              origin+cut/16000, forced, text, self.decode_seconds, next_preview)
+                              origin+cut/16000, forced, text, self.decode_seconds, next_preview, joins_next)
         if text and self._carry:
             cue = replace(cue, start_sample=self._carry.start_sample, started_at=self._carry.started_at,
                           russian_text=self._with_carry(text), asr_seconds=cue.asr_seconds + self._carry.asr_seconds)
             self._carry = None
         self.cue_start = cut
+        self._prefix_words = 0
         self.decode_seconds = 0.
         return cue
 
@@ -139,18 +143,41 @@ class NativeSegmenter:
         # one SRT millisecond for it in case the stream stops immediately.
         safe_end = min(endpoint.maximum - endpoint.valley_window_blocks * 512,
                        endpoint.endpoint.current_sample - self.start - 16)
+        joins_next = False
         if self.smart_segments:
             vad = endpoint.endpoint
             if vad.temp_end:
                 safe_end = min(safe_end, vad.temp_end - 512 + vad.speech_pad_samples - self.start - 16)
             observed = (vad.current_sample - self.cue_start) / 16000
-            count = self.rules.boundary(self.words, elapsed, observed=observed, safe_end=safe_end,
-                                        prefix=self.carried_text, pauses=self._pauses,
-                                        minimum=endpoint.minimum / 16000,
-                                        continued_condition=self._condition_end == self.cue_start)
+            count, joins_next = self.rules.choose(
+                self.words, elapsed, observed=observed, safe_end=safe_end,
+                prefix=self.carried_text, pauses=self._pauses, minimum=endpoint.minimum / 16000,
+                continued_condition=self._condition_end == self.cue_start,
+            )
+            if (not count and len(self.words) >= 4 and self._carry is None
+                    and self._condition_end != self.cue_start):
+                inspect = getattr(self.recognizer, "next_word_hint", None)
+                hint = inspect() if inspect else None
+                if hint is not None:
+                    count = self.rules.with_lookahead(
+                        self.words, hint, elapsed, observed=observed, safe_end=safe_end,
+                        pauses=self._pauses, minimum=endpoint.minimum / 16000,
+                    )
+                    joins_next = bool(count)
         else:
             count = sentence_boundary(self.words, elapsed, safe_end=safe_end)
         if not count:
+            if (self.smart_segments and self.on_prefix and not endpoint.endpoint.temp_end
+                    and len(self.words) >= self._prefix_words + 3
+                    and (self.can_pretranslate is None or not self.can_pretranslate())):
+                # Published RNNT words only, at most one replaceable CPU job.
+                # Keep decoding and endpoint ownership entirely independent.
+                self._prefix_words = len(self.words)
+                assert endpoint.origin is not None
+                start = self._carry.started_at if self._carry else endpoint.origin + self.cue_start / 16000
+                self.pause_text = self._with_carry(" ".join(w.text for w in self.words))
+                self.on_prefix(self.pause_text, priority=3, started_at=start)
+                self.pause_text = ""
             if (self.smart_segments and self.on_prediction and len(self.words) >= 5
                     and not endpoint.endpoint.temp_end
                     and observed >= 2.8 and any(w.text.endswith((",", ":", ";")) for w in self.words[:-1])
@@ -172,7 +199,7 @@ class NativeSegmenter:
         # Send the remainder in the same event. A separate preview sent now
         # would be erased by the confirmation, flashing the old sentence.
         self.preview = active_sentence([word.text for word in self.words[count:]])
-        result = self._take(self.words[:count], cut, next_preview=self.preview)
+        result = self._take(self.words[:count], cut, next_preview=self.preview, joins_next=joins_next)
         del self.words[:count]
         return (result,)
 

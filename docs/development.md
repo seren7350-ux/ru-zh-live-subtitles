@@ -1,4 +1,4 @@
-# 1.3.1 开发与验证
+# 1.4.0 开发与验证
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
@@ -55,13 +55,29 @@ python benchmarks/evaluate_computing.py $assets "$run/text.json" --split dev tun
 
 Windows 命令行回放会在独立桌面上绘制真实字幕窗口。首次显示时应用会把窗口移回屏幕内，单靠负坐标无法隔离回放。独立桌面创建或绑定失败时，脚本会在打开录音前退出。直接导入并调用 `main()` 的测试需要自行隔离桌面。
 
-比较两版的连续讲话节奏时，先按下文在每个版本中用同一份 WAV、模型和显示参数各运行一次完整的 `replay_gui_incident.py --resources`。每轮使用全新的应用数据目录，串行运行。分别成对比较 `RU_ZH_TRANSLATION_DEVICE=cpu` 和 `auto`，检查实际设备。两次回放均须通过归档与显示审计。保留原始结果在本机。可在开发前按音频时间指定分界点，以下为一小时录音的示例。
+比较两版的连续讲话节奏时，先按下文在每个版本中用同一份 WAV、模型和显示参数各运行一次完整的 `replay_gui_incident.py --resources`。每轮使用全新的应用数据目录，串行运行。分别成对比较 `RU_ZH_TRANSLATION_DEVICE=cpu` 和 `auto`，检查实际设备。两次回放均须通过归档与显示审计。保留原始结果在本机。可在开发前按音频时间指定分界点，以下为一小时录音的示例。若要记录各阶段耗时，使用同一份新版回放脚本，分别把 `PYTHONPATH` 指到两个版本的源目录。两次都追加 `--stages --dpi 96 --width 2048 --height 185` 并保持语音识别、设备、交互桌面及字体条件一致。
 
 ```powershell
 python benchmarks/classroom_pacing.py "$run/before" "$run/after" "$run/pacing.json" --split 1500 2400
 ```
 
+受限 CPU 对照可在独立 PowerShell 窗口中指定四个可用的逻辑处理器。先用 `python -c "import psutil; print(psutil.Process().cpu_affinity())"` 核对编号和本机拓扑。以下例子只限制启动回放的进程树。`$wav` 是同一份 16 kHz 单声道录音，`$trial` 为本轮全新的输出目录，`$seconds` 为回放秒数。正常 CPU 组去掉亲和性限制。两组都核对日志中的实际推理设备，受限组另行抽查 GUI、工作进程和翻译服务各自的亲和性。这种限制无法模拟另一台机器的内存带宽和功耗策略。
+
+```powershell
+$env:RU_ZH_TRANSLATION_DEVICE = 'cpu'
+$env:LOCALAPPDATA = "$trial-user"
+python -c "import psutil,subprocess,sys; psutil.Process().cpu_affinity([12,13,14,15]); sys.exit(subprocess.call([sys.executable,*sys.argv[1:]]))" benchmarks/replay_gui_incident.py $wav "$assets/vad/silero_vad.onnx" $trial --seconds $seconds --resources --stages --dpi 96 --width 2048 --height 185
+```
+
 按语音起点把一条字幕的所有页面归入同一段，另算整场。连续讲话统计同一条内的翻页和相邻语音间隔不超过 1 秒的换句。间隔取实际页面首次绘制时间差，停顿时上一页仍在。另列全部间隔、换句间隔、每页字符数及相邻页字数变化的绝对值。阅读速度按每页字符数或等效全角字数除以实际停留秒数，段末页缺少下一次绘制时间，单独由回放器检查整场末页最低停留。按语音结束到首、末页分别计算延迟。逐条一致性检验可发现文本变化，准确率仍需独立参考。
+
+开启分阶段记录后，`stages.jsonl` 只保存序号、时间和状态。每条记录区分语音末尾至原文确认、排队、实际推理、确认后的处理、首个可用分句和完整译文就绪。GPU 命中预译时，推理时间包含已经与讲话重叠的部分。各阶段的 P95 来自不同样本，不能直接相加。
+
+运行 `python benchmarks/verify_stream_recovery.py output/classroom/assets`，可用内置测试句在本地验证 CPU 流式恢复。脚本先翻译完整句子作对照，再在首个分句到达时中断自己启动的翻译子进程，核对重启次数、前缀、定稿和后续请求。
+
+用 `python benchmarks/verify_translation_links.py output/classroom/assets --device cpu` 检查接续翻译。再用 `--device auto` 重跑并核对实际设备。对同一条俄文分别单独翻译、给出正确上文、故意给出错误上文。记录下一句的变化、特定语义标记的得失和应当独立翻译的样例。标记只能发现部分错误，不能当作整句准确率。
+
+原有完整页和整句的计时口径保留。`delivery` 另计首次有效中文、只算一次的新增字符、前缀位置变化及完整页被替换前的阅读速度。前缀必须逐字匹配第一张完整页和归档，回改、重复或侵占最低阅读时间会导致审计失败。`aligned_delivery` 在两版原文词序完全相同时，找出覆盖旧句末词的新字幕末页，沿用旧句的音频终点计时。对齐结果不对未知词语对应关系的提前显示计分。
 
 [1.3.0 对照](classroom-core-130.md)使用[1.2.0 固定回放](caption-engine-120.md)的输入与门槛。[上轮回归记录](review-regression.md)列出了基线、故障注入和安装验证。日常回归可使用下面的 260 秒样本。
 
@@ -88,6 +104,8 @@ python benchmarks/check_classroom_release.py "$run/class" "$run/audit.json"
 python benchmarks/fetch_fleurs.py "$run/fleurs-all" --count 343
 python benchmarks/evaluate_release.py $assets "$run/fleurs-all" $lecture "$run/expanded.json" --smart-segments
 ```
+
+1.4.0 的公开录音对照使用同一份 343 条清单和 `--short-only --smart-segments`。保留原有的前 24 条用于开发。其余条目按 ID 的 UTF-8 字符串计算 SHA-256，首字节小于 50 的一起归入开发集，共 87 条。另 256 条等产品代码冻结后再评测。两版输出分别存成 `before.json` 和 `after.json`，再运行 `python benchmarks/compare_fleurs.py "$run/before.json" "$run/after.json"`。它会核对清单、参考文本、时长、设备与断句选项，并分别报告全量和两个子集的词错率、识别变化数和中文 chrF。短录音的语料分数不衡量实时延迟。
 
 GUI 默认模拟全新配置，双行中文、无俄文行。`--layout single --show-russian` 检查单行和原文。`--no-smart-segments`、`--no-pretranslate`、`--width` 和 `--height` 用于单项对照。检查器从两份真实 SRT 和页面提交记录核对正文、时间、显示顺序、行数、停留时间与完整性。`loss_counts` 分列音频、空识别、翻译、上屏和归档。识别遗漏需用参考转写另测。逐词比较使用相同的基线词尾文件，遇到增删词或跳过上屏会中止。
 

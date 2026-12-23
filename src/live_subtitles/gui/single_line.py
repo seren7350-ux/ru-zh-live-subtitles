@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from ..caption_options import CaptionOptions
 from .pagination import Page, paginate
+from .reading import reading_units
 from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
 
 
@@ -17,6 +18,11 @@ def single_line_text(text: str) -> str:
     """Keep complete text while removing embedded line and paragraph breaks."""
 
     return " ".join(text.split())
+
+
+def _estimated_units(text: str, source_words: int) -> int:
+    # Allow punctuation and at least five more glyphs after the clause.
+    return max(round(2.5 * source_words) + 2, round(reading_units(text)) + 5)
 
 
 @dataclass
@@ -69,6 +75,9 @@ class SingleLineSubtitleView:
         ]
         self._texts = ("", "")
         self._cue_ids = (0, 0)
+        self._ruler: int | None = None
+        self._reserved_units = 0
+        self._resume: tuple[int, int] | None = None
         self._visible = ["", "", ""]
         self._options = CaptionOptions()
         self._pages: tuple[Page, ...] = ()
@@ -172,13 +181,14 @@ class SingleLineSubtitleView:
         text_color: str | None = None,
         outline_color: str = DEFAULT_OUTLINE_COLOR,
         options: CaptionOptions | None = None,
+        leading_words: int = 0,
     ) -> bool:
         options = options or CaptionOptions()
         texts = (single_line_text(russian) if show_russian else "", single_line_text(chinese))
         cue_ids = (cue_ids[0] if show_russian else 0, cue_ids[1])
         sizes = (int(russian_font_size), int(chinese_font_size))
         style = (show_russian, sizes, text_opacity, text_outline, text_color, outline_color, options.layout)
-        signature = (cue_ids, texts, style)
+        signature = (cue_ids, texts, style, bool(leading_words))
         if signature == self._signature:
             return False
         fit = (self._signature is None or show_russian != self._show_russian
@@ -187,9 +197,24 @@ class SingleLineSubtitleView:
         restyle = self._signature is None or self._signature[2] != style
         self._signature = signature
         changed = [i for i in range(2) if (texts[i], cue_ids[i]) != (self._texts[i], self._cue_ids[i])]
+        if bool(leading_words) != (self._resume is not None) and 1 not in changed:
+            changed.append(1)
         if 1 in changed:
             self._anchor = 0
             self._page_key = None
+            if leading_words:
+                if self._resume is None:
+                    self._resume = (self._cue_ids[1], self._reserved_units)
+                self._reserved_units = min(100, _estimated_units(texts[1], leading_words))
+            else:
+                if self._resume and cue_ids[1] and cue_ids[1] == self._resume[0]:
+                    # A failed clause can only return to a completed final
+                    # page. Its last character remains valid after a resize.
+                    self._anchor = max(0, len(texts[1]) - 1)
+                    self._reserved_units = self._resume[1]
+                elif cue_ids[1] != self._cue_ids[1] or not texts[1].startswith(self._texts[1]):
+                    self._reserved_units = 0
+                self._resume = None
         if 0 in changed and (cue_ids[0] != self._cue_ids[0] or not texts[0].startswith(self._texts[0] + " ")):
             self._source_started = self._clock()
         self._texts = texts
@@ -258,6 +283,33 @@ class SingleLineSubtitleView:
     @property
     def has_next_page(self) -> bool:
         return self.page_index + 1 < self.page_count
+
+    def _caption_width(self, text: str) -> int:
+        # _bounds uses a real display item. Measuring a rejected candidate
+        # on that item would overwrite or unhide the current page.
+        if self._ruler is None:
+            self._ruler = self.canvas.create_text(0, 0, anchor="nw", width=0, state="hidden")
+        font = self._font(1, self.effective_chinese_font_size)
+        self.canvas.itemconfigure(self._ruler, text=text, font=font, state="normal")
+        try:
+            left, _, right, _ = self.canvas.bbox(self._ruler)
+            return right - left + 2 * int(self._text_outline)
+        finally:
+            self.canvas.itemconfigure(self._ruler, text="", state="hidden")
+
+    def fits_clause(self, text: str, source_words: int) -> bool:
+        """Leave room for the continuation. Never turn a page for a prefix."""
+        if not source_words or self.has_next_page or not self.effective_chinese_font_size:
+            return False
+        available = self._size[0] - 2 * self.PADDING
+        if 2 * self._caption_width(text) > available:
+            return False
+        if self._options.layout == "single":
+            # At a natural break the paginator may leave just this clause
+            # on page one. Allow a quarter extra for length variation.
+            units = _estimated_units(text, source_words)
+            return units <= 100 and 5 * self._caption_width("字" * units) <= 4 * available
+        return True
 
     @property
     def page_text(self) -> str:
@@ -345,8 +397,16 @@ class SingleLineSubtitleView:
             text_width = right - left
             overflow = max(0, text_width - (width - 2 * self.PADDING))
             x = self.PADDING if overflow else (width - text_width) / 2
+            reserve_second = False
+            if i == 1 and self._reserved_units and self.page_index == 0:
+                estimate = self._caption_width("字" * self._reserved_units)
+                x = max(self.PADDING, min((width - estimate) / 2, width - self.PADDING - text_width))
+                # Avoid lifting the already visible clause by half a line
+                # when the remainder is expected to wrap. Keep the same
+                # origin if the actual continuation happens to be shorter.
+                reserve_second = estimate > width - 2 * self.PADDING
             y = self._tops[i] - top
-            if i == 1 and 2 in self._bands and not self._visible[2]:
+            if i == 1 and 2 in self._bands and not (reserve_second or self._visible[2]):
                 # Center a one-line page without resizing the window or
                 # shifting the Russian row whenever the caption changes.
                 y += (self._tops[2] - self._tops[1]) / 2

@@ -27,6 +27,9 @@ class ReadingQueue:
     def __init__(self) -> None:
         self.pending: deque[SubtitleEntry] = deque(maxlen=MAX_PENDING)
         self.current: SubtitleEntry | None = None
+        # An in-flight clause may occupy idle display time only. It never
+        # enters the FIFO or spends the completed translation's reading time.
+        self.leading: SubtitleEntry | None = None
         self.started = 0.
         self.units = 0.
         self._page_text = ""
@@ -66,6 +69,7 @@ class ReadingQueue:
         """Promote at most one translation. Silence and Stop retain the final pair."""
         if not self.pending or not self.due(now):
             return None
+        self.leading = None
         self.current = self.pending.popleft()
         self.update_page(self.current.chinese_text, now, painted=True)
         return self.current

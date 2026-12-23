@@ -54,6 +54,15 @@ class RussianConfirmed:
 
 
 @dataclass(frozen=True)
+class ChineseClause:
+    """An optional first clause from a confirmed source. Never an archive event."""
+
+    index: int
+    text: str
+    created_at: float
+
+
+@dataclass(frozen=True)
 class SubtitleEvent:
     index: int
     russian_text: str
@@ -122,6 +131,7 @@ GuiEvent = (
     | ListeningEvent
     | RussianPreview
     | RussianConfirmed
+    | ChineseClause
     | SubtitleEvent
     | SegmentErrorEvent
     | SessionFinishedEvent

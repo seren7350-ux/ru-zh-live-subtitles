@@ -11,6 +11,7 @@ from live_subtitles.installed_assets import AssetProblem, InstalledAssetsReport
 from live_subtitles.pipeline import unified
 from live_subtitles.pipeline.base import PipelineTranslationError
 from live_subtitles.realtime import vad_model
+from live_subtitles.vendor.gigaam_timestamps import Word
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def models(tmp_path, monkeypatch):
 
 
 def test_pipeline_prepares_once_and_speculation_follows_live_device(models, tmp_path):
-    pipeline = unified.UnifiedPipeline(tmp_path, translation_mode="auto")
+    pipeline = unified.UnifiedPipeline(tmp_path, translation_mode="auto", cpu_prompt_cache=True)
     with pytest.raises(PipelineTranslationError, match="prepared"):
         pipeline.translate_text("Привет")
     progress = []
@@ -42,6 +43,7 @@ def test_pipeline_prepares_once_and_speculation_follows_live_device(models, tmp_
     models.load_asr.assert_called_once_with(tmp_path / "asr")
     models.asr.prepare.assert_called_once()
     models.mt.prepare.assert_called_once()
+    assert models.load_mt.call_args.kwargs["cpu_prompt_cache"] is True
     assert progress == ["Chinese translation", "speech recognition (ASR)"]
     pause = Mock()
     segmenter = pipeline.segmenter(on_pause=pause)
@@ -59,6 +61,30 @@ def test_pipeline_prepares_once_and_speculation_follows_live_device(models, tmp_
     pipeline.close()
     assert pipeline.prepare_metrics is None
     models.mt.close.assert_called_once()
+
+
+def test_cpu_prefix_begins_after_gpu_failure_in_the_same_segmenter(models, tmp_path):
+    pipeline = unified.UnifiedPipeline(tmp_path)
+    pipeline.prepare()
+    models.mt.glossary_phrases = ()
+    models.asr.next_word_hint.return_value = None
+    offer = Mock()
+    s = pipeline.segmenter(smart_segments=True, on_prediction=offer)
+    s.start = s.cue_start = 0
+    s.endpoint.origin = 4.
+    s.endpoint.endpoint.current_sample = 32000
+    s.words = [Word(word, i * .4, i * .4 + .32)
+               for i, word in enumerate("Рассмотрим пример исходной таблицы".split())]
+    assert not s._sentence()
+    offer.assert_not_called()
+    models.mt.actual_device = "cpu"
+    assert not s._sentence()
+    offer.assert_called_once_with("Рассмотрим пример исходной таблицы", priority=3, started_at=4.)
+    assert not s._sentence()
+    assert offer.call_count == 1
+    assert s.cue_start == 0 and len(s.words) == 4
+    assert pipeline.segmenter(smart_segments=True).on_prefix is None
+    pipeline.close()
 
 
 @pytest.mark.parametrize("kind", ["size_only", "other_installation"])

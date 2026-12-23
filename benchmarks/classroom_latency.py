@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import statistics
 
-from check_classroom_release import audit, read_srt
+from check_classroom_release import audit, read_srt, stable_paints
 
 # Continuous speech around the long-sentence regression and a separate math lecture.
 EXCERPTS = (("zaliznyak", 1380, 128), ("savvateev", 288, 128))
@@ -138,8 +138,10 @@ def measure(folder, words, *, fixed_sample=True, wav_sha256=None):
     gaps = [b-a for a, b in zip(shown, shown[1:])]
     changes = report["chinese_paints"]
     holds = [b["at"] - a["at"] for a, b in zip(changes, changes[1:]) if a["cue"]]
-    painted = [p["cue"] for p in changes if p["cue"]]
-    if any(p["provisional"] for p in changes) or painted != list(range(1, len(cues)+1)):
+    # A verified prefix stays on screen through the subsequent full paint.
+    # Give it no credit for delivery of any particular reference word.
+    painted = [p["cue"] for p in changes if p["cue"] and not p.get("clause")]
+    if not stable_paints(report) or painted != list(range(1, len(cues)+1)):
         raise ValueError("Unexpected draft, duplicate or skipped caption")
     # Exclude joins and long breaks in the reference speech from this subset.
     active = [gap for gap, start, stop in zip(gaps, ends, ends[1:])
@@ -168,6 +170,7 @@ def measure(folder, words, *, fixed_sample=True, wav_sha256=None):
                 replay_wav_verified=True if recorded and wav_sha256 else None,
                 continuous_gap=summary(active), continuous_gaps_over_9s=sum(g >= 9 for g in active),
                 shortest_hold=round(min(holds), 3) if holds else None, delays=groups,
+                prefix_paints=sum(bool(p.get("clause")) for p in changes),
                 first_paint=round(shown[0], 3), longest_chinese=max(len(lines[1]) for _, lines in cues),
                 overflow_cues=sum(p["overflow"] > 0 for p in changes),
                 queue_wait=summary(waits),

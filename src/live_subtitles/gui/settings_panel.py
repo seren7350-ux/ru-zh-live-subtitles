@@ -346,7 +346,7 @@ class SettingsPanel:
             self.segment_button = self._check(engine, "Smart segmentation", "smart_segments",
                                                partial(self._set_caption, "smart_segments"))
             self.form.divider(engine)
-            self.pretranslate_button = self._check(engine, "GPU pretranslation", "pretranslate",
+            self.pretranslate_button = self._check(engine, "Prepare translation early", "pretranslate",
                                                     partial(self._set_caption, "pretranslate"))
             self.form.label(engine, "These two options apply the next time you start listening.",
                             tone=theme.MUTED, font=ui.small, pady=(2, 8))

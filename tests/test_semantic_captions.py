@@ -104,6 +104,139 @@ def test_published_subject_can_release_a_complete_clause_before_the_next_packet(
     assert cut(intro + " которые поступили", observed=4.6, step=.6) == 0
 
 
+@pytest.mark.parametrize("tail", [
+    "то есть теперь", "другими словами нам", "и проверим ответ", "и мы видим",
+    "давайте проверим", "кстати здесь", "то есть", "так что",
+])
+def test_early_restart_requires_the_new_phrase_to_stay_on_the_right(tail):
+    intro = "Сейчас мы уже получили результат,"
+    speech = words(intro + " " + tail, step=.52)
+    rules = SemanticRules()
+    assert rules.boundary(speech, 0., observed=4.4, safe_end=64000) == 5
+    assert not rules.boundary(speech, 0., observed=4.4, safe_end=32000)
+    assert not rules.boundary(speech, 0., observed=4.4, safe_end=64000, continued_condition=True)
+
+
+@pytest.mark.parametrize("phrase", [
+    "Сейчас мы с вами получим результат, и",
+    "Сейчас мы с вами получим результат, то",
+    "Сейчас мы с вами получим результат, так как",
+    "В этой главе рассматриваются датчик и канал передачи",
+    "В этой главе рассматриваются датчик, и канал передачи",
+    "В этом опыте сравним скорость, а также напряжение",
+    "Преподаватель подробно объяснил студентам, что происходит",
+    "Сегодня предоставляется скидка только тем, кто пришел",
+    "Он просит проверить еще раз объем, не массу",
+    "Здесь по теореме эта функция не определена, и проверим значение",
+    "Здесь в таблице указано не менее, и проверим ответ",
+    "Если на этом участке возникают ошибки, и мы видим",
+    "Сначала рассмотрим новое определение, которое помогает нам",
+    "Сейчас мы изучаем новый алгоритм, построенный на графе",
+    "В этой главе это свойство сети, именно сети передачи данных",
+    "Первый из следующих элементов системы, вот этот датчик",
+])
+def test_unfinished_groups_still_block_early_restart(phrase):
+    assert not cut(phrase, step=.43, observed=4.4)
+
+
+@pytest.mark.parametrize("observed", [4.6, 5.5, 8.1, 12.])
+@pytest.mark.parametrize("left,right", [
+    ("Мы видим не новую формулу,", "а иной способ"),
+    ("Хотя сервер уже принял сообщение,", "следует проверить журнал"),
+    ("Так же как вода передаёт тепло,", "так и воздух"),
+    ("Прибор измеряет не только скорость,", "но и время"),
+    ("Ученик прочитал, что новый двигатель", "работает тише"),
+    ("Мы изучаем закон, который знает студент", "и применяет инженер"),
+])
+def test_additional_breaks_keep_paired_clauses_and_embedded_subjects_together(left, right, observed):
+    speech = words(left + " " + right, .55)
+    boundary = len(left.split())
+    cut = SemanticRules().boundary(speech, 0., safe_end=80000, observed=observed,
+                                   pauses=[speech[boundary - 1].end])
+    assert cut != boundary
+
+
+def test_pause_needs_a_restart_not_just_a_verb_or_an_object():
+    rules = SemanticRules()
+    intro = "Теперь мы уже получили результат"
+    speech = words(intro + " и мы видим", step=.5)
+    evidence = dict(observed=4.2, safe_end=64000)
+    assert not rules.boundary(speech, 0., **evidence)
+    pause = (speech[4].end,)
+    assert rules.boundary(speech, 0., pauses=pause, **evidence) == 5
+    assert not rules.boundary(words("Сначала преподаватель очень долго объяснял решение задачи", .5),
+                              0., pauses=pause, **evidence)
+    custom = SemanticRules(["результат и мы"])
+    assert not custom.boundary(speech, 0., pauses=pause, **evidence)
+
+
+def test_relative_requires_a_complete_antecedent_and_forward_evidence():
+    intro = "Мы уже получили ответ,"
+    rules = SemanticRules()
+    speech = words(intro + " который пришел", .75)
+    clock = dict(observed=5.4, safe_end=64000)
+    assert not rules.boundary(speech, 0., **clock)
+    assert rules.choose(speech, 0., pauses=[speech[3].end], **clock) == (4, True)
+    full = words(intro + " который отправил сервер", .75)
+    assert rules.choose(full, 0., **clock) == (4, True)
+    assert not rules.boundary(full, 0., safe_end=44000, observed=5.4)
+    assert not rules.boundary(full, 0., safe_end=64000, observed=4.9)
+
+
+@pytest.mark.parametrize("intro,tail", [
+    ("Мы обработали только запросы,", "которые отправил клиент"),
+    ("Мы обработали все запросы,", "которые отправил клиент"),
+    ("Мы не удаляли файлы,", "которые остались после"),
+    ("Мы уже получили ответ,", "который не содержит"),
+    ("Мы уже получили ответ,", "который выше нормы"),
+    ("Мы уже получили ответ,", "который 5 минут"),
+    ("Длинный запрос нового клиента,", "который прислал данные"),
+])
+def test_keep_the_restriction_with_the_antecedent_even_at_a_pause(intro, tail):
+    speech = words(intro + " " + tail, .75)
+    assert not SemanticRules().boundary(speech, 0., safe_end=64000, observed=6., pauses=[speech[3].end])
+
+
+def test_pending_transition_can_only_release_already_published_words():
+    text = "Сначала мы выполнили все необходимые действия,"
+    model = NativeSegmenter(SimpleNamespace(next_word_hint=lambda: Word("затем", 3.7, 4.)),
+                            smart_segments=True)
+    model.start = model.cue_start = 0
+    model.endpoint.origin = 100.
+    model.endpoint.endpoint.current_sample = 70000
+    model.words = words(text, step=.6)
+    cue, = model._sentence()
+    assert cue.russian_text == text
+    assert cue.joins_next and not cue.next_preview and not model.words
+    assert cue.end_sample == round(3.55 * 16000)
+
+
+def test_hint_never_breaks_a_protected_tail_or_an_acoustic_limit():
+    text = "Сначала мы выполнили все необходимые действия,"
+    hint = Word("затем", 3.7, 4.)
+    options = dict(observed=4.4, safe_end=64000, pauses=(), minimum=.3)
+    rules = SemanticRules()
+    published = words(text, step=.6)
+    assert not rules.with_lookahead(published, Word("з", 3.7, 4.), 0., **options)
+    assert not rules.with_lookahead(published, Word("затем", 5., 5.3), 0., **options)
+    assert not rules.with_lookahead(published, hint, 0., **(options | {"safe_end": 32000}))
+    assert not rules.with_lookahead(words(text[:-1], .6), hint, 0., **options)
+    assert not rules.with_lookahead(words("Если мы выполнили все необходимые действия,", .6),
+                                    hint, 0., **options)
+    protected = SemanticRules(["действия программы"])
+    assert not protected.with_lookahead(published, hint, 0., **options)
+
+
+def test_new_clause_boundary_identifies_a_link_without_changing_the_forecast():
+    rules = SemanticRules()
+    opts = dict(observed=4.4, safe_end=64000)
+    intro = "Сейчас мы уже получили результат"
+    speech = words(intro + ", и проверим ответ", step=.52)
+    assert rules.choose(speech, 0., **opts) == (5, True)
+    assert rules.boundary(speech, 0., **opts) == 5
+    assert rules.choose(words(intro + ". Следующее задание", step=.52), 0., **opts) == (5, False)
+
+
 @pytest.mark.parametrize("phrase,tail", [
     ("В этом случае решения не", "не"),
     ("Мы видим это потому что", "потому что"),

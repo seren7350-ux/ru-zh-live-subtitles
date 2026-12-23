@@ -24,7 +24,7 @@ MESSAGES = {
     "Hide Russian": ("隐藏俄文", "Скрыть русский текст"),
     "Recognition and translation": ("识别与翻译", "Распознавание и перевод"),
     "Smart segmentation": ("智能断句", "Делить речь на фразы по смыслу"),
-    "GPU pretranslation": ("GPU 预翻译", "Предварительный перевод на GPU"),
+    "Prepare translation early": ("提前准备翻译", "Готовить перевод заранее"),
     "These two options apply the next time you start listening.": (
         "这两项在下次开始监听时生效。", "Изменения вступят в силу в следующем сеансе."),
     "Translation device": ("翻译设备", "Устройство перевода"),

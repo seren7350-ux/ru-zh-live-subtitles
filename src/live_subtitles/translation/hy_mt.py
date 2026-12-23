@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Callable
 
 from .devices import Adapter, DEVICE_ENV, Reason, TranslationRuntime, device_override, probe
-from .llama_server import LlamaServer, OffloadUnconfirmed
+from .llama_server import LlamaServer, OffloadUnconfirmed, cpu_threads
+from .streaming import Continuation, first_clause
 from ..diagnostic_logging import diagnostic_logger
 from .base import TranslationMetrics
 from .terminology import LessonContext, Terminology, dictionary, read
@@ -51,9 +52,9 @@ def _completion(response) -> tuple[str, str]:
 class HyTranslator:
     engine = "hy-mt3"
 
-    def __init__(self, executable: Path, model: Path, *, threads: int = 4,
+    def __init__(self, executable: Path, model: Path, *, threads: int | None = None,
                  glossary: Path | None = None, extensions: Path | None = None,
-                 mode: str = "auto",
+                 mode: str = "auto", cpu_prompt_cache: bool = False,
                  on_runtime: Callable[[TranslationRuntime], None] | None = None):
         self.executable = executable.resolve(strict=True)
         self.model = model.resolve(strict=True)
@@ -64,7 +65,8 @@ class HyTranslator:
         self.model_load_count = self.tokenizer_load_count = 0
         self.total_load_seconds = 0.
         self.last_metrics: TranslationMetrics | None = None
-        self.server = LlamaServer(self.executable, self.model, threads)
+        self.server = LlamaServer(self.executable, self.model, cpu_threads() if threads is None else threads,
+                                  cpu_prompt_cache=cpu_prompt_cache)
         self._state_lock = threading.Lock()
         self._closed = False
         self.runtime: TranslationRuntime | None = None
@@ -73,6 +75,8 @@ class HyTranslator:
                                        read(extensions) if extensions else None)
         self.lesson: LessonContext | None = None
         self.last_terms_ms = 0.
+        self._prefill_disabled = False
+        self._stream_disabled = False
 
     @property
     def glossary_phrases(self) -> tuple[str, ...]:
@@ -136,17 +140,31 @@ class HyTranslator:
         self.total_load_seconds = time.perf_counter() - started
         self.tokenizer_load_count += 1
         self.model_load_count += 1
+        self._prefill_disabled = False
+        self._stream_disabled = False
         self._publish(status)
         return self.total_load_seconds
 
-    def _complete(self, payload: dict, speculative: bool) -> tuple[str, str]:
+    def _complete(self, payload: dict, speculative: bool, *,
+                  observe: Callable[[str], None] | None = None) -> tuple[str, str]:
         """Recover a confirmed cue once if its server disconnects."""
         path = "/v1/chat/completions"
         retry = not speculative
         while True:
             self._require_open()
             try:
-                response = self.server.request(path, payload, timeout=5 if speculative else 60)
+                if observe is None:
+                    response = self.server.request(path, payload, timeout=5 if speculative else 60)
+                else:
+                    # Only the first attempt can expose a prefix. A retry,
+                    # including recovery after a disconnect, is always atomic.
+                    callback, observe = observe, None
+                    try:
+                        response = self.server.request(path, payload, observe=callback)
+                    except ValueError:
+                        self._stream_disabled = True
+                        diagnostic_logger().warning("Invalid translation stream. Retrying without streaming.")
+                        response = self.server.request(path, payload)
                 self._require_open()
                 return _completion(response)
             except OSError as exc:
@@ -189,7 +207,66 @@ class HyTranslator:
         language = "" if self.actual_device == "cpu" else "俄语"
         return prefix + f"将以下{language}文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n" + source
 
-    def translate(self, source: str, *, previous: str = "", terms: dict | None = None, speculative: bool = False) -> str:
+    def _payload(self, source: str, previous: str, terms: dict | None,
+                 started: float | None = None) -> tuple[str, dict]:
+        raw_source = source
+        if terms is None:
+            plan = self.terminology.plan(source, previous=previous, lesson=self.lesson)
+            source = plan.source
+            terms = dict(plan.hints)
+        else:
+            terms = dictionary(terms)
+        if started is not None:
+            self.last_terms_ms = (time.perf_counter() - started) * 1000.
+        prompt = self._prompt(source, previous, terms, raw_source=raw_source)
+        return source, {
+            "model": self.model.name, "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+
+    def prefill(self, source: str, previous: str, *, continuation: Continuation | None = None) -> bool:
+        """Warm the CPU slot only. No generated text or completion is ever reused.
+
+        llama.cpp compares actual template tokens on the next request. Changed
+        terms, punctuation or background invalidate the differing suffix.
+        """
+        if (self._closed or self._prefill_disabled or not self.server.running
+                or not self.runtime or self.runtime.device != "cpu" or not 0 < len(source) <= 180):
+            return False
+        try:
+            if continuation and continuation.accepts(source):
+                # The assistant prefix belongs after the completed user
+                # message. Avoid repeatedly encoding it while Russian grows.
+                source, previous = continuation.source + " " + source, ""
+            _, payload = self._payload(source, previous, None)
+            if len(payload["messages"][0]["content"]) > 224:
+                return False
+            # A single token comes from the final prompt logits. Do not run
+            # a speculative decode loop or let a warm-up restart the server.
+            self.server.request("/v1/chat/completions", dict(payload, max_tokens=1, cache_prompt=True), timeout=4)
+        except (OSError, RuntimeError, ValueError, KeyError):
+            self._prefill_disabled = True
+            diagnostic_logger().warning("Disabling CPU prefill until the next server start.")
+            return False
+        return True
+
+    def _continue(self, source: str, prior: Continuation, speculative: bool, started: float) -> str:
+        # Preserve both sides of a soft clause boundary in the same prompt.
+        # Never forward the assistant echo or a partial continuation to the UI.
+        _, payload = self._payload(prior.source + " " + source, "", None, started)
+        payload["messages"].append({"role": "assistant", "content": prior.target})
+        try:
+            text, reason = self._complete(payload, speculative)
+        except (ValueError, RuntimeError):
+            self._require_open()
+            return ""
+        suffix = prior.suffix(text)
+        return suffix if reason == "stop" and not _has_translation_loop(suffix, source) else ""
+
+    def translate(self, source: str, *, previous: str = "", terms: dict | None = None,
+                  speculative: bool = False, on_clause: Callable[[str], None] | None = None,
+                  continuation: Continuation | None = None) -> str:
         if not source.strip():
             raise ValueError("Translation requires non-empty Russian text.")
         if len(source) > 2000:
@@ -203,21 +280,43 @@ class HyTranslator:
         else:
             self.prepare()
         start = time.perf_counter()
-        raw_source = source
-        if terms is None:
-            plan = self.terminology.plan(source, previous=previous, lesson=self.lesson)
-            source = plan.source
-            terms = dict(plan.hints)
+        text = ""
+        if continuation and terms is None and continuation.accepts(source):
+            text = self._continue(source, continuation, speculative, start)
+            if not text and speculative:
+                raise RuntimeError("Discarding incomplete continuation.")
+        if not text:
+            text = self._translate_one(source, previous, terms, speculative, on_clause, start)
+        with self._state_lock:
+            self._require_open()
+            self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
+                time.perf_counter()-start, len(source), len(text), self.actual_device, self.dtype, 0,
+                self.last_metrics is None)
+        return text
+
+    def _translate_one(self, source: str, previous: str, terms: dict | None, speculative: bool,
+                       on_clause: Callable[[str], None] | None, start: float) -> str:
+        source, payload = self._payload(source, previous, terms, start)
+        if (on_clause is not None and not self._stream_disabled and not speculative
+                and self.actual_device == "cpu"):
+            def observe(partial: str) -> None:
+                nonlocal on_clause
+                if on_clause is None:
+                    return
+                prefix = first_clause(partial)
+                if prefix and not _has_translation_loop(partial, source):
+                    publish, on_clause = on_clause, None
+                    try:
+                        publish(prefix)
+                    except Exception:
+                        # Display transport errors must not look like a
+                        # disconnect from llama.cpp or invalidate the result.
+                        self._stream_disabled = True
+                        diagnostic_logger().warning("Disabling early captions after a delivery failure.")
+
+            text, reason = self._complete(payload, False, observe=observe)
         else:
-            terms = dictionary(terms)
-        self.last_terms_ms = (time.perf_counter() - start) * 1000.
-        prompt = self._prompt(source, previous, terms, raw_source=raw_source)
-        payload = {
-            "model": self.model.name, "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0, "seed": 19, "max_tokens": 256, "repeat_penalty": 1.05,
-            "chat_template_kwargs": {"enable_thinking": False},
-        }
-        text, reason = self._complete(payload, speculative)
+            text, reason = self._complete(payload, speculative)
         if _has_translation_loop(text, source):
             if speculative:
                 raise RuntimeError("Discarding repetitive pretranslation.")
@@ -228,11 +327,6 @@ class HyTranslator:
                 raise RuntimeError("Local translator repeated the output after one retry.")
         if reason == "length":
             raise RuntimeError("Local translation exceeded its output limit.")
-        with self._state_lock:
-            self._require_open()
-            self.last_metrics = TranslationMetrics(0., self.total_load_seconds, self.total_load_seconds,
-                time.perf_counter()-start, len(raw_source), len(text), self.actual_device, self.dtype, 0,
-                self.last_metrics is None)
         return text
 
     def close(self) -> None:

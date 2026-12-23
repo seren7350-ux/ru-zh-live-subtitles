@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .reading import ReadingQueue
+from .reading import MAX_PENDING, ReadingQueue
 from ..caption_options import CaptionOptions
 from ..translation.devices import TranslationRuntime
 
@@ -96,6 +96,7 @@ class SubtitleViewState:
         self._last_source = 0
         self._cleared_through = 0
         self._source = ""
+        self._waiting_sources: dict[int, str] = {}
         self.preview = ""
         self.captions = captions or CaptionOptions()
         self.reading = ReadingQueue()
@@ -125,20 +126,24 @@ class SubtitleViewState:
         return "#000000" if black_contrast >= white_contrast else "#ffffff"
 
     @property
+    def visible_entry(self) -> SubtitleEntry | None:
+        return self.reading.leading or self.reading.current
+
+    @property
     def russian_line(self) -> str:
         # Give immediate feedback before the first translation. Thereafter
         # never pair a new partial with an older Chinese page.
-        if self.reading.current:
-            return self.reading.current.russian_text
+        if shown := self.visible_entry:
+            return shown.russian_text
         return self.preview or self._source
 
     @property
     def chinese_line(self) -> str:
-        return self.reading.current.chinese_text if self.reading.current else ""
+        return shown.chinese_text if (shown := self.visible_entry) else ""
 
     @property
     def visible_ids(self) -> tuple[int, int]:
-        shown = self.reading.current
+        shown = self.visible_entry
         if shown:
             return shown.index, shown.index
         return (self._last_source + int(bool(self.preview)) if self.russian_line else 0), 0
@@ -148,8 +153,36 @@ class SubtitleViewState:
             return False
         self._last_source = index
         self._source = text
+        # Recognition can be a few cues ahead of a slow translation. Keep
+        # only unpaired confirmations, in order, for optional early display.
+        # The final event always carries the complete pair independently.
+        if len(self._waiting_sources) >= MAX_PENDING:
+            self._waiting_sources.pop(next(iter(self._waiting_sources)))
+        self._waiting_sources[index] = text
         self.preview = ""
         return True
+
+    def waiting_words(self, index: int) -> int:
+        return len(self._waiting_sources.get(index, "").split())
+
+    def show_clause(self, index: int, text: str, now: float) -> None:
+        """Only pair a prefix with its own already confirmed, uncleared source."""
+        queue = self.reading
+        source = self._waiting_sources.get(index)
+        if (not source or index != next(iter(self._waiting_sources))
+                or index <= max(self._cleared_through, self._last_translation)
+                or not text or queue.leading or queue.pending or not queue.due(now)):
+            return
+        queue.leading = SubtitleEntry(index, source, text, now, None, None)
+
+    def cancel_clause(self, index: int | None = None) -> None:
+        if index is None:
+            self._waiting_sources.clear()
+        else:
+            self._waiting_sources.pop(index, None)
+        queue = self.reading
+        if queue.leading and (index is None or index == queue.leading.index) and not queue.pending:
+            queue.leading = None
 
     def begin_session(self) -> None:
         self.translation_runtime = None
@@ -175,6 +208,8 @@ class SubtitleViewState:
             return True
         if entry.index > self._last_source:
             self.confirm_source(entry.index, entry.russian_text)
+        while self._waiting_sources and (first := next(iter(self._waiting_sources))) <= entry.index:
+            self._waiting_sources.pop(first)
         self.reading.append(entry)
         self.latest_error = ""
         return True
@@ -192,6 +227,7 @@ class SubtitleViewState:
 
     def clear(self) -> None:
         self._cleared_through = self._last_source
+        self._waiting_sources.clear()
         self.reading = ReadingQueue()
         self._source = self.preview = ""
         self.latest_error = ""

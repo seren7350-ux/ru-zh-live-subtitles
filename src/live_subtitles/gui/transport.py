@@ -12,7 +12,7 @@ from ..diagnostic_logging import diagnostic_logger
 from ..pipeline.base import PipelinePrepareMetrics
 from ..realtime.metrics import LiveVadMetrics
 from ..realtime.segment_processor import SegmentProcessorMetrics
-from .events import FatalErrorEvent, GuiEvent, RussianPreview, SessionFinishedEvent, StoppedEvent
+from .events import ChineseClause, FatalErrorEvent, GuiEvent, RussianPreview, SessionFinishedEvent, StoppedEvent
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,7 @@ class ProcessEventTransport:
     def put(self, event: GuiEvent) -> bool:
         with self._send_lock:
             depth = self.enqueued.value - self.dequeued.value
-            if isinstance(event, RussianPreview) and event.text and depth >= self.capacity // 2:
+            if isinstance(event, (RussianPreview, ChineseClause)) and event.text and depth >= self.capacity // 2:
                 return True
             if depth >= self.capacity:
                 self.overflow_count.value += 1

@@ -32,6 +32,7 @@ from .events import (
     ListeningEvent,
     ModelsReadyEvent,
     PreparingEvent,
+    ChineseClause,
     RussianConfirmed,
     RussianPreview,
     SegmentErrorEvent,
@@ -117,6 +118,7 @@ def _build_session(
         min_segment_ms=config.min_segment_ms,
         max_segment_seconds=config.max_segment_seconds,
         on_result=on_result,
+        on_clause=lambda index, text, now: emit(ChineseClause(index, text, now)),
         on_listening=on_listening,
         on_confirmed=confirmed,
         on_preview=lambda text: emit(RussianPreview(text, time.perf_counter())),
@@ -127,6 +129,7 @@ def _build_session(
         pipeline=UnifiedPipeline(
             glossary=config.glossary,
             translation_mode=config.translation_mode,
+            cpu_prompt_cache=config.smart_segments and config.pretranslate,
             on_runtime=lambda runtime: emit(TranslationRuntimeEvent(runtime, time.perf_counter())),
         ),
     )

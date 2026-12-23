@@ -1,6 +1,7 @@
 """One local llama.cpp child, its HTTP connection and verified layer placement."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from http.client import HTTPException
 import json
 import os
@@ -16,10 +17,42 @@ import urllib.error
 import urllib.request
 
 from .devices import Adapter, HIDDEN, Reason, TranslationRuntime, backend_environment
+from .streaming import chat_completion
 from ..diagnostic_logging import diagnostic_logger
 
 if TYPE_CHECKING:
     from ..windows_job import ChildProcessJob
+
+
+def _available_cpus() -> int:
+    """Count processors available to this worker, respecting a restricted affinity."""
+    if os.name == "nt":
+        import ctypes
+
+        process, system = ctypes.c_size_t(), ctypes.c_size_t()
+        try:
+            # The pseudo-handle for the current process needs no CloseHandle.
+            if ctypes.windll.kernel32.GetProcessAffinityMask(
+                ctypes.c_void_p(-1), ctypes.byref(process), ctypes.byref(system)
+            ) and process.value:
+                return process.value.bit_count()
+        except OSError:
+            pass
+    else:
+        affinity = getattr(os, "sched_getaffinity", None)
+        if affinity is not None:
+            try:
+                return len(affinity(0))
+            except OSError:
+                pass
+    return 4
+
+
+def cpu_threads() -> int:
+    # Leave room for RNNT, capture and the foreground application. Avoid
+    # scaling with the whole machine on large or SMT-heavy hosts.
+    available = _available_cpus()
+    return 8 if available >= 16 else max(1, min(4, available))
 
 
 class OffloadUnconfirmed(RuntimeError):
@@ -68,8 +101,9 @@ class Placement:
 
 
 class LlamaServer:
-    def __init__(self, executable: Path, model: Path, threads: int):
+    def __init__(self, executable: Path, model: Path, threads: int, *, cpu_prompt_cache: bool = False):
         self.executable, self.model, self.threads = executable, model, threads
+        self._cpu_prompt_cache = cpu_prompt_cache
         self.child: subprocess.Popen[bytes] | None = None
         self._job: ChildProcessJob | None = None
         self._reader: threading.Thread | None = None
@@ -84,15 +118,20 @@ class LlamaServer:
         child = self.child
         return child is not None and child.poll() is None
 
-    def request(self, path: str, payload=None, timeout: float = 60):
+    def request(self, path: str, payload=None, timeout: float = 60, *,
+                observe: Callable[[str], None] | None = None):
         if self._closed:
             raise RuntimeError("Local translator is closed.")
+        if observe is not None:
+            payload = dict(payload, stream=True)
         body = json.dumps(payload, ensure_ascii=False).encode("utf8") if payload is not None else None
         request = urllib.request.Request(self._url + path, data=body, headers={
             "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
         })
         try:
             with self._http.open(request, timeout=timeout) as response:
+                if observe is not None:
+                    return chat_completion(response, observe)
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             exc.close()
@@ -124,14 +163,19 @@ class LlamaServer:
         else:
             options = ["-ngl", "0", "--device", "none"]
             threads = str(self.threads)
+        # A glossary or a background prompt displaces the common instruction
+        # in the only slot. Keep a small in-memory prompt cache for CPU
+        # prefill sessions only. Never inherit the server's large default.
+        cache = self._cpu_prompt_cache and placement is None
+        if cache:
+            options.append("--kv-unified")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         command = [
             str(self.executable), "--model", str(self.model), "--host", "127.0.0.1", "--port", str(port),
             "--offline", *options, "--threads", threads, "--threads-batch", threads,
-            # Retaining past cues in the server's KV cache grows with the lecture.
-            "--cache-ram", "0", "--parallel", "1", "--ctx-size", "2048", "--jinja",
+            "--cache-ram", "24" if cache else "0", "--parallel", "1", "--ctx-size", "2048", "--jinja",
             "--no-webui",
         ]
         # Close must be able to interrupt the health check and in-flight HTTP.

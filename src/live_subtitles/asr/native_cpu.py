@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from ..vendor.gigaam_timestamps import TranscriptionResult, _publish, frames_to_words
+from ..vendor.gigaam_timestamps import TranscriptionResult, Word, _publish, frames_to_words
 
 
 @dataclass
@@ -200,6 +200,22 @@ class NativeCpuRecognizer:
         state.published_tokens = stop
         state.published_words += len(words)
         return TranscriptionResult(delta, words)
+
+    def next_word_hint(self) -> Word | None:
+        """Inspect the unfinished word after a published boundary without consuming it."""
+        state = self.state
+        if (self.finished or len(state.tokens) <= state.published_tokens
+                or (state.offset - state.frames[-1] - 1) * self._frame_ms < 80):
+            return None
+        for start in range(len(state.tokens) - 1, state.published_tokens - 1, -1):
+            piece = self.tokenizer.id_to_str(state.tokens[start])
+            if piece == " ":
+                break
+            if piece.startswith("▁"):
+                words = frames_to_words(self.tokenizer, state.tokens[start:], state.frames[start:],
+                                        self._frame_ms / 1000)
+                return words[0] if words else None
+        return None
 
     @property
     def samples_until_packet(self) -> int:

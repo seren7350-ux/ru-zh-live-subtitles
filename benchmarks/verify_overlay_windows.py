@@ -223,6 +223,18 @@ class Probe:
         self.gesture("caption", o.subtitle_view._layer.window)
         self.gesture("background", o.subtitle_view.canvas)
         self.navigate(C.VK_RIGHT, 2)
+        # Exercise drag/resize and a slide change during a real overlay
+        # prefix, then complete the same caption with the toolbar hidden.
+        prefix = "本页已经讲完，"
+        example = "Страница закончена, перейдём к следующей."
+        streaming = hasattr(self.state, "show_clause")
+        if streaming:
+            self.state.confirm_source(2, example)
+            self.state.show_clause(2, prefix, 3.)
+            o.render()
+            r.update()
+            assert o.subtitle_view.page_text == prefix and self.focus() == self.initial
+            self.shell("first clause")
         x, y = r.winfo_x(), r.winfo_y()
         self.gesture("drag", o.subtitle_view._layer.window, dx=25, dy=12)
         assert (r.winfo_x(), r.winfo_y()) == (x+25, y+12)
@@ -232,6 +244,15 @@ class Probe:
         self.navigate(C.VK_NEXT, 3)
         self.gesture("hide", o.subtitle_view.canvas, double=True)
         assert not self.state.toolbar_visible
+        if streaming:
+            full = prefix + "继续看下一页。"
+            self.state.add_subtitle(SubtitleEntry(2, example, full, 4., .1, .7))
+            assert self.state.reading.advance(4.).index == 2
+            o.render()
+            r.update()
+            assert o.subtitle_view.page_text == full and self.focus() == self.initial
+            assert not o.subtitle_view.chinese_overflow
+            self.shell("completed clause")
         self.gesture("show", o.subtitle_view.canvas, double=True)
         assert self.state.toolbar_visible
         self.navigate(C.VK_LEFT, 2)
@@ -337,7 +358,7 @@ def main():
     if not __debug__:
         raise RuntimeError("Run with assertions enabled.")
     desktop = Desktop()
-    scratch = Path(__file__).resolve().parents[1] / ".codex-tmp/focus131" / desktop.name
+    scratch = Path(__file__).resolve().parents[1] / ".codex-tmp/overlay-probes" / desktop.name
     scratch.mkdir(parents=True)
     for name in ("LOCALAPPDATA", "APPDATA", "TMP", "TEMP"):
         os.environ[name] = str(scratch)

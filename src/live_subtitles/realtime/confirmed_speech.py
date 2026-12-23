@@ -13,6 +13,8 @@ class ConfirmedSpeech:
     asr_seconds: float
     # A stable sentence can close while the next one is already visible.
     next_preview: str = ""
+    # A soft clause boundary can give the next cue a bilingual prefix.
+    joins_next: bool = False
 
     @property
     def duration_seconds(self) -> float:

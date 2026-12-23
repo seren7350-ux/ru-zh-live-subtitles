@@ -358,6 +358,16 @@ def test_worker_resolves_gui_selection_in_its_own_inventory(monkeypatch, tmp_pat
     assert pipeline._glossary == tmp_path / "custom.json"
 
 
+@pytest.mark.parametrize("smart, pretranslate", [(True, True), (False, True), (True, False), (False, False)])
+def test_cpu_prompt_cache_requires_both_live_caption_options(monkeypatch, smart, pretranslate):
+    session = Mock()
+    monkeypatch.setattr(process_controller, "LiveTerminalSession", session)
+    settings = replace(config(), smart_segments=smart, pretranslate=pretranslate)
+    process_controller._build_session(settings, Mock(), Mock(), Mock())
+    pipeline = session.call_args.kwargs["pipeline"]
+    assert pipeline._cpu_prompt_cache is (smart and pretranslate)
+
+
 def test_restart_passes_latest_device_index_to_new_child_process() -> None:
     context = FakeContext()
     controller = LiveProcessOverlayController(config(), context=context)

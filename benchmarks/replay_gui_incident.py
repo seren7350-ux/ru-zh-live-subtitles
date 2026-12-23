@@ -61,6 +61,9 @@ def recorded_session(config, on_result, on_listening, emit):
         pcm = np.concatenate((pcm, math_audio))
     source = RecordedInput(pcm, total_samples=sample_count)
     session = process_controller._build_session(config, on_result, on_listening, emit)
+    if stage_path := os.environ.get("RU_ZH_TEST_STAGES"):
+        on_result = trace_stages(session.processor, on_result, Path(stage_path))
+        session.processor.on_result = on_result
     kill_after = int(os.environ.get("RU_ZH_TEST_KILL_AFTER", 0))
     if kill_after:
         def kill_between_cues(result):
@@ -92,6 +95,34 @@ def recorded_session(config, on_result, on_listening, emit):
     return session
 
 
+def trace_stages(processor, deliver, path):
+    """Measure confirmed work separately from inference that overlapped speech.
+
+    The worker calls this once per result. Never persist prompts or text here.
+    Record after dispatch so that writing the trace cannot delay that delivery.
+    """
+    previous_hits = 0
+
+    def observe(result):
+        nonlocal previous_hits
+        deliver(result)
+        hits = processor._hits
+        clause = getattr(result, "first_clause_at", None)
+        row = dict(index=result.index, succeeded=result.succeeded,
+                   start=result.start_seconds, end=result.end_seconds,
+                   confirm=result.russian_latency_seconds, queue=result.queue_wait_seconds,
+                   processing=result.processing_seconds, inference=result.translation_seconds,
+                   end_to_ready=result.chinese_latency_seconds, asr=result.asr_seconds,
+                   predicted=hits > previous_hits,
+                   end_to_clause=None if clause is None else clause - result.segment_end_at,
+                   clause_matches=getattr(result, "clause_matches", None))
+        previous_hits = hits
+        with path.open("a", encoding="utf-8") as stream:
+            print(json.dumps(row, allow_nan=False), file=stream)
+
+    return observe
+
+
 def recorded_worker(config, transport, stop):
     process_controller._live_process_main(config, transport, stop, recorded_session)
 
@@ -111,9 +142,13 @@ def main(argv=None, *, on_listening=None):
     parser.add_argument("--stall-after", type=int, help="Stop delivering audio at this second, leaving the device open.")
     parser.add_argument("--kill-after", type=int, help="Kill the local translation server after this many completed cues.")
     parser.add_argument("--resources", action="store_true", help="Sample process-tree CPU and memory (requires psutil)")
+    parser.add_argument("--stages", action="store_true", help="Record worker timings without subtitle text")
+    parser.add_argument("--dpi", type=int, help="Pin Tk points to this nominal DPI for paired layout tests")
     args = parser.parse_args(argv)
     if not 1 <= args.seconds <= 86400:
         parser.error("Select a positive whole number of seconds up to one day.")
+    if args.dpi is not None and not 48 <= args.dpi <= 768:
+        parser.error("Select a DPI between 48 and 768.")
     if args.stall_after is not None and not 0 < args.stall_after < args.seconds:
         parser.error("Select a stall time strictly inside the observation window.")
     if args.kill_after is not None and (args.kill_after <= 0 or args.stall_after is not None):
@@ -125,6 +160,7 @@ def main(argv=None, *, on_listening=None):
         with args.recording.open("rb") as audio:
             wav_sha256 = hashlib.file_digest(audio, "sha256").hexdigest()
     args.out.mkdir(parents=True, exist_ok=False)
+    os.environ["RU_ZH_TEST_STAGES"] = str((args.out / "stages.jsonl").resolve()) if args.stages else ""
     os.environ["RU_ZH_TEST_LECTURE"] = str(args.recording.resolve(strict=True))
     os.environ["RU_ZH_TEST_VAD"] = str(args.vad.resolve(strict=True))
     os.environ["RU_ZH_TEST_SECONDS"] = str(args.seconds)
@@ -152,6 +188,7 @@ def main(argv=None, *, on_listening=None):
         listening = None
         timing = {}
         changes = []
+        prefixes = {}
         pages = []
         page_layouts = []
         shown_pages = {}
@@ -230,16 +267,23 @@ def main(argv=None, *, on_listening=None):
                 key = "preview" if state.preview and not translation else "source"
                 timing.setdefault(source, {}).setdefault(key, now)
             line = view._texts[1]
+            leading = getattr(state.reading, "leading", None)
             if translation:
                 aligned_cues.add(translation)
-                paired = state.reading.current
+                paired = leading or state.reading.current
                 original_text = source_text.get(translation)
                 if (source != (translation if state.show_russian else 0) or paired is None
                         or " ".join(paired.russian_text.split()) != original_text
                         or view._texts[0] != (original_text if state.show_russian else "")
-                        or line != archive_text.get(translation)):
+                        or line != (" ".join(leading.chinese_text.split()) if leading else archive_text.get(translation))):
                     alignment_errors.add(translation)
-            if translation and view.page_count:
+            if leading:
+                if (translation != leading.index or not line or view.page_count != 1
+                        or view.page_text != line or view._rows[1] is None or view.chinese_overflow
+                        or prefixes.setdefault(translation, line) != line):
+                    alignment_errors.add(translation)
+                timing.setdefault(translation, {}).setdefault("clause", now)
+            elif translation and view.page_count:
                 # A resize can change capacity long after the first frame.
                 # Include reflows of the same page without counting a new paint.
                 layout = dict(tk_dpi=round(view.canvas.winfo_fpixels("1i"), 2),
@@ -257,10 +301,12 @@ def main(argv=None, *, on_listening=None):
             if (translation, line) != last_line:
                 row_view = view._rows[1]
                 changes.append(dict(at=now, cue=translation, chars=len(line), provisional=line != archive_text.get(translation, ""),
+                                    clause=bool(leading),
                                     x=row_view.origin_x if row_view else None,
+                                    y=row_view.origin_y if row_view else None,
                                     overflow=row_view.overflow if row_view else 0))
                 last_line = translation, line
-            if translation and line and view.page_count and view._rows[1] is not None:
+            if not leading and translation and line and view.page_count and view._rows[1] is not None:
                 timing.setdefault(translation, {}).setdefault("translation", now)
 
         runtime._consume_event = consume_event
@@ -317,6 +363,12 @@ def main(argv=None, *, on_listening=None):
         for (index, _), text in shown_pages.items():
             joined[index] = joined.get(index, "") + text
         incomplete = sorted(index for index, text in joined.items() if text != archive_text.get(index))
+        for row in changes:
+            if row["clause"]:
+                index = row["cue"]
+                prefix = prefixes.get(index)
+                row["matches_final"] = bool(prefix and archive_text.get(index, "").startswith(prefix)
+                                            and shown_pages.get((index, 0), "").startswith(prefix))
         source_ok, source_count = archive_matches(args.out / "russian", expected_source)
         bilingual_ok, bilingual_count = archive_matches(args.out, expected_bilingual)
         archive_complete = source_ok and bilingual_ok
@@ -392,6 +444,7 @@ def main(argv=None, *, on_listening=None):
             and capture.dropped_blocks == capture.sequence_gaps == mt.failed_segments == mt.skipped_segments == 0
             and controller.metrics.preview_updates > 0
             and archive_complete and source_count == bilingual_count and not alignment_errors and not incomplete and not skipped
+            and all(p["matches_final"] for p in changes if p["clause"])
             and aligned_cues == set(archive_text)
             and controller.metrics.confirmed_sources == controller.metrics.displayed_subtitles
             == capture.detected_segments == mt.successful_segments > 0
@@ -408,7 +461,19 @@ def main(argv=None, *, on_listening=None):
     configure_diagnostic_logging()
     enable_fault_diagnostics("gui")
     try:
-        exit_code = app._live_overlay(opts)
+        if args.dpi is None:
+            exit_code = app._live_overlay(opts)
+        else:
+            import tkinter as tk
+            from unittest.mock import patch
+            initialize = tk.Tk.__init__
+
+            def pin_scaling(root, *a, **kwargs):
+                initialize(root, *a, **kwargs)
+                root.tk.call("tk", "scaling", args.dpi / 72)
+
+            with patch.object(tk.Tk, "__init__", pin_scaling):
+                exit_code = app._live_overlay(opts)
         # The app deliberately reports an input failure even after clean GUI shutdown.
         return 0 if expected_input_failure and exit_code == 2 else exit_code
     finally:

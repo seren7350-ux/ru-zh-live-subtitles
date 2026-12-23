@@ -84,12 +84,56 @@ def view():
 def render(view, ru='Привет', zh='你好', index=1, **kwargs):
     return view.render_lines(
         ru, zh, cue_ids=(index, index),
-        **dict(show_russian=True, russian_font_size=20, chinese_font_size=34, **kwargs),
+        **(dict(show_russian=True, russian_font_size=20, chinese_font_size=34) | kwargs),
     )
 
 
 def test_normalization_preserves_unicode_without_line_breaks():
     assert single_line_text('  Привет\r\n мир\t你好\u2028世界\u2029! ') == 'Привет мир 你好 世界 !'
+
+
+@pytest.mark.parametrize("show_russian", [True, False])
+def test_streaming_line_keeps_its_origin_until_width_requires_reflow(view, show_russian):
+    view._on_configure(SimpleNamespace(width=1200, height=200))
+    part = "第一组已经完成，"
+    render(view, zh=part, leading_words=8, show_russian=show_russian)
+    x = view._rows[1].origin_x
+    text = part + "我们来检查结果。"
+    render(view, zh=text, show_russian=show_russian)
+    assert view._rows[1].origin_x == x and not view.chinese_overflow
+    assert not view._rows[1].offset
+    # An unexpectedly long continuation can use the reserved margin.
+    render(view, zh=text + "请再检查一下剩余的几个结果。", show_russian=show_russian)
+    assert view._rows[1].origin_x <= x and not view.chinese_overflow
+    render(view, zh=text, index=2, show_russian=show_russian)
+    assert view._rows[1].origin_x > x and not view._reserved_units
+
+
+@pytest.mark.parametrize("show_russian", [True, False])
+@pytest.mark.parametrize("suffix", ["请核对。", "接下来我们把两组数值放在一起比较，最后核对它们的差值。"])
+def test_expected_wrap_reserves_both_axes_without_changing_page_contents(view, show_russian, suffix):
+    view._on_configure(SimpleNamespace(width=1000, height=250))
+    start = "这组数值已保存，"
+    render(view, zh=start, leading_words=18, show_russian=show_russian)
+    origin = view._rows[1]
+    assert view.page_text == start and view._rows[2] is None
+    render(view, zh=start + suffix, show_russian=show_russian)
+    assert view.page_text == start + suffix and not view.chinese_overflow
+    assert len(view.page_lines) == (2 if len(suffix) > 10 else 1)
+    assert view._rows[1].origin_x == origin.origin_x and view._rows[1].origin_y == origin.origin_y
+    render(view, zh="继续。", index=2, show_russian=show_russian)
+    assert view._rows[1].origin_y > origin.origin_y
+
+
+def test_measuring_candidate_does_not_change_a_painted_caption(view):
+    render(view, zh="刚刚显示的完整字幕")
+    original = view.canvas.items[view._items[1]].copy()
+    for _ in range(3):
+        assert not view.fits_clause("这段文字太长，不应提前显示，", 9)
+        assert view.fits_clause("短语，", 9)
+    assert view.canvas.items[view._items[1]] == original
+    assert view.canvas.items[view._ruler]["state"] == "hidden"
+    assert not view.canvas.items[view._ruler]["text"]
 
 
 def test_only_latest_caption_has_one_item_per_language_without_scrolling(view):
@@ -438,6 +482,54 @@ def test_one_source_slot_is_optional_and_always_matches_the_painted_page(view):
     state.show_russian = False
     renderer.render_captions(state)
     assert view._texts == ("", "第二句。") and view.rendered_ids == (0, 2)
+
+
+@pytest.mark.parametrize("next_ready", [False, True])
+def test_failed_clause_cannot_replay_or_recharge_a_finished_page(view, monkeypatch, next_ready):
+    from unittest.mock import Mock
+    from live_subtitles.gui import app
+    from live_subtitles.gui.controller import DemoOverlayController
+    from live_subtitles.gui.events import ChineseClause, ListeningEvent, RussianConfirmed, SegmentErrorEvent, SubtitleEvent
+    from live_subtitles.gui.overlay import OverlayRenderer
+    from live_subtitles.gui.state import SubtitleViewState
+
+    view._on_configure(SimpleNamespace(width=880, height=220))
+    state = SubtitleViewState()
+    controller = DemoOverlayController()
+    root = SimpleNamespace()
+    renderer = OverlayRenderer(root, status_widget=None, subtitle_view=view)
+    overlay = SimpleNamespace(subtitle_view=view, set_running=lambda *a, **kw: renderer.render_captions(state))
+    monkeypatch.setattr(app, "SubtitleOverlay", lambda *a, **kw: overlay)
+    gui = app.GuiRuntime(root, state, controller, ui_poll_ms=50, clock=lambda: view._test_now[0])
+    gui.archive = Mock()
+
+    def poll(now, *events):
+        view._test_now[0] = now
+        for event in events:
+            controller.events.put(event)
+        gui._consume_events()
+
+    text = "先记录每次操作的耗时，再比较它们的变化。" * 4 + "最后一页。"
+    poll(0., ListeningEvent("test", 0.), SubtitleEvent(1, "Сравним.", text, 1., None, None, 0.))
+    assert view.page_count > 1
+    for i in range(1, view.page_count):
+        poll(i * 8.)
+    last, started = view.page_text, state.reading.started
+    turns = controller.metrics.page_turns
+    now = started + 8.
+    poll(now, RussianConfirmed(2, "Вот пример.", 1., 2., now), ChineseClause(2, "这是下一个例子，", now))
+    assert view.rendered_ids[1] == 2 and view.page_text == "这是下一个例子，"
+    failure = SegmentErrorEvent(2, "translation", "unavailable", now + 1.)
+    third = SubtitleEvent(3, "Дальше.", "请看下一页。", 1., None, None, now + 1.)
+    if next_ready:
+        poll(now + 1., failure, third)
+    else:
+        poll(now + 1., failure)
+        assert view.page_text == last and not view.has_next_page
+        assert state.reading.started == started
+        poll(now + 1.1, third)
+    assert view.rendered_ids[1] == 3 and view.page_text == third.chinese_text
+    assert controller.metrics.displayed_subtitles == 2 and controller.metrics.page_turns == turns
 
 
 def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch):

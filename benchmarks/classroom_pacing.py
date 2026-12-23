@@ -11,6 +11,7 @@ import re
 from statistics import mean, median, pstdev, quantiles
 
 from check_classroom_release import audit, milliseconds, read_srt
+from stream_stages import aligned_delivery, load_stages, summarize_delivery
 from live_subtitles.gui.reading import reading_units
 
 
@@ -96,6 +97,7 @@ def summarize(cues):
         continuous_cue_gap_s=distribution(b["translation"] - a["translation"] for a, b in speech_pairs),
         continuous_ready_gap_s=distribution(b["translated_ready"] - a["translated_ready"] for a, b in speech_pairs),
         continuous_over_8s=sum(b["at"] - a["at"] > 8 for a, b in active),
+        continuous_over_10s=sum(b["at"] - a["at"] > 10 for a, b in active),
         characters_per_page=distribution(p["chars"] for p in pages),
         adjacent_change=distribution(abs(b["chars"] - a["chars"]) for a, b in active),
         small_pages=sum(p["chars"] <= 6 for p in pages),
@@ -134,6 +136,8 @@ def compare(before, after, splits):
             raise ValueError("Missing archive verification")
         reports.append(conditions(r))
         timelines.append(timeline(r, read_srt(next(folder.glob("*.srt")))))
+        if (folder / "stages.jsonl").exists():
+            load_stages(folder, timelines[-1], r)
         runs.append(dict(version=r["version"], layout_tracked="page_layouts" in r,
                          loss_counts=check["loss_counts"],
                          complete=check["sources"], resources=check["resources"],
@@ -152,6 +156,10 @@ def compare(before, after, splits):
         old, new = ([c for c in items if start <= c["start"] < stop] for items in timelines)
         windows.append(dict(start=start, stop=stop, agreement=content(old, new),
                             before=summarize(old), after=summarize(new)))
+        windows[-1]["aligned_delivery"] = aligned_delivery(old, new, distribution)
+        for label, cues in (("before", old), ("after", new)):
+            if cues and "stage" in cues[0]:
+                windows[-1][label]["delivery"] = summarize_delivery(cues, distribution)
     return dict(conditions=reports[0], runs=runs, windows=windows)
 
 

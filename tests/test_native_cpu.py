@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -35,6 +36,38 @@ def test_token_boundaries_and_publication_only_emit_new_words():
     assert final.words == [Word("мир!", 0.24, 0.35)]
     assert _publish(recognizer, tokens, state, True).text == ""
     assert tokens_to_transcription(tokens, [0, 1], [0, 1]).words is None
+
+
+def test_right_context_never_advances_the_word_publisher():
+    rec = native_cpu.NativeCpuRecognizer(Path("."))
+    rec.tokenizer = _Pieces()
+    rec._frame_ms = 80
+    rec.finished = False
+    rec._samples = 16000
+    rec.state = native_cpu._DecoderState(tokens=[0, 1, 2], frames=[0, 1, 2], offset=3)
+    assert _publish(rec, rec.tokenizer, rec.state, False).text == "Привет"
+    assert rec.next_word_hint() is None
+    rec.state.offset += 1
+    assert rec.next_word_hint() == Word("мир", .16, .24)
+    assert rec.state.published_words == 1 and not rec.state.published_tokens
+    rec.state.tokens.append(3)
+    rec.state.frames.append(4)
+    rec.state.offset = 6
+    assert rec.next_word_hint() == Word("мир!", .16, .4)
+    assert _publish(rec, rec.tokenizer, rec.state, True).words == [Word("мир!", .16, .4)]
+    rec.finished = True
+    assert rec.next_word_hint() is None
+
+
+@pytest.mark.parametrize("tokens, published", [([], 0), ([0, 1, 4], 0), ([0, 1, 5], 0), ([0, 1, 3], 3)])
+def test_no_hint_after_a_space_or_flushed_question(tokens, published):
+    rec = native_cpu.NativeCpuRecognizer(Path("."))
+    rec.tokenizer = _Pieces()
+    rec._frame_ms = 80
+    rec.finished = False
+    rec.state = native_cpu._DecoderState(tokens=tokens, frames=list(range(len(tokens))), offset=10,
+                                         published_tokens=published)
+    assert rec.next_word_hint() is None
 
 
 def test_incomplete_text_only_chunk_does_not_publish_replacement_character():

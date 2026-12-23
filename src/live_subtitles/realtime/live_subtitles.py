@@ -55,6 +55,7 @@ class LiveTerminalSession:
         max_segment_seconds: float = 15.0,
         glossary: Path | None = None,
         on_result: Callable[[LiveSubtitleResult], None] | None = None,
+        on_clause: Callable[[int, str, float], None] | None = None,
         on_confirmed: Callable[[int, ConfirmedSpeech], None] | None = None,
         on_skipped: Callable[[int], None] | None = None,
         on_preview: Callable[[str], None] | None = None,
@@ -70,7 +71,8 @@ class LiveTerminalSession:
         join_timeout: float = 30.0,
     ) -> None:
         self._fatal_event = threading.Event()
-        self.pipeline = pipeline or UnifiedPipeline(glossary=glossary)
+        self.pipeline = pipeline or UnifiedPipeline(glossary=glossary,
+                                                    cpu_prompt_cache=smart_segments and pretranslate)
         self.processor = SegmentProcessor(
             self.pipeline,
             queue_size=segment_queue_size,
@@ -78,6 +80,7 @@ class LiveTerminalSession:
             smart_segments=smart_segments,
             fatal_event=self._fatal_event,
             on_result=on_result,
+            on_clause=on_clause,
             on_confirmed=on_confirmed,
             on_skipped=on_skipped,
             retain_results=retain_results,

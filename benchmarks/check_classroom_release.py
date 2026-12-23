@@ -123,6 +123,40 @@ def loss_counts(capture, mt, gui, source_count, bilingual_count, display):
     )
 
 
+def stable_paints(report):
+    """Every optional clause must grow once, in place, into its exact verified final.
+
+    Keep the original provisional flags. A missing, shorter, changed, late
+    or repeated prefix fails even if the final SRT happens to be correct.
+    """
+    paints = report["chinese_paints"]
+    if not any(p.get("clause") for p in paints):
+        return not (any(p["provisional"] for p in paints) or
+                    any("clause" in t for t in report.get("display_seconds_since_listening", {}).values()))
+    times = report["display_seconds_since_listening"]
+    previous = {b["cue"]: a["at"] for a, b in zip(report["page_paints"], report["page_paints"][1:])
+                if a["cue"] != b["cue"]}
+    seen = set()
+    for i, row in enumerate(paints):
+        if not row.get("clause"):
+            if row["provisional"]:
+                return False
+            continue
+        cue = row["cue"]
+        if (not row["provisional"] or not row.get("matches_final") or row["overflow"]
+                or i + 1 == len(paints) or cue in seen):
+            return False
+        after = paints[i + 1]
+        clock = times[str(cue)]
+        if (after["cue"] != cue or after["provisional"] or not 0 < row["chars"] < after["chars"]
+                or not clock["confirmed_ready"] <= row["at"] < after["at"]
+                or row["at"] != clock.get("clause") or after["at"] != clock["translation"]
+                or cue in previous and row["at"] - previous[cue] < report["min_hold"] - .001):
+            return False
+        seen.add(cue)
+    return seen == {int(k) for k, v in times.items() if "clause" in v}
+
+
 def audit(directory, baseline=None):
     report = json.loads((directory / "report.json").read_text("utf8"))
     bilingual_path, = directory.glob("*.srt")
@@ -158,7 +192,7 @@ def audit(directory, baseline=None):
             complete_display=(not display["partial_pages"] and not gui["auto_interrupted_displays"]
                               and not gui["manual_interrupted_displays"]),
             aligned=not display["alignment_mismatches"] and not gui["alignment_mismatches"],
-            stable_chinese=not any(row["provisional"] for row in report["chinese_paints"]),
+            stable_chinese=stable_paints(report),
         )
         options = report["caption_options"]
         if "archive_complete" in display:

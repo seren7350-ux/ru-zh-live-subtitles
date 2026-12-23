@@ -24,9 +24,24 @@ _RESTARTS = (
     ("в", "данном", "случае"), ("в", "этом", "случае"), ("в", "таком", "случае"),
     ("другими", "словами"), ("таким", "образом"), ("с", "другой", "стороны"),
 )
-# Past tense endings are only evidence with a long acoustic gap. Do not
-# infer a break from a suffix alone (e.g. an adjective or inflected noun).
+# A past-tense ending is weak supporting evidence on the left of
+# a restart. Never infer a new verb from it in a list (e.g. "канал").
 _PAST = re.compile(r"[а-яё]{3,}(?:[иаея]л[аио]?)(?:сь|ся)?")
+_FINITE = re.compile(r"[а-яё]{3,}(?:(?:[аеяу](?:ет|ют|ем|ете)|ишь|ешь)(?:ся|сь)?|(?:ит|ят|ут|[иаея]л[аио]?)ся)")
+_PREDICATES = frozenset("""
+    есть видим видите видны давайте рассмотрим получим заметим известно видно
+    можно надо нужно нельзя важно можем будем значит получается сравним проверим
+""".split())
+_DISCOURSE = _TRANSITIONS | frozenset("""
+    дальше тогда кстати допустим фактически точнее наоборот собственно причем
+    конечно обычно давайте получается поскольку хотя ибо зато ведь
+    разумеется естественно впрочем вообще
+""".split())
+_UNFINISHED = frozenset("""
+    нужно надо можно должен должна должны также может следует хотим позволяет состоит
+    будет было были только этот это таком тем том того такое такой таким более менее
+    очень еще уже теперь где здесь там значит например один одна два три есть все
+""".split())
 _TIME_FRAME = re.compile(r"(?:прошл|перв)(?:ой|ом)|(?:предыдущ|следующ|последн)(?:ей|ем)")
 _COPULAS = frozenset("""
     является являются будет будут называется называются означает равен равна
@@ -155,6 +170,107 @@ def _key(text: str) -> str:
     return fold(text).strip('«»"“”()[]—:;,!?….')
 
 
+def _predicate(token: str) -> bool:
+    return token in _PREDICATES or bool(_FINITE.fullmatch(token))
+
+
+def _paired_clause(words: Sequence[Word], tokens: list[str], at: int) -> bool:
+    """A comparison, concession or contrast can span an otherwise good break."""
+    left, head = tokens[:at], tokens[at]
+    if (head == "так" and "как" in left) or (head == "тем" and "чем" in left):
+        return True
+    if head == "а" and "не" in left:
+        # "не X, а Y" needs both alternatives. A new subject or verb can
+        # instead introduce an independent statement after a negative one.
+        if not any(k in _SUBJECTS or _predicate(k) or _PAST.fullmatch(k) for k in tokens[at+1:at+4]):
+            return True
+    for i, token in enumerate(left):
+        if token in ("хотя", "хоть", "несмотря") or (token == "поскольку" and i < 2):
+            if not any(w.text.endswith(",") for w in words[i:at-1]):
+                return True
+        if left[i:i+2] == ["не", "только"] and "но" not in left[i+2:]:
+            return True
+    return False
+
+
+def _restart(words: Sequence[Word], tokens: list[str], at: int, duration: float,
+             pause: bool, observed: float) -> bool:
+    """Additional evidence when the main rules have no safe sentence to publish.
+
+    Listen for a change of clause. Neither a pause nor the length of an utterance
+    suffices, especially before an object, a list item or a relative pronoun.
+    """
+    if at < 4 or duration < 2. or observed < max(2.7, duration):
+        return False
+    left = tokens[:at]
+    last, head = left[-1], tokens[at]
+    if (not head or head[0].isdecimal() or len(last) < 2 or last in _UNFINISHED
+            or last in _COPULAS or last in _ABBREVIATIONS or last in _SUBJECTS
+            or head in _COPULAS or _PARTICIPLE.fullmatch(head)
+            or any(k in ("не", "ни") for k in left[-2:]) or len("".join(left)) < 16):
+        return False
+    comma = words[at - 1].text.endswith(",")
+    if not comma and (not pause or duration < 2.4):
+        return False
+    following = tokens[at+1] if at+1 < len(tokens) else ""
+    verb = any(_predicate(k) or _PAST.fullmatch(k) for k in left)
+    predicate = verb or "это" in left
+    if (head, following) in (("а", "также"), ("но", "не"), ("а", "не"), ("и", "не"),
+                            ("так", "как")):
+        return False
+    if comma and (head, following) in (
+            ("то", "есть"), ("так", "что"), ("потому", "что"),
+            ("другими", "словами"), ("таким", "образом"),
+            ("как", "правило"), ("как", "видим"), ("как", "видите")):
+        return predicate or at >= 5
+    if (comma and following and at >= 5 and duration >= 2.6 and predicate
+            and head in ("когда", "где", "чтобы") and last not in ("для", "тем", "того", "так")):
+        return True
+    if head in _RELATIVE:
+        # A relative can specify which items are included. Keep quantified
+        # or negative antecedents together with their restriction. Otherwise
+        # require a predicate on the left and evidence of a new clause.
+        if not (comma and following and verb and observed >= 5. and duration >= 2.8):
+            return False
+        after = tokens[at+1:at+4]
+        if (any(k in ("не", "ни", "только", "лишь", "те", "тех", "кроме", "все") for k in left)
+                or any(k[:1].isdecimal() or k in (
+                    "не", "ни", "только", "лишь", "если", "как", "более", "менее", "выше", "ниже"
+                ) for k in after)):
+            return False
+        return pause or (len(after) >= 2 and any(_predicate(k) or _PAST.fullmatch(k) for k in after))
+    if head in _DEPENDENT:
+        return False
+    if head == "и":
+        # A conjunction between two list items is not a new clause.
+        if any(k in _RELATIVE for k in left) and following not in _SUBJECTS:
+            return False
+        return (following in _SUBJECTS or following in _DISCOURSE
+                or following == "это" or _predicate(following))
+    if head in _SUBJECTS:
+        return bool((pause or observed >= 5.) and following and following not in _OPEN
+                    and (comma or predicate or duration >= 3.5))
+    if head in _DISCOURSE or head in ("а", "но", "если", "кроме"):
+        if head in ("а", "но") and observed < 5. and not pause:
+            return False
+        return (comma or predicate or duration >= 3.2) and (bool(following) or len(head) > 4)
+    if head in ("ну", "да", "нет", "вот", "так", "это", "просто", "именно", "правильно"):
+        # A filler inside a noun phrase can separate a term from its
+        # disambiguating context. Require an actual predicate to the left.
+        return bool(following and verb)
+    if at < 5 or duration < 2.6:
+        return False
+    if any(w.text.endswith(",") for w in words[at-3:at-1]):
+        return False
+    if _predicate(head) and (predicate or pause):
+        # After a hesitation the new verb may still belong to the subject
+        # on the left. Require a clear teaching cue for an unmarked restart.
+        return comma or (head in _PREDICATES and not last.endswith(("ть", "ться"))
+                         and not _predicate(last))
+    return (comma and predicate and head not in _OPEN and bool(following)
+            and any(_predicate(k) for k in tokens[at+1:at+4]))
+
+
 class SemanticRules:
     def __init__(self, terms: Iterable[str] = ()) -> None:
         # Index the *prefixes* too. A packet can end inside a glossary entry.
@@ -210,14 +326,19 @@ class SemanticRules:
             count += size
         return count
 
-    def boundary(self, words: Sequence[Word], elapsed: float, *, observed: float,
-                 safe_end: int, prefix: str = "", pauses: Sequence[float] = (),
-                 minimum: float = 0., continued_condition: bool = False) -> int:
-        """Return a prefix length. Times are relative to this acoustic stream."""
+    def boundary(self, words: Sequence[Word], elapsed: float, **options) -> int:
+        """Return the number of words for a forecast, without committing anything."""
+        return self.choose(words, elapsed, **options)[0]
+
+    def choose(self, words: Sequence[Word], elapsed: float, *, observed: float,
+               safe_end: int, prefix: str = "", pauses: Sequence[float] = (),
+               minimum: float = 0., continued_condition: bool = False) -> tuple[int, bool]:
+        """Return the published length and whether this clause should inform the next."""
         tokens = [_key(w.text) for w in words]
         lead = [_key(w) for w in prefix.split()]
         conditional = "если" in lead
         candidates: list[tuple[float, int]] = []
+        restart = 0
         for i, word in enumerate(words, 1):
             if round(word.end * 16000) > safe_end:
                 break
@@ -234,7 +355,7 @@ class SemanticRules:
                 # An attachment received after an early question is not
                 # itself another question. Keep it with the following words.
                 if any(tokens[:i]):
-                    return i
+                    return i, False
                 continue
             following = tokens[i] if i < len(tokens) else ""
             # "так, а ..." closes a contrast. It cannot be the first half
@@ -253,9 +374,9 @@ class SemanticRules:
                 abbreviated = len(last) < 2 or last in _ABBREVIATIONS or last.isnumeric()
                 continuation = i < len(tokens) and not words[i].text.lstrip('«“"(')[:1].isupper()
                 if not abbreviated and not continuation and following != "то" and not conditional:
-                    return i
+                    return i, False
                 if conditional and following != "то" and "то" in tokens[:i] and not abbreviated:
-                    return i
+                    return i, False
             if i == len(words) or i < 3:
                 continue
             next_two = tokens[i:i+2]
@@ -267,13 +388,16 @@ class SemanticRules:
                         and next_two[1] not in ("есть", "что", "как")
                         and observed >= 5. and duration >= (3. if continued_condition else 3.8)
                         and (i + len(lead) >= 8 or i >= 6 and duration >= 5.)):
-                    return i
+                    return i, False
                 if conditional:
                     continue
-            if tokens[i-2:i] == ["то", "есть"]:
+            if tokens[i-2:i] == ["то", "есть"] or _paired_clause(words, tokens, i):
                 continue
             gap = words[i].start - word.end
             pause = gap >= .40 or any(word.end - .16 <= p <= words[i].start + .16 for p in pauses)
+            if (not restart and not lead and not continued_condition
+                    and _restart(words, tokens, i, duration, pause, observed)):
+                restart = i
             # A published quote after a colon or a clear clause near the
             # five-second mark need not wait for the next decoder packet.
             if _clause_start(words, tokens, i, duration, gap, observed):
@@ -337,7 +461,26 @@ class SemanticRules:
                     priority = 1.
             if priority:
                 candidates.append((priority - abs(4.8 - duration) * .12, i))
-        return max(candidates)[1] if candidates else 0
+        return (max(candidates)[1], False) if candidates else (restart, bool(restart))
+
+    def with_lookahead(self, words: Sequence[Word], hint: Word, elapsed: float, *,
+                       observed: float, safe_end: int, pauses: Sequence[float], minimum: float) -> int:
+        """Use right-hand evidence only to release an already punctuated prefix."""
+        keys = [_key(w.text) for w in words]
+        if (len(words) < 4 or "если" in keys or hint.start > elapsed + observed
+                or not any(w.text.endswith((",", ":", ";")) for w in words)):
+            return 0
+        cut = self.boundary([*words, hint], elapsed, observed=observed, safe_end=safe_end,
+                            pauses=pauses, minimum=minimum)
+        if not 0 < cut <= len(words) or not words[cut-1].text.endswith((",", ":", ";")):
+            return 0
+        if cut == len(words):
+            # A partial next word cannot disprove a glossary continuation.
+            marker = _key(hint.text)
+            if (self._open_tail(keys) or len(marker) < 2
+                    or marker not in _DISCOURSE | _SUBJECTS | {"это", "кроме", "но", "если"}):
+                return 0
+        return cut
 
     def prediction(self, words: Sequence[Word], *, paused: bool) -> int | None:
         """Choose an idle-worker priority. Zero is reserved for confirmations."""
