@@ -170,17 +170,49 @@ def test_pause_needs_a_restart_not_just_a_verb_or_an_object():
     assert not custom.boundary(speech, 0., pauses=pause, **evidence)
 
 
-def test_relative_requires_a_complete_antecedent_and_forward_evidence():
+def test_a_relative_may_narrow_the_antecedent_even_with_a_verb_and_a_pause():
     intro = "Мы уже получили ответ,"
     rules = SemanticRules()
     speech = words(intro + " который пришел", .75)
     clock = dict(observed=5.4, safe_end=64000)
     assert not rules.boundary(speech, 0., **clock)
-    assert rules.choose(speech, 0., pauses=[speech[3].end], **clock) == (4, True)
+    assert rules.choose(speech, 0., pauses=[speech[3].end], **clock) == (0, False)
     full = words(intro + " который отправил сервер", .75)
-    assert rules.choose(full, 0., **clock) == (4, True)
+    assert rules.choose(full, 0., **clock) == (0, False)
     assert not rules.boundary(full, 0., safe_end=44000, observed=5.4)
     assert not rules.boundary(full, 0., safe_end=64000, observed=4.9)
+
+
+@pytest.mark.parametrize("intro,tail", [
+    ("Система блокирует доступ пользователям,", "которые нарушили правила"),
+    ("Алгоритм возвращает номер страницы,", "которую нужно прочитать первой"),
+    ("Клиент отправляет сообщения на узлы,", "которые отвечают быстрее остальных"),
+    ("Выбираем только те узлы,", "которым переданы новые данные"),
+    ("Новые сообщения записываются в очередь,", "когда клиент не отвечает"),
+    ("Программа создаёт дополнительную копию,", "если хватает места"),
+    ("Эта программа выполняется так быстро,", "будто данные уже загружены"),
+    ("В распределённой системе эти данные", "нужно передавать по сети"),
+    ("Число строк в этой таблице", "мы обозначим буквой N"),
+    ("Первая библиотека работает на сервере", "и мы не меняем её код"),
+    ("Программа завершила обработку запроса", "и передаёт результат клиенту"),
+])
+def test_pause_must_not_release_a_partial_claim_as_new_words_arrive(intro, tail):
+    rule = SemanticRules()
+    left = words(intro, 3.6 / len(intro.split()))
+    right = [Word(w.text, w.start + 4., w.end + 4.) for w in words(tail, .35)]
+    for n in range(1, len(right) + 1):
+        count, _ = rule.choose([*left, *right[:n]], 0., observed=right[n-1].end + .2,
+                               safe_end=round(left[-1].end * 16000), pauses=[left[-1].end])
+        assert count != len(left)
+
+
+def test_unpunctuated_coordination_waits_for_the_second_predicate():
+    rule = SemanticRules()
+    left = words("Теперь мы уже получили результат", .6)
+    right = [Word("и", 3.4, 3.6), Word("мы", 3.6, 3.9), Word("проверим", 3.9, 4.2)]
+    opts = dict(safe_end=48000, observed=4.5)
+    assert rule.choose([*left, *right[:2]], 0., **opts) == (0, False)
+    assert rule.choose([*left, *right], 0., **opts) == (5, True)
 
 
 @pytest.mark.parametrize("intro,tail", [

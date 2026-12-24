@@ -47,11 +47,12 @@ _COPULAS = frozenset("""
     является являются будет будут называется называются означает равен равна
     стал стала стало стали станет станут был была было были
 """.split())
-_RELATIVE = frozenset("который которая которое которые которого которым которой которую".split())
+_RELATIVE = frozenset("""
+    который которая которое которые которого которым которой которую котором которому которых которыми
+""".split())
 _TEMPORAL = (("как", "только"), ("по", "мере", "того", "как"), ("в", "то", "время", "как"))
-_DEPENDENT = frozenset("""
-    то что чтобы как где когда который которая которые котором которому которых которого
-    которую которое которой которыми чем или либо
+_DEPENDENT = _RELATIVE | frozenset("""
+    то что чтобы как где когда чем или либо если будто словно нежели
 """.split())
 _ABBREVIATIONS = frozenset("т е д п г гг см им проф доц рис стр напр т.е т.д т.п др".split())
 _NUMBER = re.compile(r"[+−-]?\d+(?:[,.]\d+)*")
@@ -225,27 +226,26 @@ def _restart(words: Sequence[Word], tokens: list[str], at: int, duration: float,
     if (head, following) in (("а", "также"), ("но", "не"), ("а", "не"), ("и", "не"),
                             ("так", "как")):
         return False
-    if comma and (head, following) in (
+    if not comma:
+        # A hesitation may precede the second half of a shared predicate.
+        # Even "и мы" is inconclusive until we know if a negation follows.
+        if not verb:
+            return False
+        start = at + 1 if head in ("и", "но", "а") else at
+        if start >= len(tokens):
+            return False
+        if tokens[start] in _TRANSITIONS:
+            return True
+        return (tokens[start] in _SUBJECTS and start + 1 < len(tokens)
+                and bool(_predicate(tokens[start+1]) or _PAST.fullmatch(tokens[start+1])))
+    if (head, following) in (
             ("то", "есть"), ("так", "что"), ("потому", "что"),
             ("другими", "словами"), ("таким", "образом"),
             ("как", "правило"), ("как", "видим"), ("как", "видите")):
         return predicate or at >= 5
-    if (comma and following and at >= 5 and duration >= 2.6 and predicate
-            and head in ("когда", "где", "чтобы") and last not in ("для", "тем", "того", "так")):
-        return True
-    if head in _RELATIVE:
-        # A relative can specify which items are included. Keep quantified
-        # or negative antecedents together with their restriction. Otherwise
-        # require a predicate on the left and evidence of a new clause.
-        if not (comma and following and verb and observed >= 5. and duration >= 2.8):
-            return False
-        after = tokens[at+1:at+4]
-        if (any(k in ("не", "ни", "только", "лишь", "те", "тех", "кроме", "все") for k in left)
-                or any(k[:1].isdecimal() or k in (
-                    "не", "ни", "только", "лишь", "если", "как", "более", "менее", "выше", "ниже"
-                ) for k in after)):
-            return False
-        return pause or (len(after) >= 2 and any(_predicate(k) or _PAST.fullmatch(k) for k in after))
+    # Russian can restrict an object or condition a claim after the comma.
+    # Chinese often needs that material before the noun or verb. A pause
+    # and a finite verb on each side still cannot establish independence.
     if head in _DEPENDENT:
         return False
     if head == "и":
@@ -259,12 +259,11 @@ def _restart(words: Sequence[Word], tokens: list[str], at: int, duration: float,
         return (following in _SUBJECTS or following in _DISCOURSE
                 or following == "это" or _predicate(following))
     if head in _SUBJECTS:
-        return bool((pause or observed >= 5.) and following and following not in _OPEN
-                    and (comma or predicate or duration >= 3.5))
-    if head in _DISCOURSE or head in ("а", "но", "если", "кроме"):
+        return bool((pause or observed >= 5.) and following and following not in _OPEN)
+    if head in _DISCOURSE or head in ("а", "но", "кроме"):
         if head in ("а", "но") and observed < 5. and not pause:
             return False
-        return (comma or predicate or duration >= 3.2) and (bool(following) or len(head) > 4)
+        return bool(following) or len(head) > 4
     if head in ("ну", "да", "нет", "вот", "так", "это", "просто", "именно", "правильно"):
         # A filler inside a noun phrase can separate a term from its
         # disambiguating context. Require an actual predicate to the left.
@@ -274,11 +273,8 @@ def _restart(words: Sequence[Word], tokens: list[str], at: int, duration: float,
     if any(w.text.endswith(",") for w in words[at-3:at-1]):
         return False
     if _predicate(head) and (predicate or pause):
-        # After a hesitation the new verb may still belong to the subject
-        # on the left. Require a clear teaching cue for an unmarked restart.
-        return comma or (head in _PREDICATES and not last.endswith(("ть", "ться"))
-                         and not _predicate(last))
-    return (comma and predicate and head not in _OPEN and bool(following)
+        return True
+    return (predicate and head not in _OPEN and bool(following)
             and any(_predicate(k) for k in tokens[at+1:at+4]))
 
 
@@ -430,14 +426,13 @@ class SemanticRules:
                     candidates.append((1., i))
                 continue
             if duration < 3. and not (
-                    duration >= 1.8 and i >= 6 and comma and following == "если"
-                    or duration >= 2.5 and text.endswith((";", ":"))
+                    duration >= 2.5 and text.endswith((";", ":"))
                     or duration >= 2.4 and i >= 4 and following in _SUBJECTS and (pause or comma)):
                 continue
             transition = following in _TRANSITIONS or next_two in (
                 ["потому", "что"], ["то", "есть"], ["так", "что"],
             )
-            clause = transition or following in ("но", "а", "если", "кроме")
+            clause = transition or following in ("но", "а", "кроме")
             if following == "и" and len(next_two) > 1:
                 clause = next_two[1] in _TRANSITIONS or next_two[1] in ("мы", "можно", "я", "вы")
             natural = text.endswith((";", ":")) or comma and (
@@ -492,7 +487,7 @@ class SemanticRules:
             # A partial next word cannot disprove a glossary continuation.
             marker = _key(hint.text)
             if (self._open_tail(keys) or len(marker) < 2
-                    or marker not in _DISCOURSE | _SUBJECTS | {"это", "кроме", "но", "если"}):
+                    or marker not in _DISCOURSE | _SUBJECTS | {"это", "кроме", "но"}):
                 return None
         return cut, joins_next
 
