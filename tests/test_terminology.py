@@ -253,3 +253,18 @@ def test_short_reference_uses_only_confirmed_technical_background(utterance):
         assert not model.uses_background(utterance + " ещё" * 20, prior)
     finally:
         pipeline.close()
+
+
+def test_follow_up_question_is_separated_from_its_referent():
+    prior = "Сколько соединений нам нужно?"
+    question = "Когда их закрывать?"
+    model = HyTranslator(VOCAB, VOCAB, glossary=VOCAB)
+    try:
+        prompt = model._prompt(question, prior, {"соединение": "连接"})
+        background, body = prompt.split("【待翻译文本】\n")
+        assert background.startswith("【背景信息】\n" + prior)
+        assert "连接" in background and body == question
+        assert "【背景信息】" not in model._prompt(question, "", {})
+        assert "【背景信息】" not in model._prompt("Как дела?", "Начинаем.", {})
+    finally:
+        model.close()

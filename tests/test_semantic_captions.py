@@ -197,18 +197,38 @@ def test_keep_the_restriction_with_the_antecedent_even_at_a_pause(intro, tail):
     assert not SemanticRules().boundary(speech, 0., safe_end=64000, observed=6., pauses=[speech[3].end])
 
 
-def test_pending_transition_can_only_release_already_published_words():
+@pytest.mark.parametrize("marker,linked", [("затем", False), ("допустим", True)])
+def test_pending_transition_preserves_the_confirmed_boundary_kind(marker, linked):
     text = "Сначала мы выполнили все необходимые действия,"
-    model = NativeSegmenter(SimpleNamespace(next_word_hint=lambda: Word("затем", 3.7, 4.)),
-                            smart_segments=True)
+    hint = Word(marker, 3.7, 4.)
+    model = NativeSegmenter(SimpleNamespace(next_word_hint=lambda: hint), smart_segments=True)
     model.start = model.cue_start = 0
     model.endpoint.origin = 100.
     model.endpoint.endpoint.current_sample = 70000
     model.words = words(text, step=.6)
+    assert model.rules.choose([*model.words, hint], 0., observed=4.375, safe_end=69984) == (6, linked)
     cue, = model._sentence()
     assert cue.russian_text == text
-    assert cue.joins_next and not cue.next_preview and not model.words
+    assert cue.joins_next is linked and not cue.next_preview and not model.words
     assert cue.end_sample == round(3.55 * 16000)
+
+
+@pytest.mark.parametrize("lead", [
+    "Как только все процессы завершили работу,",
+    "По мере того как увеличивается число потоков,",
+    "В то время как первая программа ожидает ответа,",
+])
+def test_temporal_opener_does_not_abandon_the_main_clause(lead):
+    assert not cut(lead + " мы записываем результаты", step=.85)
+    assert cut(lead + " мы записываем результаты, затем проверяем") == len(lead.split()) + 3
+
+
+def test_hesitation_before_a_shared_copula_keeps_the_definition_together():
+    stem = "Новая программа обрабатывает наши данные"
+    rules = SemanticRules()
+    opts = dict(observed=5.5, safe_end=68000, pauses=(3.45,))
+    assert not rules.boundary(words(stem + " и является частью проекта"), 0., **opts)
+    assert rules.choose(words(stem + " и мы проверим результат"), 0., **opts) == (5, True)
 
 
 def test_hint_never_breaks_a_protected_tail_or_an_acoustic_limit():

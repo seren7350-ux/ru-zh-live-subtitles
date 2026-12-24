@@ -48,6 +48,7 @@ _COPULAS = frozenset("""
     стал стала стало стали станет станут был была было были
 """.split())
 _RELATIVE = frozenset("который которая которое которые которого которым которой которую".split())
+_TEMPORAL = (("как", "только"), ("по", "мере", "того", "как"), ("в", "то", "время", "как"))
 _DEPENDENT = frozenset("""
     то что чтобы как где когда который которая которые котором которому которых которого
     которую которое которой которыми чем или либо
@@ -179,6 +180,12 @@ def _paired_clause(words: Sequence[Word], tokens: list[str], at: int) -> bool:
     left, head = tokens[:at], tokens[at]
     if (head == "так" and "как" in left) or (head == "тем" and "чем" in left):
         return True
+    # A leading temporal subordinate still needs its main clause. The
+    # comma after the subordinate is part of that construction.
+    for opener in _TEMPORAL:
+        if (tuple(left[:len(opener)]) == opener
+                and not any(w.text.endswith(",") for w in words[len(opener):at-1])):
+            return True
     if head == "а" and "не" in left:
         # "не X, а Y" needs both alternatives. A new subject or verb can
         # instead introduce an independent statement after a negative one.
@@ -242,6 +249,10 @@ def _restart(words: Sequence[Word], tokens: list[str], at: int, duration: float,
     if head in _DEPENDENT:
         return False
     if head == "и":
+        # A coordinated copula shares the previous subject. In particular
+        # a pause in a definition is not evidence of a new statement.
+        if following in _COPULAS:
+            return False
         # A conjunction between two list items is not a new clause.
         if any(k in _RELATIVE for k in left) and following not in _SUBJECTS:
             return False
@@ -464,23 +475,26 @@ class SemanticRules:
         return (max(candidates)[1], False) if candidates else (restart, bool(restart))
 
     def with_lookahead(self, words: Sequence[Word], hint: Word, elapsed: float, *,
-                       observed: float, safe_end: int, pauses: Sequence[float], minimum: float) -> int:
+                       observed: float, safe_end: int, pauses: Sequence[float],
+                       minimum: float) -> tuple[int, bool] | None:
         """Use right-hand evidence only to release an already punctuated prefix."""
         keys = [_key(w.text) for w in words]
         if (len(words) < 4 or "если" in keys or hint.start > elapsed + observed
                 or not any(w.text.endswith((",", ":", ";")) for w in words)):
-            return 0
-        cut = self.boundary([*words, hint], elapsed, observed=observed, safe_end=safe_end,
-                            pauses=pauses, minimum=minimum)
+            return None
+        # Acoustic lookahead can advance the decision, but must not turn
+        # an ordinary boundary into a bilingual prompt for the next cue.
+        cut, joins_next = self.choose([*words, hint], elapsed, observed=observed, safe_end=safe_end,
+                                     pauses=pauses, minimum=minimum)
         if not 0 < cut <= len(words) or not words[cut-1].text.endswith((",", ":", ";")):
-            return 0
+            return None
         if cut == len(words):
             # A partial next word cannot disprove a glossary continuation.
             marker = _key(hint.text)
             if (self._open_tail(keys) or len(marker) < 2
                     or marker not in _DISCOURSE | _SUBJECTS | {"это", "кроме", "но", "если"}):
-                return 0
-        return cut
+                return None
+        return cut, joins_next
 
     def prediction(self, words: Sequence[Word], *, paused: bool) -> int | None:
         """Choose an idle-worker priority. Zero is reserved for confirmations."""

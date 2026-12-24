@@ -13,6 +13,8 @@ from .pagination import Page, paginate
 from .reading import reading_units
 from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
 
+_SINGLE_LINE_RATIO = .8
+
 
 def single_line_text(text: str) -> str:
     """Keep complete text while removing embedded line and paragraph breaks."""
@@ -77,7 +79,8 @@ class SingleLineSubtitleView:
         self._cue_ids = (0, 0)
         self._ruler: int | None = None
         self._reserved_units = 0
-        self._resume: tuple[int, int] | None = None
+        self._clause_end = 0
+        self._resume: tuple[int, int, int] | None = None
         self._visible = ["", "", ""]
         self._options = CaptionOptions()
         self._pages: tuple[Page, ...] = ()
@@ -204,16 +207,17 @@ class SingleLineSubtitleView:
             self._page_key = None
             if leading_words:
                 if self._resume is None:
-                    self._resume = (self._cue_ids[1], self._reserved_units)
+                    self._resume = (self._cue_ids[1], self._reserved_units, self._clause_end)
                 self._reserved_units = min(100, _estimated_units(texts[1], leading_words))
+                self._clause_end = len(texts[1])
             else:
                 if self._resume and cue_ids[1] and cue_ids[1] == self._resume[0]:
                     # A failed clause can only return to a completed final
                     # page. Its last character remains valid after a resize.
                     self._anchor = max(0, len(texts[1]) - 1)
-                    self._reserved_units = self._resume[1]
+                    self._reserved_units, self._clause_end = self._resume[1:]
                 elif cue_ids[1] != self._cue_ids[1] or not texts[1].startswith(self._texts[1]):
-                    self._reserved_units = 0
+                    self._reserved_units = self._clause_end = 0
                 self._resume = None
         if 0 in changed and (cue_ids[0] != self._cue_ids[0] or not texts[0].startswith(self._texts[0] + " ")):
             self._source_started = self._clock()
@@ -308,7 +312,7 @@ class SingleLineSubtitleView:
             # At a natural break the paginator may leave just this clause
             # on page one. Allow a quarter extra for length variation.
             units = _estimated_units(text, source_words)
-            return units <= 100 and 5 * self._caption_width("字" * units) <= 4 * available
+            return units <= 100 and self._caption_width("字" * units) <= _SINGLE_LINE_RATIO * available
         return True
 
     @property
@@ -346,6 +350,16 @@ class SingleLineSubtitleView:
 
         rows = 2 if self._options.layout == "double" else 1
         self._pages = paginate(self._texts[1], width, rows, measure)
+        if rows == 2 and self._clause_end and self._pages:
+            # If the final sentence outgrows the room to the right of the
+            # painted clause, use the spare line at its natural break. Never
+            # add a page or change any page boundary to make a prefix fit.
+            page = self._pages[0]
+            room = min(width, (width + measure("字" * self._reserved_units)) / 2)
+            if self._clause_end < len(page.lines[0]) and measure(page.lines[0]) > room:
+                head, tail = page.text[:self._clause_end], page.text[self._clause_end:]
+                if measure(head) <= room and measure(tail) <= width:
+                    self._pages = (Page(page.start, page.end, (head, tail)), *self._pages[1:])
         self.page_index = next((i for i, page in enumerate(self._pages) if page.end > self._anchor), 0)
         self._select_page()
 
@@ -401,10 +415,14 @@ class SingleLineSubtitleView:
             if i == 1 and self._reserved_units and self.page_index == 0:
                 estimate = self._caption_width("字" * self._reserved_units)
                 x = max(self.PADDING, min((width - estimate) / 2, width - self.PADDING - text_width))
-                # Avoid lifting the already visible clause by half a line
-                # when the remainder is expected to wrap. Keep the same
-                # origin if the actual continuation happens to be shorter.
-                reserve_second = estimate > width - 2 * self.PADDING
+                if self._options.layout == "single":
+                    # A single line has no spare row. Preserve enough space
+                    # even when the predicted sentence length was too short.
+                    inset = (1 - _SINGLE_LINE_RATIO) * (width - 2 * self.PADDING)
+                    x = min(x, self.PADDING + inset)
+                # The remainder can exceed the estimate. Reserve the second
+                # line from the start so a wrap never lifts a visible clause.
+                reserve_second = True
             y = self._tops[i] - top
             if i == 1 and 2 in self._bands and not (reserve_second or self._visible[2]):
                 # Center a one-line page without resizing the window or

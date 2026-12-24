@@ -133,6 +133,59 @@ def test_measuring_candidate_does_not_change_a_painted_caption(view):
         assert view.fits_clause("短语，", 9)
     assert view.canvas.items[view._items[1]] == original
     assert view.canvas.items[view._ruler]["state"] == "hidden"
+
+
+@pytest.mark.parametrize("outline", [True, False])
+def test_unexpected_expansion_uses_spare_line_without_moving_the_clause(view, outline):
+    view._on_configure(SimpleNamespace(width=1200, height=230))
+    prefix = "第一步已经完成，"
+    tail = "第二步需要我们再次确认所有计算结果是否正确。"
+    render(view, zh=prefix, leading_words=6, text_outline=outline)
+    first = view._rows[1]
+    assert view._rows[2] is None
+    render(view, zh=prefix + tail, text_outline=outline)
+    assert view.page_count == 1 and view.page_text == prefix + tail
+    assert view.page_lines == (prefix, tail)
+    assert view._rows[1] == first and not view.chinese_overflow
+    assert not view.has_next_page and not any(line.offset for line in view._lines)
+    render(view, zh="另外一组样本，", index=2, leading_words=10, text_outline=outline)
+    render(view, zh=prefix + tail, text_outline=outline)
+    assert view._rows[1] == first and view.page_lines == (prefix, tail)
+    render(view, zh=prefix + tail, index=3, text_outline=outline)
+    assert view.page_lines == (prefix + tail,) and not view._clause_end
+
+
+def test_anchor_never_takes_space_from_a_later_page(view):
+    view._on_configure(SimpleNamespace(width=1190, height=200))
+    begin = "第一步已经完成，"
+    whole = begin + "第二步请核对全部文件，第三步检查所有输出。" * 9
+    render(view, zh=whole)
+    reference = [(page.start, page.end, page.text) for page in view._pages]
+    assert len(reference) > 1
+    render(view, zh=begin, leading_words=6, index=2)
+    render(view, zh=whole, index=2)
+    assert [(page.start, page.end, page.text) for page in view._pages] == reference
+    while view.has_next_page:
+        assert not view.chinese_overflow
+        view.next_page()
+    assert not view.chinese_overflow
+
+
+def test_single_line_keeps_the_admission_budget_available_after_a_short_prefix(view):
+    from live_subtitles.caption_options import CaptionOptions
+
+    options = CaptionOptions(layout="single")
+    view._on_configure(SimpleNamespace(width=1500, height=220))
+    render(view, zh="第一组。", options=options)
+    start = "目前有三种方法，"
+    assert view.fits_clause(start, 5)
+    render(view, zh=start, index=2, leading_words=5, options=options)
+    first = view._rows[1]
+    full = start + "我们可以按照任务的具体情况选择最合适的一种方案。"
+    assert .7 < view._caption_width(full) / (1500 - 2 * view.PADDING) <= .8
+    render(view, zh=full, index=2, options=options)
+    assert view._rows[1] == first
+    assert view.page_lines == (full,) and not view.chinese_overflow
     assert not view.canvas.items[view._ruler]["text"]
 
 

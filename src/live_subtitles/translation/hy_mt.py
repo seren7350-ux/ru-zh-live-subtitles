@@ -195,7 +195,11 @@ class HyTranslator:
         hints = "\n".join(f"{k} 翻译成 {v}" for k, v in terms.items())
         # Use the same word count as SegmentProcessor, even when a spoken
         # alias expands or contracts in the text sent to the model.
-        if self.uses_background(source if raw_source is None else raw_source, previous):
+        original = source if raw_source is None else raw_source
+        # Two successive questions in a plain prompt can both be translated
+        # again. Keep the referent, but delimit just the new question.
+        if (self.uses_background(original, previous)
+                or previous.endswith("?") and original.endswith("?")):
             # Hy-MT3 structured background separates the referent from the
             # text to translate. A plain prefix can repeat the entire last cue.
             background = previous[-320:] + ("\n" + hints if hints else "")

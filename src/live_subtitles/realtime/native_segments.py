@@ -159,11 +159,10 @@ class NativeSegmenter:
                 inspect = getattr(self.recognizer, "next_word_hint", None)
                 hint = inspect() if inspect else None
                 if hint is not None:
-                    count = self.rules.with_lookahead(
+                    count, joins_next = self.rules.with_lookahead(
                         self.words, hint, elapsed, observed=observed, safe_end=safe_end,
                         pauses=self._pauses, minimum=endpoint.minimum / 16000,
-                    )
-                    joins_next = bool(count)
+                    ) or (0, False)
         else:
             count = sentence_boundary(self.words, elapsed, safe_end=safe_end)
         if not count:
