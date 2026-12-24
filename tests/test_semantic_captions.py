@@ -215,6 +215,41 @@ def test_unpunctuated_coordination_waits_for_the_second_predicate():
     assert rule.choose([*left, *right], 0., **opts) == (5, True)
 
 
+@pytest.mark.parametrize("mark", [":", ";"])
+def test_independent_condition_after_a_completed_introduction(mark):
+    rule = SemanticRules()
+    intro = words("Рассмотрим возможную ошибку в следующем примере" + mark, .9)
+    right = [Word("если", 5.5, 5.9), Word("узел", 6., 6.4)]
+    options = dict(observed=6.5, safe_end=round(intro[-1].end * 16000))
+    assert rule.choose([*intro, *right], 0., **options) == (len(intro), False)
+    assert not rule.boundary([*intro, *right], 0., observed=6.5, safe_end=options["safe_end"] - 1)
+    assert rule.with_lookahead(intro, right[0], 0., **options, pauses=(), minimum=0.) == (len(intro), False)
+
+
+def test_confirmed_condition_after_comma_still_qualifies_the_claim():
+    rule = SemanticRules()
+    intro = words("Сервер принимает запросы от всех клиентов,", .9)
+    right = [Word("если", 5.5, 5.9), Word("разрешён", 6., 6.4)]
+    options = dict(observed=6.5, safe_end=round(intro[-1].end * 16000))
+    assert not rule.boundary([*intro, *right], 0., **options)
+    assert not rule.with_lookahead(intro, right[0], 0., **options, pauses=(), minimum=0.)
+
+
+@pytest.mark.parametrize("amount,unit", [("3", "бита"), ("1,5", "метра"), ("2", "сигмы")])
+def test_repeated_quantity_retains_its_defining_clause_even_on_short_packets(amount, unit):
+    rule = SemanticRules()
+    left = words(f"Полученная разность оказалась равной {amount} {unit},", .85)
+    right = [Word(w.text, w.start + 5.4, w.end + 5.4) for w in words(f"а {amount} {unit} это предел.", .4)]
+    for i, token in enumerate(right):
+        assert not rule.boundary([*left, *right[:i+1]], 0., observed=token.end+.2,
+                                 safe_end=round(left[-1].end * 16000))
+
+
+def test_distinct_quantities_can_introduce_a_new_clause():
+    assert cut("Мы получили первые 3 пакета, а 4 пакета ещё ожидаем", step=1.) == 5
+    assert cut("Мы получили первые 3 пакета, а теперь начинаем проверку", step=1.) == 5
+
+
 @pytest.mark.parametrize("intro,tail", [
     ("Мы обработали только запросы,", "которые отправил клиент"),
     ("Мы обработали все запросы,", "которые отправил клиент"),

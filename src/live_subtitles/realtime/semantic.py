@@ -181,6 +181,14 @@ def _paired_clause(words: Sequence[Word], tokens: list[str], at: int) -> bool:
     left, head = tokens[:at], tokens[at]
     if (head == "так" and "как" in left) or (head == "тем" and "чем" in left):
         return True
+    # A repeated measure often introduces its definition. The unit can
+    # be ambiguous in isolation. Wait until the right side either repeats
+    # it or starts a different clause, even across decoder packets.
+    if (head in ("а", "и", "но") and words[at-1].text.endswith(",") and len(left) >= 2
+            and _NUMBER.fullmatch(left[-2]) and left[-1].isalpha()):
+        right = tokens[at+1:at+3]
+        if right == left[-2:][:len(right)]:
+            return True
     # A leading temporal subordinate still needs its main clause. The
     # comma after the subordinate is part of that construction.
     for opener in _TEMPORAL:
@@ -418,7 +426,10 @@ class SemanticRules:
                     and duration >= 3.8 and observed >= 5.):
                 candidates.append((2.7, i))
                 continue
-            if following in _DEPENDENT and next_two != ["то", "есть"]:
+            # A colon or semicolon can introduce a new conditional example.
+            # A comma before "если" still binds the restriction to the claim.
+            new_condition = following == "если" and text.endswith((":", ";"))
+            if following in _DEPENDENT and not new_condition and next_two != ["то", "есть"]:
                 # A restarted relative clause after hesitation can otherwise
                 # hold a complete noun phrase for the rest of the stream.
                 if (following in _RELATIVE and next_two == [following, following] and comma
@@ -487,7 +498,7 @@ class SemanticRules:
             # A partial next word cannot disprove a glossary continuation.
             marker = _key(hint.text)
             if (self._open_tail(keys) or len(marker) < 2
-                    or marker not in _DISCOURSE | _SUBJECTS | {"это", "кроме", "но"}):
+                    or marker not in _DISCOURSE | _SUBJECTS | {"это", "кроме", "но", "если"}):
                 return None
         return cut, joins_next
 
