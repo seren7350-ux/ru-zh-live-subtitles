@@ -28,6 +28,7 @@ class SubtitleEntry:
     russian_latency_seconds: float | None
     chinese_latency_seconds: float | None
     start_seconds: float | None = None
+    end_seconds: float | None = None
 
 
 class SubtitleViewState:
@@ -165,6 +166,10 @@ class SubtitleViewState:
     def waiting_words(self, index: int) -> int:
         return len(self._waiting_sources.get(index, "").split())
 
+    @property
+    def awaiting_translation(self) -> bool:
+        return bool(self._waiting_sources)
+
     def show_clause(self, index: int, text: str, now: float) -> None:
         """Only pair a prefix with its own already confirmed, uncleared source."""
         queue = self.reading
@@ -174,6 +179,7 @@ class SubtitleViewState:
                 or not text or queue.leading or queue.pending or not queue.due(now)):
             return
         queue.leading = SubtitleEntry(index, source, text, now, None, None)
+        queue.leading_since = None
 
     def cancel_clause(self, index: int | None = None) -> None:
         if index is None:

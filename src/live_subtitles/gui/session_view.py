@@ -49,6 +49,7 @@ def apply_session_event(
             russian_latency_seconds=event.russian_latency_seconds,
             chinese_latency_seconds=event.chinese_latency_seconds,
             start_seconds=event.start_seconds,
+            end_seconds=event.end_seconds,
         ))
     elif isinstance(event, SegmentErrorEvent):
         state.cancel_clause(event.index)

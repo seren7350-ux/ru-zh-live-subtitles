@@ -100,6 +100,57 @@ def test_prefix_clock_also_requires_a_visible_paint(bench):
     assert not bench.check.stable_paints(report)
 
 
+def test_paced_opening_is_available_only_after_the_final_translation(bench, tmp_path):
+    report = measurements()
+    prefix = report["chinese_paints"][1]
+    prefix["paced"] = True
+    timing = report["display_seconds_since_listening"]["2"]
+    assert not bench.check.stable_paints(report)
+    timing["clause"] = prefix["at"] = 8.02
+    assert bench.check.stable_paints(report)
+    cues = [dict(**times, zh=zh, pages=[dict(page, units=page["chars"])])
+            for times, zh, page in zip(report["display_seconds_since_listening"].values(),
+                                       ("是的。", "讲课已经开始，请坐好。"), report["page_paints"], strict=True)]
+    rows = [dict(index=i, start=cue["start"], end=cue["end"], predicted=False, succeeded=True,
+                 asr=.1, confirm=.4, queue=.1, processing=.5, inference=.4, end_to_ready=1.,
+                 end_to_clause=None) for i, cue in enumerate(cues, 1)]
+    (tmp_path / "stages.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    bench.pacing.load_stages(tmp_path, cues, report)
+    result = bench.pacing.summarize_delivery(cues, bench.pacing.distribution)
+    assert result["visible_clauses"] == result["generated_clauses"] == 0
+    assert result["paced_openings"] == 1 and result["additional_chars"]["n"] == 3
+    cues[1]["clause"] = 7.9
+    with pytest.raises(ValueError, match="Visible prefix"):
+        bench.pacing.load_stages(tmp_path, cues, report)
+
+
+def test_first_page_already_visible_at_confirmation_is_counted_once(bench):
+    import replay_display
+    import compare_display
+
+    report = measurements()
+    report["page_paints"][1].update(chars=7, count=2)
+    report["page_paints"].append(dict(cue=2, at=8.3, chars=4, page=2, count=2))
+    assert list(bench.check.page_started(report)) == [2.1, 6., 8.3]
+    assert bench.check.stable_paints(report)
+    archive = [("00:00:00,000 --> 00:00:01,000", ("Да.", "是的。")),
+               ("00:00:01,500 --> 00:00:04,000", ("Лекция началась.", "讲课已经开始，请坐好。"))]
+    cues = bench.pacing.timeline(report, archive)
+    for cue in cues:
+        cue["stage"] = dict(end_to_clause=2. if "clause" in cue else None, confirm=.5, end_to_ready=4.,
+                            predicted=False, queue=.1, processing=.5, inference=.4, asr=.1)
+    cues[1]["prefix_chars"] = 7
+    result = bench.pacing.summarize_delivery(cues, bench.pacing.distribution)
+    assert result["minimum_final_page_hold_s"] == pytest.approx(2.3)
+    assert result["additional_chars"]["n"] == 3
+    changes = replay_display.recorded(cues)
+    assert changes[1] == dict(cue=2, kind="retained", at=6., confirmed=8.1, end=7)
+    scores = compare_display.summarize(cues, changes)
+    assert scores["updates"] == 3
+    assert scores["queue_s"]["mean"] == pytest.approx(.1)
+    assert scores["end_last_s"]["max"] == pytest.approx(4.3)
+
+
 def test_frozen_source_span_uses_last_word_not_first_fragment(bench):
     def cue(text, end, at):
         return dict(ru=text, end=end, pages=[dict(at=at)])

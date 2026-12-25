@@ -255,7 +255,27 @@ class Probe:
             self.shell("completed clause")
         self.gesture("show", o.subtitle_view.canvas, double=True)
         assert self.state.toolbar_visible
+        view = o.subtitle_view
+        if hasattr(view, "growing"):
+            # Turn a real slide between the first and second portions of a
+            # fully translated cue. No keyboard focus may leave the show.
+            self.state.chinese_font_size = 18
+            first = "先把这一组数据记在黑板上，"
+            complete = first + "再把测量结果与前面的记录作比较。"
+            self.state.add_subtitle(SubtitleEntry(3, "Сравним результаты.", complete, 9., .1, .7))
+            assert self.state.reading.advance(9.).index == 3
+            o.render()
+            r.update()
+            assert view.growing and view.page_text == first and self.focus() == self.initial
+            origin = view._rows[1]
+            self.shell("paced opening")
         self.navigate(C.VK_LEFT, 2)
+        if hasattr(view, "growing"):
+            view.complete_page()
+            r.update()
+            assert view.page_text == complete and not view.chinese_overflow
+            assert view._rows[1] == origin and self.focus() == self.initial
+            self.shell("paced completion")
         self.gesture("start", o.start_stop_button)
         assert self.starts == [True]
         o.set_opacity(0.)

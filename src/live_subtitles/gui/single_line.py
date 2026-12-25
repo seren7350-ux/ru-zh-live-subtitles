@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 from ..caption_options import CaptionOptions
-from .pagination import Page, paginate
+from .pagination import Page, opening_end, paginate
 from .reading import reading_units
 from .state import DEFAULT_CHINESE_COLOR, DEFAULT_OUTLINE_COLOR, DEFAULT_RUSSIAN_COLOR
 
@@ -80,6 +80,8 @@ class SingleLineSubtitleView:
         self._ruler: int | None = None
         self._reserved_units = 0
         self._clause_end = 0
+        self._opening = 0
+        self._opening_target = 0.
         self._resume: tuple[int, int, int] | None = None
         self._visible = ["", "", ""]
         self._options = CaptionOptions()
@@ -185,6 +187,7 @@ class SingleLineSubtitleView:
         outline_color: str = DEFAULT_OUTLINE_COLOR,
         options: CaptionOptions | None = None,
         leading_words: int = 0,
+        target_units: float = 0.,
     ) -> bool:
         options = options or CaptionOptions()
         texts = (single_line_text(russian) if show_russian else "", single_line_text(chinese))
@@ -205,6 +208,11 @@ class SingleLineSubtitleView:
         if 1 in changed:
             self._anchor = 0
             self._page_key = None
+            # Decide once, on arrival. A repaint, resize or changing queue
+            # pressure can never hide a suffix that has already appeared.
+            self._opening = 0
+            self._opening_target = (target_units if not leading_words and self._resume is None
+                                    and cue_ids[1] != self._cue_ids[1] else 0.)
             if leading_words:
                 if self._resume is None:
                     self._resume = (self._cue_ids[1], self._reserved_units, self._clause_end)
@@ -303,7 +311,8 @@ class SingleLineSubtitleView:
 
     def fits_clause(self, text: str, source_words: int) -> bool:
         """Leave room for the continuation. Never turn a page for a prefix."""
-        if not source_words or self.has_next_page or not self.effective_chinese_font_size:
+        if (not source_words or self.has_next_page or not self.effective_chinese_font_size
+                or getattr(self, "growing", False)):
             return False
         available = self._size[0] - 2 * self.PADDING
         if 2 * self._caption_width(text) > available:
@@ -317,7 +326,17 @@ class SingleLineSubtitleView:
 
     @property
     def page_text(self) -> str:
-        return self._pages[self.page_index].text if self._pages else self._texts[1]
+        return "".join(self._visible[1:]) if self._pages else self._texts[1]
+
+    @property
+    def growing(self) -> bool:
+        return bool(self._opening)
+
+    def complete_page(self) -> None:
+        """Reveal in the already measured lines, with no movement or turn."""
+        self._opening = 0
+        self._select_page()
+        self._update_rows((1, 2) if len(self._items) > 2 else (1,))
 
     @property
     def page_lines(self) -> tuple[str, ...]:
@@ -327,6 +346,9 @@ class SingleLineSubtitleView:
         lines = self._pages[self.page_index].lines if self._pages else (self._texts[1],)
         self._visible[1] = lines[0]
         self._visible[2] = lines[1] if len(lines) > 1 else ""
+        if self._opening:
+            self._visible[1] = lines[0][:self._opening]
+            self._visible[2] = self._visible[2][:max(0, self._opening - len(lines[0]))]
 
     def next_page(self) -> None:
         if self.has_next_page:
@@ -350,6 +372,13 @@ class SingleLineSubtitleView:
 
         rows = 2 if self._options.layout == "double" else 1
         self._pages = paginate(self._texts[1], width, rows, measure)
+        if len(self._pages) != 1:
+            # Physical turns take precedence. Never stage a page inside a
+            # sequence already limited by the available pixels.
+            self._opening = 0
+        elif self._opening_target:
+            self._opening = opening_end(self._texts[1], self._opening_target)
+        self._opening_target = 0.
         if rows == 2 and self._clause_end and self._pages:
             # If the final sentence outgrows the room to the right of the
             # painted clause, use the spare line at its natural break. Never
@@ -412,16 +441,17 @@ class SingleLineSubtitleView:
             overflow = max(0, text_width - (width - 2 * self.PADDING))
             x = self.PADDING if overflow else (width - text_width) / 2
             reserve_second = False
+            if i and self._opening:
+                # Center the completed row from the first paint. A hidden
+                # second row reserves its band as well.
+                lines = self._pages[0].lines
+                x = (width - self._caption_width(lines[i-1])) / 2
+                reserve_second = len(lines) == 2
             if i == 1 and self._reserved_units and self.page_index == 0:
-                estimate = self._caption_width("字" * self._reserved_units)
-                x = max(self.PADDING, min((width - estimate) / 2, width - self.PADDING - text_width))
-                if self._options.layout == "single":
-                    # A single line has no spare row. Preserve enough space
-                    # even when the predicted sentence length was too short.
-                    inset = (1 - _SINGLE_LINE_RATIO) * (width - 2 * self.PADDING)
-                    x = min(x, self.PADDING + inset)
-                # The remainder can exceed the estimate. Reserve the second
-                # line from the start so a wrap never lifts a visible clause.
+                # The worker has not supplied the suffix at the first paint.
+                # Even two rows can fill beyond an estimate. Reserve the
+                # entire first row and keep its origin through confirmation.
+                x = self.PADDING
                 reserve_second = True
             y = self._tops[i] - top
             if i == 1 and 2 in self._bands and not (reserve_second or self._visible[2]):

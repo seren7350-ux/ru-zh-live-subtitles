@@ -12,6 +12,8 @@
 
 [下载 1.4.0 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/RuZhSubtitles-1.4.0-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/SHA256SUMS.txt) · [离线安装说明](docs/model-assets-setup.md)
 
+**开发版 1.4.1**　长译文可以分两次在原位显示，翻页节奏会随近期语速和排队情况调整。详见[显示节奏与验证](docs/adaptive-display-141.md)。`RuZhSubtitles-1.4.1-Setup-x64.exe` 尚未发布，可[在本地构建](docs/development.md#本地离线包)。
+
 **首次安装**　另下载 [v0.6.0 的五个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0)（仅 `deps-*.zip`）。与新版 EXE 放在同一目录，保留原名，无需解压。安装程序未签名，请核对校验值后运行。
 
 **升级**　先退出旧版，再运行新版安装程序，选择原安装目录。已有组件通过校验后会直接复用。如果提示缺少或损坏的文件，按提示补齐对应的 ZIP 即可。
@@ -41,6 +43,8 @@ Silero VAD 6.2.1 和 GigaAM-v4 RNNT FP32 在 CPU 上检测和识别语音。llam
 ### Установка
 
 [Скачать установщик 1.4.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/RuZhSubtitles-1.4.0-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/SHA256SUMS.txt) · [Инструкция по установке](docs/model-assets-setup.md)
+
+**Версия 1.4.1 в разработке**　Длинный перевод может появляться по частям на том же месте. Время смены субтитров зависит от темпа речи и очереди готовых переводов. Установщик `RuZhSubtitles-1.4.1-Setup-x64.exe` ещё не опубликован. Его можно [собрать локально](docs/development.md#本地离线包).
 
 **Первая установка**　Скачайте также [пять архивов из выпуска v0.6.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) (только `deps-*.zip`). Сохраните их рядом с новым установщиком, не переименовывая и не распаковывая. Установщик без цифровой подписи. Перед запуском проверьте контрольные суммы.
 

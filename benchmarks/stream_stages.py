@@ -32,9 +32,14 @@ def load_stages(directory: Path, cues, report):
             raise ValueError("Incomplete prefix telemetry")
         if i in prefixes:
             count = prefixes[i]["chars"]
-            if (clause is None or not prefixes[i]["matches_final"] or not 0 < count < cue["pages"][0]["chars"]
-                    or not cue["confirmed_ready"] <= cue["clause"] < cue["translation"]):
+            paced = prefixes[i].get("paced", False)
+            earliest = cue["translated_ready"] if paced else cue["confirmed_ready"]
+            if ((clause is None and not paced) or not prefixes[i]["matches_final"]
+                    or not 0 < count <= cue["pages"][0]["chars"] or count >= len(cue["zh"])
+                    or paced and count == cue["pages"][0]["chars"]
+                    or not earliest <= cue["clause"] < cue["translation"]):
                 raise ValueError("Visible prefix missing from the first final page")
+            cue["paced"] = paced
             cue["prefix_chars"] = count
             if prefixes[i].get("x") is not None and finals[i].get("x") is not None:
                 cue["shift_px"] = abs(finals[i]["x"] - prefixes[i]["x"])
@@ -57,11 +62,12 @@ def summarize_delivery(cues, distribution):
         for page in cue["pages"]:
             end = offset + page["chars"]
             start = max(offset, cue.get("prefix_chars", 0))
-            additions.append((number, page["at"], cue["zh"][start:end]))
+            if start < end:
+                additions.append((number, page["at"], cue["zh"][start:end]))
             if dwell:
                 # The next prefix can replace only a fully read preceding page.
                 dwell[-1]["until"] = at if not offset else page["at"]
-            dwell.append(dict(at=page["at"], units=page["units"]))
+            dwell.append(dict(at=at if start == end else page["at"], units=page["units"]))
             offset = end
     if sum(len(s) for _, _, s in additions) != sum(len(c["zh"]) for c in cues):
         raise ValueError("New content accounting disagrees with the archive")
@@ -75,7 +81,8 @@ def summarize_delivery(cues, distribution):
     return dict(
         stages=len(stages), predictions_used=sum(s["predicted"] for s in stages),
         generated_clauses=sum(s.get("end_to_clause") is not None for s in stages),
-        visible_clauses=sum("clause" in c for c in cues),
+        visible_clauses=sum("clause" in c and not c.get("paced") for c in cues),
+        paced_openings=sum(bool(c.get("paced")) for c in cues),
         prefix_origin_shift_px=distribution(c["shift_px"] for c in cues if "shift_px" in c),
         prefix_origin_changed=sum(c.get("shift_px", 0.) > 1. for c in cues),
         prefix_vertical_shift_px=distribution(c["vertical_shift_px"] for c in cues if "vertical_shift_px" in c),

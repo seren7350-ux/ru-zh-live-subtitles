@@ -123,6 +123,18 @@ def loss_counts(capture, mt, gui, source_count, bilingual_count, display):
     )
 
 
+def page_started(report):
+    """Confirmation without a new glyph is not a second insertion."""
+    clauses = {p["cue"]: p for p in report["chinese_paints"] if p.get("clause") and p.get("matches_final")}
+    for page in report["page_paints"]:
+        prefix = clauses.get(page.get("cue"))
+        if (prefix and not prefix.get("paced") and page.get("page") == 1
+                and prefix["chars"] == page["chars"]):
+            yield prefix["at"]
+        else:
+            yield page["at"]
+
+
 def stable_paints(report):
     """Every optional clause must grow once, in place, into its exact verified final.
 
@@ -134,7 +146,8 @@ def stable_paints(report):
         return not (any(p["provisional"] for p in paints) or
                     any("clause" in t for t in report.get("display_seconds_since_listening", {}).values()))
     times = report["display_seconds_since_listening"]
-    previous = {b["cue"]: a["at"] for a, b in zip(report["page_paints"], report["page_paints"][1:])
+    previous = {b["cue"]: at for a, b, at in zip(report["page_paints"], report["page_paints"][1:],
+                                                  page_started(report))
                 if a["cue"] != b["cue"]}
     seen = set()
     for i, row in enumerate(paints):
@@ -150,6 +163,7 @@ def stable_paints(report):
         clock = times[str(cue)]
         if (after["cue"] != cue or after["provisional"] or not 0 < row["chars"] < after["chars"]
                 or not clock["confirmed_ready"] <= row["at"] < after["at"]
+                or row.get("paced") and row["at"] < clock["translated_ready"]
                 or row["at"] != clock.get("clause") or after["at"] != clock["translation"]
                 or cue in previous and row["at"] - previous[cue] < report["min_hold"] - .001):
             return False
@@ -207,16 +221,16 @@ def audit(directory, baseline=None):
             checks["alignment_checked"] = display.get("alignment_checked") == count
         if options.get("long_text", "pages") == "pages":
             pages = report["page_paints"]
+            starts = list(page_started(report))
             rows = 2 if options["layout"] == "double" else 1
             hold = options.get("min_hold", report.get("min_hold", 1.5))
             if "archive_complete" in display:
                 checks["last_hold"] = (bool(pages) and report.get("closed_at") is not None and hold >= 1.5
-                                       and report["closed_at"] - pages[-1]["at"] >= hold - .001)
+                                       and report["closed_at"] - starts[-1] >= hold - .001)
             checks["static_pages"] = (
                 len(pages) == gui["displayed_subtitles"] + gui["page_turns"] > 0
                 and all(1 <= p["rows"] <= rows and not p["moving"] for p in pages)
-                and all(b["at"] - a["at"] >= hold - .001
-                        for a, b in zip(pages, pages[1:]))
+                and all(b - a >= hold - .001 for a, b in zip(starts, starts[1:]))
             )
     comparison = None
     if baseline is not None:

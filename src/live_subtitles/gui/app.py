@@ -41,7 +41,7 @@ from .process_controller import (
     LiveWorkerConfig,
     LiveWorkerSummary,
 )
-from .reading import MIN_HOLD
+from .reading import MIN_HOLD, reading_units
 from .session_progress import SessionProgress
 from .shutdown import ShutdownProgress
 from .state import DEFAULT_OUTLINE_COLOR, SRT_SKIPPED, SubtitleViewState
@@ -260,6 +260,10 @@ class GuiRuntime:
         texts.update(state._waiting_sources.values())
         if state.reading.current:
             texts.update((state.reading.current.russian_text, state.reading.current.chinese_text))
+        view = getattr(getattr(self, "overlay", None), "subtitle_view", None)
+        if view and getattr(view, "page_lines", ()):
+            texts.update(view.page_lines)
+            texts.add(view.page_text)
         for entry in state.reading.pending:
             texts.update((entry.russian_text, entry.chinese_text))
         texts.discard("")
@@ -585,6 +589,7 @@ class GuiRuntime:
         metrics.manual_skipped_displays += len(queue.pending)
         metrics.pending_displays = 0
         if queue.current and (getattr(self.overlay.subtitle_view, "has_next_page", False)
+                              or getattr(self.overlay.subtitle_view, "growing", False)
                               or self.clock() - queue.started < MIN_HOLD):
             metrics.manual_interrupted_displays += 1
 
@@ -784,26 +789,55 @@ class GuiRuntime:
         view = self.overlay.subtitle_view
         metrics = self.controller.metrics
         now = self.clock()
-        # The last final page was already read before admitting a prefix.
-        # Never charge a prefix (including a resize) against either final cue.
-        # A cancellation can leave the previous frame on screen for one
-        # poll. Its text and page count belong to the failed cue.
+        # A cancellation can leave the failed cue's page on screen for one poll.
+        rendered = getattr(view, "rendered_ids", self.state.visible_ids)[1]
         current_visible = (queue.current is not None and queue.leading is None
-                           and getattr(view, "rendered_ids", self.state.visible_ids)[1] == queue.current.index)
+                           and rendered == queue.current.index)
         more = current_visible and bool(getattr(view, "has_next_page", False))
         if queue.current and current_visible:
             queue.update_page(getattr(view, "page_text", queue.current.chinese_text), now)
+        growing = current_visible and getattr(view, "growing", False)
+        # Only pace a clause actually painted in a previous poll. If both
+        # messages were drained together the first available paint is final.
+        if queue.leading and queue.pending and queue.leading_since is None and rendered != queue.leading.index:
+            queue.leading = None
+        lead = queue.leading
+        expanding = (lead is not None and queue.leading_since is not None and bool(queue.pending)
+                     and rendered == lead.index == queue.pending[0].index
+                     and not getattr(view, "has_next_page", False)
+                     and queue.pending[0].chinese_text.startswith(lead.chinese_text))
+        since = queue.leading_since if expanding and queue.leading_since is not None else queue.started
+        if growing or expanding:
+            busy = len(queue.pending) > int(expanding) or self.state.awaiting_translation
+            due = queue.expansion_due(now, since,
+                                      reading_units(lead.chinese_text) if lead else queue.units, busy=busy)
+            if growing and due:
+                retained = view.page_text
+                view.complete_page()
+                queue.update_page(view.page_text, self.clock(), painted=True, retained=retained, since=since)
+            if growing or not due:
+                self.overlay.set_running(self._session_active(), closing=self.closing)
+                return
         turned = bool(more and queue.current and queue.due(now, more_pages=True))
         if turned:
             view.next_page()
             metrics.page_turns += 1
-        shown = None if more else queue.advance(now)
+        shown = None if more else queue.advance(now, incoming=self.state.awaiting_translation)
         metrics.pending_displays = len(queue.pending)
         self.overlay.set_running(self._session_active(), closing=self.closing)
+        if queue.leading:
+            if getattr(view, "has_next_page", False):
+                # Resizing hid some of the clause. Do not credit time that
+                # the reader could only see part of it.
+                queue.leading_since = None
+            elif queue.leading_since is None:
+                queue.leading_since = self.clock()
         if (not turned and not shown) or queue.current is None:
             return
         rendered_at = self.clock()
-        queue.update_page(getattr(view, "page_text", queue.current.chinese_text), rendered_at, painted=True)
+        queue.update_page(getattr(view, "page_text", queue.current.chinese_text), rendered_at, painted=True,
+                          retained=lead.chinese_text if expanding and lead else "",
+                          since=since)
         if shown is not None:
             metrics.displayed_subtitles += 1
             metrics.render_latencies.add(max(0., rendered_at - shown.received_at))

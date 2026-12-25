@@ -38,6 +38,9 @@ _CLOSE = "。，、：；？！…）】》」』”’.,!?;:%)]}»"
 _OPEN = "（【《「『“‘([{«"
 _BREAKS = ("然后", "接着", "最后", "所以", "因此", "但是", "而且", "以及", "或者",
            "于是", "如果", "那么", "例如", "也就是", "并且", "我们", "其中", "同时")
+# Do not briefly show a complete-looking assertion without a known
+# exception, negation or necessary condition.
+_QUALIFIED = re.compile(r"除非|前提是|仅当|否则|而非|并非|而不|而是|只有|[，,]\s*(?:但|然而|如果|若|只要|并不)")
 
 
 @dataclass(frozen=True)
@@ -51,18 +54,79 @@ class Page:
         return "".join(self.lines)
 
 
-def paginate(text: str, width: int, rows: int, measure: Callable[[str], int]) -> tuple[Page, ...]:
-    """Keep every code point, even when a single word exceeds the viewport."""
-    if rows not in (1, 2):
-        raise ValueError("A caption page must have one or two rows")
-    if not text or width < 1:
-        return ()
+def _blocked(text: str) -> set[int]:
     blocked: set[int] = set()
     for match in _NONBREAK.finditer(text):
         blocked.update(range(match.start() + 1, match.end()))
     for i, c in enumerate(text[1:], 1):
         if c in _CLOSE or c.isspace() or text[i-1] in _OPEN or unicodedata.combining(c):
             blocked.add(i)
+    return blocked
+
+
+def _penalty(text: str, at: int, words: set[int] | None) -> float:
+    before = text[at-1]
+    if before in "。！？；!?;":
+        return 0.
+    if before in "，：,:":
+        return .04
+    if before in "）】》」』”’)]}»":
+        return .07
+    if before.isspace() or text.startswith(_BREAKS, at):
+        return .10
+    if before == "、":
+        return .12
+    # A dictionary boundary is a preference. It must never make a page
+    # grow when the current term cannot fit as one unit.
+    if words is not None and at not in words:
+        return .50
+    if before in "最第每" or text[at] in "的了":
+        return .36
+    return .24
+
+
+def opening_end(text: str, target: float) -> int:
+    """Consider one anchored addition on a page that already fits in full."""
+    total = reading_units(text)
+    if target <= 0 or total < 1.6 * target or _QUALIFIED.search(text):
+        return 0
+    blocked = _blocked(text)
+    words = word_boundaries(text)
+    # Compare two unequal semantic groups with leaving this whole page intact.
+    # The turn has a cost of its own. A weak boundary must save more reading load.
+    best = (total / target - 1) ** 2
+    cut = 0
+    left = 0.
+    depth = 0
+    quoted = False
+    for k, char in enumerate(text[:-1], 1):
+        left += reading_units(char)
+        if char == '"':
+            quoted = not quoted
+        elif char in _OPEN:
+            depth += 1
+        elif char in "）】》」』”’)]}»":
+            depth = max(0, depth - 1)
+        right = total - left
+        if quoted or depth or k in blocked or min(left, right) < max(7., .28 * total):
+            continue
+        boundary = _penalty(text, k, words)
+        if (boundary > .24 or boundary == .24 and not words
+                or char in "的和与或不没第最把是将被在从向每" or text[k] in "的了着过"):
+            continue
+        cost = (left / target - 1) ** 2 + (right / target - 1) ** 2 + .48 + 3 * boundary
+        if cost < best:
+            best, cut = cost, k
+    return cut
+
+
+def paginate(text: str, width: int, rows: int, measure: Callable[[str], int]) -> tuple[Page, ...]:
+    """Keep every code point, even when a single word exceeds the viewport."""
+    if rows not in (1, 2):
+        raise ValueError("A caption page must have one or two rows")
+    if not text or width < 1:
+        return ()
+    blocked = _blocked(text)
 
     def farthest(start: int) -> int:
         # Exponential search bounds work even for an unbroken long transcript.
@@ -83,24 +147,7 @@ def paginate(text: str, width: int, rows: int, measure: Callable[[str], int]) ->
     words = word_boundaries(text) if any("\u3400" <= c <= "\u9fff" for c in text) else None
 
     def penalty(at: int) -> float:
-        before = text[at-1]
-        if before in "。！？；!?;":
-            return 0.
-        if before in "，：,:":
-            return .04
-        if before in "）】》」』”’)]}»":
-            return .07
-        if before.isspace() or text.startswith(_BREAKS, at):
-            return .10
-        if before == "、":
-            return .12
-        # A dictionary boundary is a preference. It must never make a page
-        # grow when the current term cannot fit as one unit.
-        if words is not None and at not in words:
-            return .50
-        if before in "最第每" or text[at] in "的了":
-            return .36
-        return .24
+        return _penalty(text, at, words)
 
     def wrap(start: int, stop: int) -> Page:
         origin = start
@@ -139,6 +186,22 @@ def paginate(text: str, width: int, rows: int, measure: Callable[[str], int]) ->
     if len(pages) == 1:
         return tuple(pages)
 
+    if rows == 1 and len(pages) > 2:
+        # A locally attractive break can force an extra turn in a narrow
+        # window. Try filling to the last intact word before balancing.
+        packed: list[Page] = []
+        start = 0
+        while start < len(text) and len(packed) < len(pages) - 1:
+            limit = farthest(start)
+            end = next((k for k in range(limit, start, -1)
+                        if k == len(text) or k not in blocked and penalty(k) <= .24), 0)
+            if not end:
+                break
+            packed.append(Page(start, end, (text[start:end],)))
+            start = end
+        if start == len(text):
+            pages = packed
+
     # Work back from the tail. A nearly empty last page used to stay on
     # screen through the next pause even when two equally good word breaks
     # were available. Score reading load separately from physical fit.
@@ -148,16 +211,18 @@ def paginate(text: str, width: int, rows: int, measure: Callable[[str], int]) ->
 
     def score(k: int, start: int, end: int) -> float:
         balance = abs(2 * units[k] - units[start] - units[end]) / max(1., units[end] - units[start])
-        return penalty(k) + .60 * balance
+        return penalty(k) + 1.15 * balance
 
     for i in reversed(range(1, len(pages))):
         left, right = pages[i-1], pages[i]
-        if not penalty(left.end):
+        # Preserve complete sentences and reasonably loaded clause breaks.
+        old = score(left.end, left.start, right.end)
+        boundary = penalty(left.end)
+        if not boundary or (boundary <= .07 and old <= .4):
             continue
         # Do not introduce a break inside a term to improve balance.
-        old = score(left.end, left.start, right.end)
-        options = [(score(k, left.start, right.end), k) for k in range(left.start + 1, left.end)
-                   if k not in blocked and penalty(k) < .50]
+        options = [(score(k, left.start, right.end), k) for k in range(left.start + 1, right.end)
+                   if k not in blocked and penalty(k) <= .24]
         for cost, cut in sorted(options):
             if cost >= old:
                 break

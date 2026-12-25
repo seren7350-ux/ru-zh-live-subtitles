@@ -621,3 +621,244 @@ def test_runtime_drains_pages_after_stop_without_rewriting_srt(view, monkeypatch
     assert controller.metrics.page_turns == view.page_count - 1
     assert controller.metrics.displayed_subtitles == 1 and state.reading.started == view._test_now[0]
     gui.archive.save.assert_called_once_with(1, 0., 1., "Раз.", text)
+
+
+OPENING = "先把第一组测量结果记在黑板上，"
+COMPLETE = OPENING + "然后用第二组数据检验我们的结论。"
+
+
+@pytest.mark.parametrize("layout,width", [("double", 710), ("double", 1800), ("single", 1800)])
+@pytest.mark.parametrize("russian", [True, False])
+def test_in_place_addition_keeps_each_painted_row_at_its_final_position(view, layout, width, russian):
+    from live_subtitles.caption_options import CaptionOptions
+
+    view._on_configure(SimpleNamespace(width=width, height=270))
+    style = dict(options=CaptionOptions(layout), show_russian=russian, target_units=14., text_outline=True)
+    render(view, zh=COMPLETE, **style)
+    assert view.page_count == 1 and view.growing and view.page_text == OPENING
+    assert not view.fits_clause("还有一组数据，", 3)
+    rows = [(i, row.origin_x, row.origin_y) for i, row in enumerate(view._rows) if row]
+    assert not view.chinese_overflow and not view.has_next_page
+    view.complete_page()
+    for i, x, y in rows:
+        assert (view._rows[i].origin_x, view._rows[i].origin_y) == (x, y)
+    assert not view.growing and view.page_text == COMPLETE
+    assert not view.chinese_overflow and not view.has_next_page
+    render(view, zh=COMPLETE, **{**style, "show_russian": not russian})
+    view._on_configure(SimpleNamespace(width=width + 10, height=270))
+    assert view.page_text == COMPLETE and not view.growing
+
+
+@pytest.fixture
+def display(view, monkeypatch):
+    from unittest.mock import Mock
+    from live_subtitles.gui import app
+    from live_subtitles.gui.controller import DemoOverlayController
+    from live_subtitles.gui.overlay import OverlayRenderer
+    from live_subtitles.gui.state import SubtitleViewState
+
+    view._on_configure(SimpleNamespace(width=1800, height=270))
+    state = SubtitleViewState(show_russian=True)
+    state.set_status("Listening... Test")
+    root = SimpleNamespace()
+    renderer = OverlayRenderer(root, status_widget=None, subtitle_view=view)
+    overlay = SimpleNamespace(subtitle_view=view, render=lambda: renderer.render_captions(state))
+    overlay.set_running = lambda *a, **kw: overlay.render()
+    monkeypatch.setattr(app, "SubtitleOverlay", lambda *a, **kw: overlay)
+    gui = app.GuiRuntime(root, state, DemoOverlayController(), ui_poll_ms=20, clock=lambda: view._test_now[0])
+    gui.archive = Mock()
+
+    def poll(now, *events):
+        view._test_now[0] = now
+        for event in events:
+            assert gui.controller.events.put(event)
+        gui._consume_events()
+
+    return gui, poll
+
+
+def final_event(number, at, text=COMPLETE):
+    from live_subtitles.gui.events import SubtitleEvent
+    duration = 7. if number == 1 else .5
+    end = 7. + (number - 1) * .5
+    return SubtitleEvent(number, "Сначала рассмотрим первую группу данных.", text,
+                         duration, .1, .7, at, end - duration, end)
+
+
+@pytest.mark.parametrize("same_poll", [False, True])
+def test_full_arrival_paints_immediately_and_stop_finishes_only_the_pending_addition(display, view, same_poll):
+    from live_subtitles.gui.events import ChineseClause, RussianConfirmed, StoppedEvent
+
+    gui, poll = display
+    first = final_event(1, 8.)
+    poll(7.5, RussianConfirmed(1, first.russian_text, 0., 7., 7.5))
+    events = [ChineseClause(1, OPENING, 7.999)] if same_poll else []
+    poll(8., *events, first)
+    assert view.page_text == OPENING and view.growing
+    assert gui.state.reading.leading is None and gui.state.reading.current.end_seconds == 7.
+    assert gui.state.visible_ids == (1, 1)
+    assert gui.controller.metrics.displayed_subtitles == 1
+    assert OPENING in gui._caption_texts()
+    poll(8.2, StoppedEvent("done", 8.2))
+    assert view.page_text == OPENING
+    poll(10.2)
+    assert view.page_text == COMPLETE and not view.growing and not view.has_next_page
+    assert gui.state.reading.started == 10.2
+    poll(90.)
+    assert view.page_text == COMPLETE and gui.controller.metrics.page_turns == 0
+    assert gui.archive.save.call_count == 2
+    gui.archive.save.assert_called_with(1, 0., 7., first.russian_text, COMPLETE)
+
+
+def test_busy_display_reveals_remaining_text_without_replacing_it_early(display, view):
+    from live_subtitles.gui.events import ChineseClause, RussianConfirmed
+
+    gui, poll = display
+    poll(8., final_event(1, 8.))
+    assert view.growing
+    poll(8.1, RussianConfirmed(2, "Новая группа данных.", 7., 8., 8.1), ChineseClause(2, OPENING, 8.1))
+    assert view.page_text == OPENING and not gui.state.reading.leading
+    poll(8.6, final_event(2, 8.6), final_event(3, 8.6))
+    assert view.page_text == COMPLETE and view.rendered_ids == (1, 1)
+    poll(10.09)
+    assert view.rendered_ids == (1, 1)
+    poll(12.)
+    assert view.rendered_ids == (2, 2) and not view.growing and view.page_text == COMPLETE
+    poll(16.)
+    assert view.rendered_ids == (3, 3) and not gui.state.reading.pending
+    assert gui.controller.metrics.displayed_subtitles == 3 and not gui.state.reading.skipped
+
+
+def test_prefix_reading_time_starts_only_after_render_finishes(display, view):
+    from live_subtitles.gui.events import ChineseClause, RussianConfirmed
+
+    gui, poll = display
+    event = final_event(1, 8.2, OPENING + "对这些数据进行检查，" * 4)
+    poll(6., RussianConfirmed(1, event.russian_text, 0., 7., 6.))
+    render_now = gui.overlay.render
+
+    def delayed():
+        render_now()
+        view._test_now[0] = 8.14
+
+    gui.overlay.render = delayed
+    poll(6.64, ChineseClause(1, OPENING, 6.64))
+    gui.overlay.render = render_now
+    assert gui.state.reading.leading_since == 8.14
+    poll(8.2, event, final_event(2, 8.2), final_event(3, 8.2))
+    assert view.page_text == OPENING
+    poll(8.72)
+    assert view.page_text == event.chinese_text
+    poll(10.3)
+    assert view.rendered_ids == (1, 1)
+    poll(13.)
+    assert view.rendered_ids == (2, 2)
+
+
+def test_first_page_equal_to_streamed_clause_is_one_continuous_exposure(display, view):
+    from live_subtitles.caption_options import CaptionOptions
+    from live_subtitles.gui.events import ChineseClause, RussianConfirmed
+
+    gui, poll = display
+    gui.state.captions = CaptionOptions("single")
+    view._on_configure(SimpleNamespace(width=660, height=240))
+    part = "我们先看这个例子，"
+    event = final_event(1, 8.7, part + "LEFT OUTER JOIN返回了所有用户的信息。")
+    poll(7.5, RussianConfirmed(1, event.russian_text, 0., 7., 7.5))
+    poll(8., ChineseClause(1, part, 8.))
+    assert gui.state.reading.leading and view.page_text == part
+    poll(8.7, event)
+    poll(9.35)
+    assert not gui.state.reading.leading and view.page_text == part and view.has_next_page
+    assert gui.state.reading.started == 8.
+    poll(10.4)
+    assert view.page_text.startswith("LEFT OUTER JOIN")
+
+
+def test_reflow_of_an_opening_never_restarts_the_reveal(display, view):
+    gui, poll = display
+    poll(8., final_event(1, 8.))
+    assert view.growing
+    view._on_configure(SimpleNamespace(width=430, height=220))
+    poll(8.4)
+    assert view.has_next_page and not view.growing
+    view._on_configure(SimpleNamespace(width=1800, height=220))
+    poll(8.9)
+    assert not view.growing and view.page_text == COMPLETE and gui.state.reading.started == 8.9
+    poll(13., final_event(2, 13.))
+    assert view.growing
+    view._test_now[0] = 14.55
+    gui.clear()
+    poll(16.)
+    assert not view.page_text and not view.growing
+    assert gui.controller.metrics.manual_interrupted_displays == 1
+
+
+@pytest.mark.parametrize("layout, width, part, tail", [
+    ("single", 762, "现在可以开始处理，", "现在我们需要计算一系列命令的执行结果。我们在这里可以看到数据统计结果。"),
+    ("double", 660, "我们看下一个案例。", "系统从数据库管理系统中读取了数据，现在我们需要计算一系列命令的执行结果。"
+                                     "数据库管理系统中的第一张表叫做客户表。"),
+    ("double", 1400, "观察第一个例子，", "注意图表中的每一个数字和坐标轴上对应的刻度。" * 5),
+])
+def test_crowded_continuation_does_not_displace_a_visible_clause(view, layout, width, part, tail):
+    from live_subtitles.caption_options import CaptionOptions
+
+    style = dict(options=CaptionOptions(layout))
+    view._on_configure(SimpleNamespace(width=width, height=240))
+    assert view.fits_clause(part, 5)
+    render(view, zh=part, leading_words=5, **style)
+    first = view._rows[1]
+    render(view, zh=part + tail, **style)
+    assert view.page_lines[0].startswith(part) and view.has_next_page
+    assert not view.chinese_overflow and view._rows[1] == first
+    seen = view.page_text
+    while view.has_next_page:
+        view.next_page()
+        seen += view.page_text
+    assert seen == part + tail
+
+
+def test_pending_continuation_remains_readable_even_with_a_full_backlog(display, view):
+    from live_subtitles.gui.events import ChineseClause, RussianConfirmed
+    from live_subtitles.gui.reading import MAX_PENDING
+
+    gui, poll = display
+    first = final_event(1, 8.05)
+    poll(8., RussianConfirmed(1, first.russian_text, 0., 7., 7.5), ChineseClause(1, OPENING, 8.))
+    poll(8.05, first)
+    poll(8.1, *(final_event(i, 8.1) for i in range(2, MAX_PENDING + 2)))
+    assert view.page_text == OPENING
+    poll(8.7)
+    assert view.page_text == COMPLETE and view.rendered_ids == (1, 1)
+    seen = [1]
+    for step in range(1, 1000):
+        poll(8.7 + step * .1)
+        if view.rendered_ids[1] != seen[-1]:
+            assert view.page_text == COMPLETE and not view.growing
+            seen.append(view.rendered_ids[1])
+        if not gui.state.reading.pending:
+            break
+    assert seen == list(range(1, MAX_PENDING + 2))
+    assert gui.controller.metrics.auto_skipped_displays == gui.state.reading.skipped == 0
+
+
+def test_hidden_portion_of_clause_gets_no_reading_credit(display, view):
+    from live_subtitles.caption_options import CaptionOptions
+    from live_subtitles.gui.events import ChineseClause, RussianConfirmed
+
+    gui, poll = display
+    gui.state.captions = CaptionOptions("single")
+    event = final_event(1, 10., OPENING + "再把另一组数据的每项结果逐一写下来，方便接下来的比较。")
+    poll(8., RussianConfirmed(1, event.russian_text, 0., 7., 7.5), ChineseClause(1, OPENING, 8.))
+    view._on_configure(SimpleNamespace(width=270, height=240))
+    poll(8.05)
+    assert view.has_next_page and view.page_text != OPENING
+    view._on_configure(SimpleNamespace(width=1800, height=240))
+    poll(9.97)
+    poll(10., event, final_event(2, 10.), final_event(3, 10.))
+    poll(10.6)
+    assert view.page_text == event.chinese_text
+    poll(12.45)
+    assert view.rendered_ids == (1, 1)
+    poll(14.)
+    assert view.rendered_ids == (2, 2)

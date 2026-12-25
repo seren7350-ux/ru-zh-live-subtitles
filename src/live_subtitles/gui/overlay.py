@@ -185,6 +185,7 @@ class OverlayRenderer:
             self.subtitle_view.render_lines(
                 russian, chinese, cue_ids=state.visible_ids,
                 leading_words=len(state.reading.leading.russian_text.split()) if state.reading.leading else 0,
+                target_units=state.reading.target_units,
                 show_russian=state.show_russian,
                 options=state.captions,
                 russian_font_size=state.russian_font_size,

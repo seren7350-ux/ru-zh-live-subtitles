@@ -266,19 +266,21 @@ def main(argv=None, *, on_listening=None):
             if source and view._texts[0]:
                 key = "preview" if state.preview and not translation else "source"
                 timing.setdefault(source, {}).setdefault(key, now)
-            line = view._texts[1]
             leading = getattr(state.reading, "leading", None)
+            paced = getattr(view, "growing", False)
+            line = view.page_text if paced else view._texts[1]
+            paired = leading or state.reading.current
             if translation:
                 aligned_cues.add(translation)
-                paired = leading or state.reading.current
                 original_text = source_text.get(translation)
                 if (source != (translation if state.show_russian else 0) or paired is None
                         or " ".join(paired.russian_text.split()) != original_text
                         or view._texts[0] != (original_text if state.show_russian else "")
-                        or line != (" ".join(leading.chinese_text.split()) if leading else archive_text.get(translation))):
+                        or view._texts[1] != (" ".join(leading.chinese_text.split())
+                                              if leading else archive_text.get(translation))):
                     alignment_errors.add(translation)
-            if leading:
-                if (translation != leading.index or not line or view.page_count != 1
+            if leading or paced:
+                if (not translation or paired is None or translation != paired.index or not line or view.page_count != 1
                         or view.page_text != line or view._rows[1] is None or view.chinese_overflow
                         or prefixes.setdefault(translation, line) != line):
                     alignment_errors.add(translation)
@@ -301,12 +303,12 @@ def main(argv=None, *, on_listening=None):
             if (translation, line) != last_line:
                 row_view = view._rows[1]
                 changes.append(dict(at=now, cue=translation, chars=len(line), provisional=line != archive_text.get(translation, ""),
-                                    clause=bool(leading),
+                                    clause=bool(leading or paced), paced=paced,
                                     x=row_view.origin_x if row_view else None,
                                     y=row_view.origin_y if row_view else None,
                                     overflow=row_view.overflow if row_view else 0))
                 last_line = translation, line
-            if not leading and translation and line and view.page_count and view._rows[1] is not None:
+            if not (leading or paced) and translation and line and view.page_count and view._rows[1] is not None:
                 timing.setdefault(translation, {}).setdefault("translation", now)
 
         runtime._consume_event = consume_event
@@ -346,7 +348,7 @@ def main(argv=None, *, on_listening=None):
             view = runtime.overlay.subtitle_view
             queue = runtime.state.reading
             drained = (controller.last_exitcode is not None and not queue.pending
-                       and not view.has_next_page
+                       and not view.has_next_page and not getattr(view, "growing", False)
                        and (not queue.current or time.perf_counter() - queue.started >= MIN_HOLD))
             if drained or elapsed > args.seconds + 240:
                 if listening is not None:
