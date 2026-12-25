@@ -4,15 +4,17 @@
 
 ## 中文
 
-在 Windows 10/11 x64 上把俄语授课实时翻译成中文，叠在 PowerPoint 下方。全程离线。**1.4.0 是本地测试版**，首次使用默认自动监听、只显示中文。
+在 Windows 10/11 x64 上把俄语授课实时翻译成中文，叠加在 PowerPoint 幻灯片上。全程离线。首次使用默认自动监听、只显示中文。
 
 ![中文课堂字幕与工具栏，Windows 示例](docs/design/classroom-130/zh.png)
 
 ### 安装
 
-将本地测试包 `RuZhSubtitles-1.4.0-Setup-x64.exe` 和 [v0.6.0 的五个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) `deps-*.zip` 放进同一目录，保留原名，运行 EXE。安装程序自动校验和解压。使用现有模型升级时先退出旧版，再将新版安装到原目录。已有依赖通过校验即可复用。
+[下载 1.4.0 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/RuZhSubtitles-1.4.0-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/SHA256SUMS.txt) · [离线安装说明](docs/model-assets-setup.md)
 
-公开稳定版仍为 [1.1.1 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.1.1/RuZhSubtitles-1.1.1-Setup-x64.exe)，界面和字幕行为与本页不同。[离线安装说明](docs/model-assets-setup.md)
+**首次安装**　另下载 [v0.6.0 的五个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0)（仅 `deps-*.zip`）。与新版 EXE 放在同一目录，保留原名，无需解压。安装程序未签名，请核对校验值后运行。
+
+**升级**　先退出旧版，再运行新版安装程序，选择原安装目录。已有组件通过校验后会直接复用。如果提示缺少或损坏的文件，按提示补齐对应的 ZIP 即可。
 
 ### 上课
 
@@ -32,15 +34,17 @@ Silero VAD 6.2.1 和 GigaAM-v4 RNNT FP32 在 CPU 上检测和识别语音。llam
 
 ## Русский
 
-**Локальная тестовая версия 1.4.0 для Windows 10/11 x64.** Приложение распознаёт русскую речь и показывает китайский перевод поверх слайдов PowerPoint. Интернет во время занятия не нужен.
+Приложение для Windows 10/11 x64 распознаёт русскую речь и показывает китайский перевод поверх слайдов PowerPoint. Интернет во время занятия не нужен.
 
 ![Пример с включённой русской строкой](docs/design/classroom-130/both.png)
 
 ### Установка
 
-Положите локальный файл `RuZhSubtitles-1.4.0-Setup-x64.exe` и [пять архивов из выпуска v0.6.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) `deps-*.zip` в одну папку. Сохраните имена файлов и запустите EXE. Установщик проверит и распакует архивы. Для обновления закройте приложение, затем выберите прежнюю папку установки. Исправные компоненты будут использованы повторно.
+[Скачать установщик 1.4.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/RuZhSubtitles-1.4.0-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.0/SHA256SUMS.txt) · [Инструкция по установке](docs/model-assets-setup.md)
 
-[Опубликованная стабильная версия 1.1.1](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.1.1/RuZhSubtitles-1.1.1-Setup-x64.exe) отличается от описанной здесь версии. [Инструкция по установке](docs/model-assets-setup.md)
+**Первая установка**　Скачайте также [пять архивов из выпуска v0.6.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) (только `deps-*.zip`). Сохраните их рядом с новым установщиком, не переименовывая и не распаковывая. Установщик без цифровой подписи. Перед запуском проверьте контрольные суммы.
+
+**Обновление**　Закройте программу, запустите новый установщик и выберите прежнюю папку установки. Исправные компоненты будут использованы повторно. Если установщик перечислит недостающие или повреждённые архивы, скачайте только их.
 
 ### На занятии
 
