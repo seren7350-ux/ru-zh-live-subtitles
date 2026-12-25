@@ -40,19 +40,14 @@ def test_version_and_download_links_match_both_languages():
     assert project["version"] == __version__
     exe = f"RuZhSubtitles-{__version__}-Setup-x64.exe"
     readme = (ROOT / "README.md").read_text("utf8")
-    # Keep public downloads pinned to the published build until a new release exists.
-    published = "1.4.0"
-    public_exe = f"RuZhSubtitles-{published}-Setup-x64.exe"
     links = re.findall(r"\((https://[^)]+/releases/download/[^)]+)\)", readme)
     releases = "https://github.com/seren7350-ux/ru-zh-live-subtitles/releases"
-    download = f"{releases}/download/v{published}"
-    expected = f"{download}/{public_exe}"
+    download = f"{releases}/download/v{__version__}"
+    expected = f"{download}/{exe}"
     assert links == [expected, f"{download}/SHA256SUMS.txt"] * 2
     for section in ("中文", "Русский"):
         guide = readme.split(f"## {section}\n", 1)[1].split("\n## ", 1)[0]
-        assert guide.count(public_exe) == guide.count(expected) == 1
-        if __version__ != published:
-            assert guide.count(f"`{exe}`") == 1
+        assert guide.count(exe) == guide.count(expected) == 1
         assert guide.count(f"({download}/SHA256SUMS.txt)") == 1
         assert guide.count(f"({releases}/tag/v0.6.0)") == 1
         assert "deps-*.zip" in guide
