@@ -672,16 +672,37 @@ def test_settings_is_modeless_without_permanent_native_owner() -> None:
     assert panel.window.transient_owner is None
 
 
-def test_windows_settings_are_a_tool_window_before_first_show(monkeypatch):
+def test_windows_minimize_restores_same_page_on_activation_without_stopping(monkeypatch):
     from live_subtitles.gui import settings_panel
 
     monkeypatch.setattr(settings_panel, "sys", SimpleNamespace(platform="win32"))
-    panel, *_ = build_panel()
-    assert panel.window.attribute_calls[0] == ("-toolwindow", True)
+    overlay, root = overlay_stub()
+    panel, _, tk, calls = build_panel(state=overlay.state, running=True)
+    panel._on_hide = overlay._suppress_focus_recovery
+    overlay.settings_panel = panel
+    overlay._suppress_focus_recovery()
     panel.show()
-    panel.hide()
-    panel.show()
-    assert ("-toolwindow", False) not in panel.window.attribute_calls
+    panel.select_page("Diagnostics")
+    window = panel.window
+    assert ("-toolwindow", True) not in window.attribute_calls
+    panel.last_geometry = "700x500+10+10"
+    window.geometry("765x530+80+90")
+    window._state = "iconic"
+    window.bindings["<Unmap>"](SimpleNamespace(widget=window))
+    assert panel.minimized and window.state() == "withdrawn"
+    assert not overlay.state.settings_visible
+    overlay._on_root_focus(SimpleNamespace(widget=root))
+    root.run_idle()
+    assert panel.is_visible() and not panel.minimized and overlay.state.settings_visible
+    assert panel.nav.active == "Diagnostics" and window.geometry() == "765x530+80+90"
+    assert len(tk.toplevels) == 1 and not calls
+
+    window.protocols["WM_DELETE_WINDOW"]()
+    window.bindings["<Unmap>"](SimpleNamespace(widget=window))
+    overlay._on_root_focus_out(SimpleNamespace(widget=root))
+    overlay._on_root_focus(SimpleNamespace(widget=root))
+    root.run_idle()
+    assert not panel.is_visible() and not panel.minimized and not calls
 
 
 def test_input_page_shows_failure_detail_and_clears_it_on_retry():
@@ -1188,6 +1209,7 @@ def test_resize_callback_error_does_not_change_session_shutdown_state() -> None:
 class FakePanel:
     def __init__(self, state: SubtitleViewState) -> None:
         self.state_model = state
+        self.minimized = False
         self.window = FakeToplevel()
         self.show_calls = 0
         self.hide_calls = 0

@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 from typing import Any, Callable, Sequence
 
 from .caption_bitmap import CaptionBitmap
-from .win32 import bind, checked_window_long, window_api
+from .win32 import checked_window_long, window_api, window_long_ptr_setter
 from .windows_pointer import keep_pointer_focus
 
 
@@ -21,8 +20,7 @@ class _WindowOwner:
         self.is_visible = api.IsWindowVisible
         self.get_owner = api.GetWindow
         self.set_style = api.SetWindowLongW
-        setter = "SetWindowLongPtrW" if ctypes.sizeof(ctypes.c_void_p) == 8 else "SetWindowLongW"
-        self.set_owner = bind(api, setter, ctypes.c_ssize_t, wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+        self.set_owner = window_long_ptr_setter(api)
         self.set_position = api.SetWindowPos
 
     def wrapper(self, widget: Any) -> int:

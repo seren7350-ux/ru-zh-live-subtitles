@@ -30,6 +30,11 @@ def window_api(*extra_signatures):
     ))
 
 
+def window_long_ptr_setter(api):
+    setter = "SetWindowLongPtrW" if ctypes.sizeof(ctypes.c_void_p) == 8 else "SetWindowLongW"
+    return bind(api, setter, ctypes.c_ssize_t, wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+
+
 def checked_window_long(function, hwnd, index, *value):
     """Get/SetWindowLong may return zero on success. Only last-error distinguishes it."""
     ctypes.set_last_error(0)

@@ -63,6 +63,13 @@ class GuiThread(ctypes.Structure):
     ]
 
 
+class TitleBarInfo(ctypes.Structure):
+    _fields_ = [
+        ("size", wintypes.DWORD), ("bar", wintypes.RECT),
+        ("states", wintypes.DWORD * 6), ("buttons", wintypes.RECT * 6),
+    ]
+
+
 def wrapper(widget):
     return gui.GetAncestor(widget.winfo_id(), C.GA_ROOT)
 
@@ -104,10 +111,10 @@ class Probe:
         self.state = SubtitleViewState(position="floating", auto_start=False)
         self.state.add_subtitle(SubtitleEntry(1, "Тест", "测试", 1., .1, .2))
         self.state.reading.advance(1.)
-        self.starts = []
+        self.starts, self.stops, self.exits = [], [], []
         self.overlay = SubtitleOverlay(
-            self.root, self.state, on_start=lambda: self.starts.append(True), on_stop=lambda: None,
-            on_clear=self.state.clear, on_exit=lambda: None,
+            self.root, self.state, on_start=lambda: self.starts.append(True), on_stop=lambda: self.stops.append(True),
+            on_clear=self.state.clear, on_exit=lambda: self.exits.append(True),
         )
         self.root.geometry("960x240+60+180")
         self.root.update()
@@ -328,6 +335,44 @@ class Probe:
         o.set_opacity(0.)
         r.update()
 
+    def settings_minimize(self):
+        o, r = self.overlay, self.root
+        panel = o.settings_panel
+        panel.select_page("Diagnostics")
+        o.set_running(True)
+        r.update()
+        hwnd = wrapper(panel.window)
+        info = TitleBarInfo(ctypes.sizeof(TitleBarInfo))
+        gui.SendMessage(hwnd, 0x033F, 0, ctypes.addressof(info))  # WM_GETTITLEBARINFOEX
+        for index in (2, 5):  # Minimize, Close
+            button = info.buttons[index]
+            assert not info.states[index] & 0x8001  # INVISIBLE | UNAVAILABLE
+            assert button.right > button.left and button.bottom > button.top
+        position = gui.GetWindowRect(hwnd)
+        gui.PostMessage(hwnd, C.WM_SYSCOMMAND, C.SC_MINIMIZE, 0)
+        r.update()
+        assert not gui.IsWindowVisible(hwnd) and panel.minimized and not self.state.settings_visible
+        assert not gui.IsIconic(wrapper(r)) and o.running
+        self.state.add_subtitle(SubtitleEntry(4, "Дальше.", "继续。", 16., .1, .7))
+        self.state.reading.advance(16.)
+        o.render()
+        r.update()
+        assert o.subtitle_view.page_text == "继续。" and not panel.is_visible()
+        self.shell("settings minimized")
+        gui.SetActiveWindow(wrapper(r))
+        r.update()
+        assert panel.is_visible() and panel.nav.active == "Diagnostics"
+        assert gui.GetWindowRect(hwnd) == position and not panel.minimized
+        self.shell("settings restored")
+        gui.PostMessage(hwnd, C.WM_CLOSE, 0, 0)
+        r.update()
+        assert not panel.is_visible() and not panel.minimized and o.running
+        assert not self.stops and not self.exits and self.starts == [True]
+        o.toggle_settings_panel()
+        r.update()
+        assert wrapper(panel.window) == hwnd and panel.is_visible()
+        o.set_running(False)
+
     def recovery(self):
         o, r = self.overlay, self.root
         o.hide_settings_panel()
@@ -342,6 +387,10 @@ class Probe:
         r.update()
         assert gui.GetActiveWindow() == panel and gui.GetAncestor(gui.GetFocus(), C.GA_ROOT) == panel
         self.shell("settings")
+        if hasattr(o.settings_panel, "minimized"):
+            self.settings_minimize()
+        else:
+            self.failures.append("settings minimize unavailable")
         for _ in range(2):
             old = wrapper(r)
             o.toggle_borderless()

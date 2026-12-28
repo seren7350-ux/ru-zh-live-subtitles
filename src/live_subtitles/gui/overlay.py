@@ -568,11 +568,16 @@ class SubtitleOverlay:
 
     def _recover_controls(self) -> None:
         if (self.closing or self.windows.transition_pending or self._dragging or self._context_pressed
-                or self._resize_session is not None or not self._focus_recovery_ready):
-            return
-        if self.state.opacity > 0 and self.state.toolbar_visible:
+                or self._resize_session is not None):
             return
         panel = self._existing_settings_panel()
+        # Opening via right-click suppresses automatic focus recovery. An
+        # explicit minimize still needs to restore on the next activation.
+        if panel is not None and panel.minimized:
+            panel.show()
+            return
+        if not self._focus_recovery_ready or (self.state.opacity > 0 and self.state.toolbar_visible):
+            return
         if panel is not None and panel.is_visible():
             return
         if panel is None:

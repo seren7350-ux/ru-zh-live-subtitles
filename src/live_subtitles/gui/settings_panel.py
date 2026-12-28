@@ -10,6 +10,7 @@ from ..installed_assets import InstalledAssetsReport
 from .i18n import LANGUAGES, LANGUAGE_NAMES, translate, translate_widgets
 from .microphone_selector import MICROPHONE_FAILURE, MicrophoneSelectorSnapshot
 from .workarea import window_placement
+from .windows_taskbar import bind_window_lifecycle, create_settings_window
 from .commands import bind_start_stop
 from .state import DEFAULT_CHINESE_COLOR, SubtitleViewState
 from . import settings_theme as theme
@@ -104,15 +105,16 @@ class SettingsPanel:
         ui.language(state.ui_language)
         ui.fields()
         px = ui.px
-        # A native transient owner would force the panel above the captions
-        # even after the user clicks the captions. Keep only the Tk parent.
-        self.window = window = tk_module.Toplevel(root, background=theme.SURFACE)
-        if sys.platform == "win32":
-            # Set before first mapping so Explorer only sees the subtitle
-            # taskbar button. Settings still accepts ordinary keyboard input.
-            window.attributes("-toolwindow", True)
+        self.minimized = False
+        if sys.platform == "win32" and hasattr(root, "tk"):
+            window = create_settings_window(root, tk_module, theme.SURFACE)
+        else:
+            window = tk_module.Toplevel(root, background=theme.SURFACE)
+        self.window = window
         self._timers: set[str] = set()
         window.bind("<Destroy>", self._dispose)
+        if sys.platform == "win32":
+            bind_window_lifecycle(window, "<Unmap>", self._on_unmap)
         window.attributes("-topmost", bool(state.topmost))
         window.attributes("-alpha", 1.0)
         self.nav = Navigation(window, root, ui, self.select_page)
@@ -660,6 +662,7 @@ class SettingsPanel:
     def show(self) -> None:
         if not self.exists():
             return
+        self.minimized = False
         previous = self.window.state()
         if previous != "zoomed":
             self.window.deiconify()
@@ -689,14 +692,24 @@ class SettingsPanel:
             x, y, width, height = fitted
             window.geometry(f"{width}x{height}+{x}+{y}")
 
-    def hide(self) -> None:
+    def _on_unmap(self, _event: Any) -> None:
+        # Windows parks minimized owned windows as tiny bars on the desktop.
+        # Withdraw ours and let Tk restore its current normal/zoomed placement.
+        if self.window.state() == "iconic":
+            self.hide(minimized=True)
+
+    def hide(self, *, minimized: bool = False) -> None:
+        self.minimized = minimized
         if not self.exists():
             self.state_model.settings_visible = False
             return
         try:
             if self.window.state() == "withdrawn":
                 return
-            if self._on_hide is not None:
+            if minimized:
+                # Do not suppress the next taskbar activation as Close does.
+                self.last_geometry = None
+            elif self._on_hide is not None:
                 self._on_hide()
             self.hints.dismiss()
             if self.window.state() == "normal" and self.window.winfo_width() > 1 and self.window.winfo_height() > 1:

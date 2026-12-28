@@ -10,9 +10,9 @@
 
 ### 安装
 
-[下载 1.4.1 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.1/RuZhSubtitles-1.4.1-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.1/SHA256SUMS.txt) · [离线安装说明](docs/model-assets-setup.md)
+[下载 1.4.2 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.2/RuZhSubtitles-1.4.2-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.2/SHA256SUMS.txt) · [离线安装说明](docs/model-assets-setup.md)
 
-**1.4.1 更新**　长译文可以分两次显示，先出现的文字留在原位。翻页节奏随近期语速和排队情况逐步调整。详见[显示节奏与验证](docs/adaptive-display-141.md)。
+**1.4.2 更新**　设置窗口新增最小化按钮。点「−」收起设置，重新激活字幕主窗口时回到原来的设置页。点设置窗口的「×」也不会中断字幕。要退出程序，右键点击 Windows 任务栏上的字幕图标，选择「关闭窗口」，或在程序窗口中按 **Ctrl+Q**。
 
 **首次安装**　另下载 [v0.6.0 的五个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0)（仅 `deps-*.zip`）。与新版 EXE 放在同一目录，保留原名，无需解压。安装程序未签名，请核对校验值后运行。
 
@@ -42,9 +42,9 @@ Silero VAD 6.2.1 和 GigaAM-v4 RNNT FP32 在 CPU 上检测和识别语音。llam
 
 ### Установка
 
-[Скачать установщик 1.4.1](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.1/RuZhSubtitles-1.4.1-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.1/SHA256SUMS.txt) · [Инструкция по установке](docs/model-assets-setup.md)
+[Скачать установщик 1.4.2](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.2/RuZhSubtitles-1.4.2-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.4.2/SHA256SUMS.txt) · [Инструкция по установке](docs/model-assets-setup.md)
 
-**Что нового в 1.4.1**　Длинный перевод может появляться по частям. Уже показанный текст остаётся на месте. Темп смены субтитров плавно меняется в зависимости от скорости речи и очереди готовых переводов. Подробнее [о показе субтитров и проверке](docs/adaptive-display-141.md) (на китайском).
+**Что нового в 1.4.2**　В окне настроек появилась кнопка «−». Нажмите её, чтобы свернуть настройки. Когда вы снова активируете окно субтитров, откроется та же вкладка. Кнопка «×» в окне настроек тоже не прерывает показ субтитров. Чтобы выйти из программы, щёлкните правой кнопкой мыши по её значку на панели задач Windows и выберите «Закрыть окно» или нажмите **Ctrl+Q** в активном окне программы.
 
 **Первая установка**　Скачайте также [пять архивов из выпуска v0.6.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0) (только `deps-*.zip`). Сохраните их рядом с новым установщиком, не переименовывая и не распаковывая. Установщик без цифровой подписи. Перед запуском проверьте контрольные суммы.
 

@@ -7,7 +7,7 @@ from ctypes import wintypes
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from .win32 import checked_window_long, window_api
+from .win32 import checked_window_long, window_api, window_long_ptr_setter
 from .windows_pointer import keep_pointer_focus
 
 
@@ -29,6 +29,33 @@ SWP_SHOWWINDOW = 0x0040
 SWP_HIDEWINDOW = 0x0080
 FLASHW_TRAY = 2
 SW_RESTORE = 9
+
+
+def create_settings_window(root: Any, tk: Any, background: str) -> Any:
+    """Keep a normal title bar without a second taskbar entry on Windows."""
+    # A tool window loses Minimize. Owning Settings directly from the overlay
+    # would force it above the captions, and F11 replaces the overlay HWND.
+    # Reuse one invisible owner for the lifetime of the Tk application.
+    owner = root.children.get("settings_owner")
+    if owner is None:
+        owner = tk.Toplevel(root, name="settings_owner")
+        owner.withdraw()
+        owner.lift()  # Create the native wrapper without mapping it.
+    window = tk.Toplevel(owner, background=background)
+    window.withdraw()
+    window.lift()
+    api = window_api()
+    try:
+        hwnd = api.GetAncestor(window.winfo_id(), GA_ROOT)
+        parent = api.GetAncestor(owner.winfo_id(), GA_ROOT)
+        if not hwnd or not parent:
+            raise OSError("Settings window has no native wrapper.")
+        checked_window_long(window_long_ptr_setter(api), hwnd, -8, parent)  # GWLP_HWNDPARENT
+    except OSError:
+        from ..diagnostic_logging import diagnostic_logger
+        diagnostic_logger().exception("Could not attach Settings to its hidden owner")
+        window.attributes("-toolwindow", True)
+    return window
 
 
 def bind_window_lifecycle(root: Any, sequence: str, callback: Callable[[Any], None]) -> None:
