@@ -1,9 +1,12 @@
 """The Diagnostics page renders session facts. It never starts a device or a model."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 from typing import Any
 
 from .. import __version__
+from ..diagnostic_export import ExportLogs, ExportResult
+from ..diagnostic_logging import diagnostic_logger
 from ..installed_assets import InstalledAssetsReport, display_path
 from . import settings_theme as theme
 from .runtime_view import TranslationPanel
@@ -23,10 +26,11 @@ def model_status(report: InstalledAssetsReport, state: SubtitleViewState) -> str
 
 class DiagnosticsPage:
     def __init__(self, form: SettingsForm, page, state: SubtitleViewState, *,
-                 models, recheck, clear, exit_app, logs, dump_threads):
+                 models, recheck, clear, exit_app, export_logs: ExportLogs | None):
         self.form, self.page, self.state = form, page, state
         self.ui = ui = form.ui
-        self._dump_threads = dump_threads
+        self._export_logs = export_logs
+        self._export: Future[ExportResult] | None = None
         self._notice_timer = None
         self.model_status: Any | None = None
         self.model_recheck_button: Any | None = None
@@ -48,12 +52,10 @@ class DiagnosticsPage:
                         models.open_instructions, kind="link")
         else:
             form.label(self.assets, "Demo mode · no microphone or models required.", pady=(8, 8))
-        if logs or dump_threads:
+        if export_logs:
             support = form.section(self.content, "Troubleshooting")
-            if logs:
-                form.button(form.row(support, pad=4), "Open logs folder", logs, glyph="folder")
-            if dump_threads:
-                form.button(form.row(support, pad=4), "Save thread diagnostics", self.save_diagnostics)
+            self.export_button = form.button(form.row(support, pad=4), "Export today’s logs (ZIP)",
+                                             self.export, glyph="download")
         self.notice = form.label(self.content, "", base=theme.SURFACE, tone=theme.GREEN,
                                  font=ui.small, pack=False)
         self.notice.bind("<Destroy>", self._dispose)
@@ -90,19 +92,48 @@ class DiagnosticsPage:
         if self.page.canvas is not None:
             self.page.canvas.yview_moveto(0)
 
-    def save_diagnostics(self) -> None:
-        if not self._dump_threads:
-            return
-        saved = self._dump_threads()
-        if not self.notice.winfo_exists():
+    def export(self) -> None:
+        if self._export is not None or not self._export_logs:
             return
         if self._notice_timer is not None:
             self.notice.after_cancel(self._notice_timer)
-        text = ("Diagnostics saved to the logs folder." if saved else
-                "Could not save diagnostics. Check free space and folder permissions.")
-        self.notice.configure(text=self.ui.tr(text), foreground=theme.GREEN if saved else theme.ERROR)
+        self.notice.pack_forget()
+        self.export_button.configure(text=self.ui.tr("Exporting…"), state="disabled")
+        try:
+            self._export = self._export_logs()
+        except Exception:
+            self._failed()
+            return
+        self._poll_export()
+
+    def _poll_export(self) -> None:
+        if self._export is None:
+            return
+        if not self._export.done():
+            self._notice_timer = self.notice.after(80, self._poll_export)
+            return
+        try:
+            result = self._export.result()
+        except Exception:
+            self._failed()
+            return
+        if result.incomplete:
+            self._finish("ZIP saved to Downloads. Some diagnostics were unavailable.", theme.AMBER)
+        elif not result.subtitles:
+            self._finish("ZIP saved to Downloads. No subtitles found for today.", theme.AMBER)
+        else:
+            self._finish("Today’s logs and subtitles saved to Downloads.", theme.GREEN)
+
+    def _failed(self) -> None:
+        diagnostic_logger().exception("Could not export diagnostics ZIP")
+        self._finish("Could not export logs. Check disk space and folder permissions.", theme.ERROR)
+
+    def _finish(self, text: str, color: str) -> None:
+        self._export = None
+        self.export_button.configure(text=self.ui.tr("Export today’s logs (ZIP)"), state="normal")
+        self.notice.configure(text=self.ui.tr(text), foreground=color)
         self.notice.pack(fill="x", pady=(self.ui.px(10), 0), before=self.about)
-        self._notice_timer = self.notice.after(3000, self._hide_notice)
+        self._notice_timer = self.notice.after(5000, self._hide_notice)
 
     def _hide_notice(self) -> None:
         self._notice_timer = None

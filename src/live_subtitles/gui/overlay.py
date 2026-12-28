@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from ..diagnostic_export import ExportLogs
 from . import artwork
 from . import settings_theme as theme
 from .guidance import SessionClock, Stage, Tooltips, issue_action
@@ -248,8 +249,7 @@ class SubtitleOverlay:
         self.model_callbacks = models
         self.on_open_subtitles = on_open_subtitles
         self.on_restore_defaults: Callable[[str], None] | None = None
-        self.on_open_logs: Callable[[], None] | None = None
-        self.on_dump_threads: Callable[[], bool] | None = None
+        self.on_export_logs: ExportLogs | None = None
         self._session_controls: tuple[object, ...] | None = None
         self.running = False
         self.closing = False
@@ -877,8 +877,7 @@ class SubtitleOverlay:
             on_toggle_toolbar=self.toggle_toolbar,
             on_hide=self._suppress_focus_recovery,
             on_restore_defaults=self.on_restore_defaults,
-            on_open_logs=self.on_open_logs,
-            on_dump_threads=self.on_dump_threads,
+            on_export_logs=self.on_export_logs,
             initial_page=initial_page,
         )
         self.settings_panel = panel

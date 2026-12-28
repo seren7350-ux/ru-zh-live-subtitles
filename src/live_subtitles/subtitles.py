@@ -7,7 +7,7 @@ import os
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 from collections.abc import Callable
 
 from .diagnostic_logging import diagnostic_logger
@@ -45,9 +45,9 @@ class SrtSession:
         self._failed = False
 
     @classmethod
-    def create(cls, directory: Path) -> SrtSession:
+    def create(cls, directory: Path, *, session_id: UUID | None = None) -> SrtSession:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        return cls._create_file(directory, f"subtitles-{stamp}-{uuid4().hex}.srt")
+        return cls._create_file(directory, f"subtitles-{stamp}-{(session_id or uuid4()).hex}.srt")
 
     @classmethod
     def _create_file(cls, directory: Path, filename: str) -> SrtSession:
@@ -129,20 +129,20 @@ class CaptionArchive:
     """Paired source and bilingual SRT files with independent failure handling."""
 
     def __init__(self, directory: Path, on_failure: Callable[[bool], None],
-                 *, on_invalid: Callable[[], None] | None = None) -> None:
+                 *, on_invalid: Callable[[], None] | None = None, session_id: UUID | None = None) -> None:
         self.on_failure = on_failure
         self.on_invalid = on_invalid
         self.bilingual: SrtSession | None = None
         self.source: SrtSession | None = None
         try:
-            self.bilingual = SrtSession.create(directory)
+            self.bilingual = SrtSession.create(directory, session_id=session_id)
         except (OSError, RuntimeError, ValueError):
             on_failure(False)
         try:
             source_dir = directory / "russian"
             self.source = (
                 SrtSession._create_file(source_dir, self.bilingual.path.name)
-                if self.bilingual is not None else SrtSession.create(source_dir)
+                if self.bilingual is not None else SrtSession.create(source_dir, session_id=session_id)
             )
         except (OSError, RuntimeError, ValueError):
             on_failure(True)

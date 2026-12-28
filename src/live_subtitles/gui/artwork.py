@@ -114,6 +114,9 @@ def _glyph(d, name):
     if name == "refresh":
         return combined([np.maximum(stroke(circle(12, 12, 8.3)), np.minimum(x - 15, 11 - y)),
                          path((20, 3.5), (20, 8.5), (15, 8.5))])
+    if name == "download":
+        return combined([path((12, 3), (12, 15)), path((7, 10), (12, 15), (17, 10)),
+                         path((3, 15), (3, 20), (21, 20), (21, 15))])
     if name == "folder":
         return combined([stroke(box(2, 7, 22, 20, 2.5)), path((2, 10), (2, 6), (3.6, 4.5),
                          (9, 4.5), (11.5, 7)), path((2.7, 11), (21.3, 11))])

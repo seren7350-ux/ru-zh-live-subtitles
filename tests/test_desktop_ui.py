@@ -5,6 +5,7 @@ import gc
 import math
 import sys
 import weakref
+from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -118,8 +119,7 @@ def desktop(interpreter_ref, monkeypatch, tmp_path, request):
                               on_exit=Mock(), on_open_subtitles=Mock(), microphone=mic, models=models)
     overlay._initial_fit_pending = False
     overlay.on_restore_defaults = Mock()
-    overlay.on_open_logs = Mock()
-    overlay.on_dump_threads = Mock()
+    overlay.on_export_logs = Mock(return_value=Future())
     root.geometry("1100x250+-14000+500")
     if not sys.platform == "win32":
         root.deiconify()
@@ -302,7 +302,7 @@ def test_destroying_panel_cancels_timers_without_another_tk_poll(desktop, monkey
     root, overlay, panel, state = desktop
     panel.select_page("Diagnostics")
     root.update()
-    panel.diagnostics.save_diagnostics()
+    panel.diagnostics.export_button.invoke()
     notice = panel.diagnostics._notice_timer
     panel.select_page("More")
     root.update()
@@ -491,14 +491,23 @@ def test_toolbar_session_feedback_and_recovery_targets(desktop):
     assert panel.nav.active == "Diagnostics" and "mt/test" in panel.diagnostics.model_status.cget("text")
     panel.models = old
     panel.diagnostics.model_recheck_button.invoke()
-    overlay.on_dump_threads.return_value = False
-    panel.diagnostics.save_diagnostics()
+    export = panel.diagnostics.export_button
+    assert export.cget("text") == panel.tr("Export today’s logs (ZIP)")
+    export.invoke()
+    assert export.instate(["disabled"])
+    export.invoke()
+    overlay.on_export_logs.assert_called_once()
+    overlay.on_export_logs.return_value.set_exception(OSError("disk full"))
+    root.after(120, root.quit)
+    root.mainloop()
+    assert not export.instate(["disabled"])
     assert panel.diagnostics.notice.cget("text") == panel.tr(
-        "Could not save diagnostics. Check free space and folder permissions.")
-    overlay.on_dump_threads.return_value = True
-    panel.diagnostics.save_diagnostics()
-    assert panel.diagnostics.notice.winfo_manager() and overlay.on_dump_threads.called
-    assert panel.diagnostics.notice.cget("text") == panel.tr("Diagnostics saved to the logs folder.")
+        "Could not export logs. Check disk space and folder permissions.")
+    overlay.on_export_logs.return_value = Future()
+    overlay.on_export_logs.return_value.set_result(SimpleNamespace(subtitles=True, incomplete=False))
+    export.invoke()
+    assert panel.diagnostics.notice.winfo_manager() and overlay.on_export_logs.call_count == 2
+    assert panel.diagnostics.notice.cget("text") == panel.tr("Today’s logs and subtitles saved to Downloads.")
     state.latest_error = ""
     state.srt_error = "SRT saving failed for bilingual captions."
     overlay.render()

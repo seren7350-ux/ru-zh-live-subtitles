@@ -6,6 +6,7 @@ from functools import partial
 import sys
 from typing import Any, Callable
 
+from ..diagnostic_export import ExportLogs
 from ..installed_assets import InstalledAssetsReport
 from .i18n import LANGUAGES, LANGUAGE_NAMES, translate, translate_widgets
 from .microphone_selector import MICROPHONE_FAILURE, MicrophoneSelectorSnapshot
@@ -70,8 +71,7 @@ class SettingsPanel:
         on_toggle_toolbar: Callable[[], None] | None = None,
         on_hide: Callable[[], None] | None = None,
         on_restore_defaults: Callable[[str], None] | None = None,
-        on_open_logs: Callable[[], None] | None = None,
-        on_dump_threads: Callable[[], bool] | None = None,
+        on_export_logs: ExportLogs | None = None,
         on_language_change: Callable[[], None] | None = None,
         initial_page: str = "Appearance",
         tk_module: Any | None = None,
@@ -147,7 +147,7 @@ class SettingsPanel:
             "General": self._input,
             "More": partial(self._window_page, on_toggle_topmost, on_toggle_borderless,
                             on_toggle_toolbar, on_position),
-            "Diagnostics": partial(self._diagnostics, on_clear, on_exit, on_open_logs, on_dump_threads),
+            "Diagnostics": partial(self._diagnostics, on_clear, on_exit, on_export_logs),
             "Shortcuts": self._shortcuts,
         }
         self.input_reset_button = None
@@ -380,11 +380,11 @@ class SettingsPanel:
             self.subtitles_button = self.form.button(self.form.row(files), "Open subtitles folder",
                                                  self._open_subtitles, glyph="folder")
 
-    def _diagnostics(self, clear, exit_app, logs, dump_threads):
+    def _diagnostics(self, clear, exit_app, export_logs):
         self.diagnostics = DiagnosticsPage(
             self.form, self.nav.pages["Diagnostics"], self.state_model,
             models=self.models, recheck=self._recheck_models, clear=clear, exit_app=exit_app,
-            logs=logs, dump_threads=dump_threads,
+            export_logs=export_logs,
         )
 
     def _shortcuts(self):

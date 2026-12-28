@@ -117,10 +117,15 @@ MESSAGES = {
     "Russian originals are saved in the russian subfolder.": (
         "完整俄文原稿另存于 russian 子文件夹。", "Оригинал на русском сохраняется отдельно в подпапке russian."),
     "Troubleshooting": ("故障排查", "Устранение неполадок"),
-    "Diagnostics saved to the logs folder.": ("诊断已保存到日志文件夹。", "Диагностика сохранена в папке журналов."),
-    "Could not save diagnostics. Check free space and folder permissions.": (
-        "无法保存诊断。请检查磁盘剩余空间和文件夹权限。",
-        "Не удалось сохранить диагностику. Проверьте место на диске и права доступа к папке."),
+    "Exporting…": ("正在导出…", "Экспорт…"),
+    "Today’s logs and subtitles saved to Downloads.": (
+        "今天的日志和字幕已打包到「下载」文件夹。", "Журналы и субтитры за сегодня сохранены в папке «Загрузки»."),
+    "ZIP saved to Downloads. No subtitles found for today.": (
+        "ZIP 已保存到「下载」文件夹。今天还没有字幕。", "Архив сохранён в папке «Загрузки». За сегодня субтитров нет."),
+    "ZIP saved to Downloads. Some diagnostics were unavailable.": (
+        "ZIP 已保存到「下载」文件夹。部分诊断信息不可用。", "Архив сохранён в папке «Загрузки». Часть данных недоступна."),
+    "Could not export logs. Check disk space and folder permissions.": (
+        "导出失败，请检查磁盘空间和文件夹权限。", "Не удалось создать архив. Проверьте место на диске и права доступа к папке."),
     "Verifying model files…": ("正在校验模型文件…", "Проверка файлов моделей…"),
     "Start or stop": ("开始或停止", "Начать или остановить"),
     "Toggle toolbar": ("显示或隐藏工具栏", "Показать или скрыть панель"),
@@ -216,8 +221,7 @@ MESSAGES = {
     "Open model folder": ("打开模型目录", "Открыть папку моделей"),
     "Open model setup instructions": ("模型安装说明", "Инструкция по установке моделей"),
     "Model setup help": ("模型安装帮助", "Помощь с моделями"),
-    "Open logs folder": ("打开日志目录", "Открыть папку журналов"),
-    "Save thread diagnostics": ("保存线程诊断", "Сохранить диагностику потоков"),
+    "Export today’s logs (ZIP)": ("导出今日日志（ZIP）", "Экспорт журналов за сегодня (ZIP)"),
     "Models ready for offline use.": ("离线模型已就绪。", "Модели готовы к автономной работе."),
     "Model files need attention before starting.": ("开始前需要检查模型文件。", "Перед запуском проверьте файлы моделей."),
     "Demo mode · no microphone or models required.": ("演示模式 · 不使用麦克风或模型。", "Демонстрация · микрофон и модели не используются."),

@@ -1420,7 +1420,7 @@ def test_restart_drains_more_than_one_gui_tick_of_old_captions(runtime) -> None:
 def test_srt_creation_failure_keeps_live_captions_and_latches_warning(runtime, monkeypatch) -> None:
     gui, _root, controller = runtime
 
-    def fail_create(_directory):
+    def fail_create(_directory, *, session_id=None):
         raise PermissionError("synthetic readonly destination")
 
     monkeypatch.setattr(SrtSession, "create", fail_create)
@@ -1536,16 +1536,20 @@ def test_missing_audio_timing_is_not_replaced_by_translation_completion(runtime)
     assert "继续" in Path(gui.state.srt_path).read_text("utf8")
 
 
-def test_unwritable_logs_folder_is_nonfatal_and_does_not_open_a_file(runtime, tmp_path, monkeypatch):
-    gui, _root, _controller = runtime
-    blocked = tmp_path / "logs"
-    blocked.write_text("not a folder")
-    monkeypatch.setattr("live_subtitles.runtime_paths.log_directory", lambda: blocked)
-    opened = []
-    monkeypatch.setattr(app.os, "startfile", opened.append, raising=False)
-    gui.open_logs_folder()
-    assert not opened and "Unable to open" in gui.state.latest_error
-    assert blocked.read_text() == "not a folder"
+def test_export_logs_includes_current_subtitles_and_snapshot_without_stopping(runtime, monkeypatch):
+    gui, _root, controller = runtime
+    gui.start()
+    controller.events.put(SubtitleEvent(1, "Текст", "字幕", 1., .1, .2, 1., 1., 2.))
+    gui.poll()
+    start = Mock()
+    monkeypatch.setattr(app, "start_export", start)
+    monkeypatch.setattr(gui, "dump_diagnostics", Mock(return_value=True))
+    assert gui.overlay.on_export_logs() is start.return_value
+    directory, current, metrics, saved, running = start.call_args.args
+    assert directory == gui.srt_directory and current == Path(gui.state.srt_path)
+    assert metrics["gui"]["archived_bilingual"] == 1
+    assert saved and running and controller.running and not controller.stop_reasons
+    gui.dump_diagnostics.assert_called_once()
 
 
 def test_open_subtitles_folder_uses_resolved_output_path(runtime, tmp_path, monkeypatch) -> None:

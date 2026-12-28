@@ -9,10 +9,12 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
+from uuid import UUID, uuid4
 
 from ..audio.recording import AudioDeviceError
 from ..caption_options import CaptionOptions
 from ..diagnostic_logging import diagnostic_logger, sanitize_diagnostic_text
+from ..diagnostic_export import start_export
 from ..installed_assets import InstalledAssets, InstalledAssetsReport, display_path
 from ..runtime_paths import bundled_resource_path, is_frozen, subtitle_directory
 from ..subtitles import CaptionArchive
@@ -209,8 +211,7 @@ class GuiRuntime:
         )
         self.root.report_callback_exception = self._handle_tk_callback_exception
         self.overlay.on_restore_defaults = self.restore_defaults
-        self.overlay.on_open_logs = self.open_logs_folder
-        self.overlay.on_dump_threads = self.dump_diagnostics
+        self.overlay.on_export_logs = self.export_logs
         if saved_preferences and "window_rect" in saved_preferences:
             rect = tuple(saved_preferences["window_rect"])
             if rect[3] == 280 and "auto_start" not in saved_preferences:
@@ -458,9 +459,16 @@ class GuiRuntime:
         if self.model_assets is not None:
             self._open_path(self.model_assets.snapshot().model_root)
 
-    def open_logs_folder(self) -> None:
-        from ..runtime_paths import log_directory
-        self._open_path(log_directory())
+    def export_logs(self):
+        # The usual exit metrics are only logged after Tk closes. Include
+        # the latest available counters even when exporting during class.
+        metrics = {"gui": asdict(self.controller.metrics.snapshot())}
+        if isinstance(self.controller, LiveProcessOverlayController) and self.controller.last_summary:
+            result = self.controller.last_summary.result
+            metrics["audio"] = asdict(result.vad.metrics)
+            metrics["translation"] = asdict(result.subtitle_metrics)
+        current = Path(self.state.srt_path) if self.state.srt_path else None
+        return start_export(self.srt_directory, current, metrics, self.dump_diagnostics(), self.controller.running)
 
     def dump_diagnostics(self) -> bool:
         from ..diagnostic_logging import configure_diagnostic_logging
@@ -566,7 +574,12 @@ class GuiRuntime:
         self._queue_fatal_seen = False
         self._account_display_reset()
         self.state.begin_session()
-        self.archive = CaptionArchive(self.srt_directory, self._srt_failure, on_invalid=self._srt_skipped)
+        # Use the same recording ID for the GUI log, worker log and both SRTs.
+        worker_id = self.controller.config.session_id if isinstance(self.controller, LiveProcessOverlayController) else None
+        recording = UUID(worker_id) if worker_id else uuid4()
+        self._logger.info("Subtitle archive opened; session=%s", recording.hex)
+        self.archive = CaptionArchive(self.srt_directory, self._srt_failure, on_invalid=self._srt_skipped,
+                                      session_id=recording)
         if self.archive.bilingual is not None:
             self.state.srt_path = str(self.archive.bilingual.path)
         self.overlay.set_running(True)

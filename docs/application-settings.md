@@ -36,7 +36,7 @@ leaves the current session running.
 | Subtitles | Choose one or two Chinese lines, font sizes, Russian visibility, background and text opacity, text color and automatic or manual outlines. |
 | Microphone | Choose or refresh inputs while stopped, change automatic start, smart segmentation and GPU pretranslation, check the session and fix input errors. |
 | Window & files | Pin or move the window, change the frame and toolbar, check saving status and open the SRT folder. |
-| Diagnostics | Check or choose the translation device, check offline models, open setup instructions or logs, save thread diagnostics and find the version. |
+| Diagnostics | Check or choose the translation device, check offline models, open setup instructions, export logs and subtitles, and find the version. |
 | Shortcuts | See keyboard and pointer controls. |
 
 Smart segmentation and GPU pretranslation take effect the next time you
@@ -108,9 +108,16 @@ restarted. [Hardware checks and measurements](acceleration-091.md)
 
 Normal application/worker logs rotate and redact known subtitle text, tokens and
 user directory paths. If the logs folder is unavailable, subtitles can still run.
-**Save thread diagnostics** reports a write failure and retries opening the log
-the next time you use it. It records function/line locations
-without frame locals, and requests the same from a running engine. Native fault
+Choose **Diagnostics → Export today’s logs (ZIP)** to create one ZIP in
+Downloads. Explorer selects the file when it is ready. Each recording started
+today on the computer's local clock has a numbered folder with its start time,
+available logs, bilingual SRT and corresponding Russian original. You can
+export while recording, after stopping or after restarting the app.
+The archive includes only the available log records for today. Shared diagnostics
+and records that cannot be matched reliably go in `general/`. The file
+`summary.json` lists recordings, app version, and the current runtime snapshot.
+
+Export records thread locations and requests the same from a running engine. Native fault
 files `fault-gui-<pid>.log` / `fault-worker-<pid>.log` retain Python stack locations.
 A GUI heartbeat delayed for 15 seconds produces a best-effort stack dump. A
 silent microphone does not trigger that watchdog. These fault files can contain source
