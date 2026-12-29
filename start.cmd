@@ -1,8 +1,13 @@
 @echo off
 setlocal
-if not exist "%~dp0.venv\Scripts\pythonw.exe" (
-    echo Missing .venv\Scripts\pythonw.exe. See docs\development.md for setup. 1>&2
+set "EXE=%~dp0dist\native\ru-zh-subtitles\ru-zh-subtitles.exe"
+if exist "%EXE%" goto launch
+set "EXE=%~dp0target\release\ru-zh-subtitles.exe"
+if not exist "%EXE%" (
+    echo Build ru-zh-subtitles.exe with cargo build --release --locked. See README.md. 1>&2
     exit /b 1
 )
-start "" /D "%~dp0" "%~dp0.venv\Scripts\pythonw.exe" -m live_subtitles %*
+if not defined RU_ZH_HOME if exist "%LOCALAPPDATA%\Programs\RuZhLiveSubtitles\assets\manifest.json" set "RU_ZH_HOME=%LOCALAPPDATA%\Programs\RuZhLiveSubtitles"
+:launch
+start "" /D "%~dp0." "%EXE%" %*
 exit /b %ERRORLEVEL%

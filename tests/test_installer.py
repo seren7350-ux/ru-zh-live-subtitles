@@ -38,21 +38,33 @@ def test_version_and_download_links_match_both_languages():
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]
     assert project["version"] == __version__
-    exe = f"RuZhSubtitles-{__version__}-Setup-x64.exe"
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text("utf8"))["package"]["version"]
+    rc = (ROOT / "native/app.rc").read_text("utf8")
+    numeric = version.split("-")[0].replace(".", ",")
+    for key in ("FileVersion", "ProductVersion"):
+        assert f'VALUE "{key}", "{version}"' in rc
+        assert f"{key.upper()} {numeric}," in rc
+    exe = f"RuZhSubtitles-{version}-Setup-x64.exe"
     readme = (ROOT / "README.md").read_text("utf8")
     links = re.findall(r"\((https://[^)]+/releases/download/[^)]+)\)", readme)
     releases = "https://github.com/seren7350-ux/ru-zh-live-subtitles/releases"
-    download = f"{releases}/download/v{__version__}"
-    expected = f"{download}/{exe}"
-    assert links == [expected, f"{download}/SHA256SUMS.txt"] * 2
+    download = f"{releases}/download/v{version}"
+    packages = json.loads((ROOT / "packaging/native-deps.json").read_bytes())
+    required = [record["name"] for key, record in packages.items() if key != "python-cpu"]
+    assert len(required) == 4
+    expected = [f"{download}/{exe}", f"{download}/SHA256SUMS.txt",
+                *(f"{releases}/download/v0.6.0/{name}" for name in required)]
+    assert links == expected * 2
     for section in ("中文", "Русский"):
         guide = readme.split(f"## {section}\n", 1)[1].split("\n## ", 1)[0]
-        assert guide.count(exe) == guide.count(expected) == 1
-        assert guide.count(f"({download}/SHA256SUMS.txt)") == 1
+        assert all(guide.count(f"({url})") == 1 for url in expected)
         assert guide.count(f"({releases}/tag/v0.6.0)") == 1
         assert "deps-*.zip" in guide
-    assert (ROOT / "docs/model-assets-setup.md").read_text("utf8").count(exe) == 3
-    assert (ROOT / "docs/development.md").read_text("utf8").startswith(f"# {__version__} ")
+    setup = (ROOT / "docs/model-assets-setup.md").read_text("utf8").split("<!-- stable-143 -->")[0]
+    assert setup.count(exe) == 3
+    assert all(setup.count(name) == 1 for name in required)
+    assert packages["python-cpu"]["name"] not in setup
+    assert (ROOT / "docs/development.md").read_text("utf8").startswith(f"# {version} ")
 
 
 def test_packaging_declares_optional_frozen_dependencies():

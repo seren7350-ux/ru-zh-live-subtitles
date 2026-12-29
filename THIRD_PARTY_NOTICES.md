@@ -1,5 +1,8 @@
 # 第三方来源与许可
 
+Rust 桌面版保留以下 GigaAM、Silero、Whisper-Streaming、WhisperLiveKit 和 LiveTranslate 的来源声明，STFT 实现使用 RustFFT。安装目录的 `runtime/licenses/rust-licenses.txt` 收录 Cargo 锁定的 Windows 目标依赖及其许可文本。ONNX Runtime 和 PortAudio 继续使用原版离线包中的原生 DLL 及许可。下文涉及 NumPy、Tk、Python 的部分适用于旧版及对照工具。
+
+
 | 离线推理组件 | 来源和许可 |
 | --- | --- |
 | GigaAM-v4 RNNT 640 ms FP32 | [官方权重](https://huggingface.co/ai-sage/GigaAM-v4/tree/9fe3ebf50c9e0cce5eed60d546938632238b6a96)，[ONNX 导出](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/b383b237364db47ff2e0682cde51be5396c97b7b)。原模型 MIT，保留导出的 Apache-2.0 声明与 NOTICE。 |

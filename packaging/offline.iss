@@ -10,7 +10,11 @@ AppMutex=Local\RuZhLiveSubtitles.Running
 AppName=Russian–Chinese Live Subtitles
 AppVerName={cm:ProductTitle} {#AppVersion}
 AppVersion={#AppVersion}
+#ifdef NativeVersion
+VersionInfoVersion={#NativeVersion}
+#else
 VersionInfoVersion={#AppVersion}.0
+#endif
 VersionInfoDescription=Russian–Chinese Live Subtitles Setup
 VersionInfoProductName=Russian–Chinese Live Subtitles
 SetupIconFile={#PackageDir}\subtitles.ico
@@ -66,9 +70,11 @@ ru.NeedSpace=Для продолжения на диске %2 должно бы�
 en.SpaceUnknown=Could not check free disk space on %1.
 zh.SpaceUnknown=无法检查 %1 的可用空间。
 ru.SpaceUnknown=Не удалось проверить свободное место на диске %1.
+#ifndef NativeVersion
 [InstallDelete]
 Type: files; Name: "{app}\ru-zh-subtitles-console.exe"
 Type: files; Name: "{group}\Model setup instructions.lnk"; Check: not ValidationInstall
+#endif
 [Files]
 Source: "{#PackageDir}\dependencies.txt"; Flags: dontcopy
 #include PackageDir + "\application.iss"

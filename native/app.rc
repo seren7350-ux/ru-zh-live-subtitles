@@ -1,0 +1,25 @@
+1 ICON "subtitles.ico"
+1 VERSIONINFO
+ FILEVERSION 1,5,0,0
+ PRODUCTVERSION 1,5,0,0
+ FILEOS 0x40004L
+ FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "CompanyName", "seren7350-ux"
+   VALUE "FileDescription", "Russian-Chinese Live Subtitles"
+   VALUE "FileVersion", "1.5.0"
+   VALUE "InternalName", "ru-zh-subtitles"
+   VALUE "OriginalFilename", "ru-zh-subtitles.exe"
+   VALUE "ProductName", "Russian-Chinese Live Subtitles"
+   VALUE "ProductVersion", "1.5.0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END

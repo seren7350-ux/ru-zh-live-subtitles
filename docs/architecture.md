@@ -1,4 +1,13 @@
-# 1.4.3 运行架构
+# Rust 桌面版运行架构
+
+[Win32 主窗口](../native/ui/mod.rs) 拥有任务栏按钮和系统菜单。[字幕层](../native/ui/overlay.rs) 是另一个无所有者的顶层窗口，设置 `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED`，不创建子控件。[鼠标交互](../native/ui/gesture.rs)使用屏幕坐标和非客户区命中测试，按下时记录初始矩形，拖动时重绘，释放后保存。透明背景保留最低一档非零 Alpha 用于命中测试。显示状态独立于识别会话，清屏只清除文字。背景不透明度为 0% 且没有可显示的字幕时，仅绘制一句等待提示，不产生字幕事件，也不写入 SRT。背景和文字均完全透明时仍收起窗口，避免拦截鼠标。最小化只改变主窗口的显示状态，消息循环仍接收识别和翻译事件并推进[阅读队列](../native/display/mod.rs)。点击关闭后停止采集、排空已确认结果，超时由主窗口所持的 Windows Job Object 终止工作进程树。
+
+[绘图层](../native/ui/paint.rs)使用 Direct2D 绘制图形和控件图标，使用 DirectWrite 进行字体匹配、行宽测量和排版。主界面按显示器 DPI 创建不透明画布并启用 ClearType。字幕使用预乘 BGRA 和灰度抗锯齿，描边取自排版后的字形轮廓。半透明字幕将填充和描边一起合成，避免边缘叠加。窗口展示沿用 BitBlt 与 UpdateLayeredWindow。中文优先使用本机 Noto Sans SC，缺少时依次检查思源黑体、微软雅黑等字体。英文与俄文优先使用 Segoe UI Variable Text 或 Segoe UI。应用不会在线下载字体。
+
+每次监听启动同一个 EXE 的 [worker](../native/worker.rs)。父进程先完成作业绑定，再通过标准输入发送会话配置。子进程通过标准输出逐行返回 JSON 事件。PortAudio 回调只检查输入并拷贝 512 个样本到有界队列。[识别](../native/speech/mod.rs)使用原有 Silero 和 GigaAM 图，保持样本时钟。[翻译](../native/mt/mod.rs)在独立线程串行访问本机 llama.cpp，每次启动重新生成鉴权值。GPU 预译按原文、上文、相邻译文、序号和后端代次匹配。主进程在确认原文和完成翻译时分别追加 [SRT](../native/archive.rs)，翻页不会二次归档。旧版偏好仍按 version 1 读取，主窗口和字幕窗口的位置分别保存。
+
+## 1.4.3 Python 对照实现
+
 
 Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
 

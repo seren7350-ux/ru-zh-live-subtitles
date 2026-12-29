@@ -1,4 +1,31 @@
-# 1.4.3 开发与验证
+# 1.5.0 开发、验证和离线打包
+
+## Rust 桌面版
+
+使用 Windows x64、稳定版 MSVC Rust 工具链和 Windows SDK。默认入口为 `native/main.rs`。运行时从 EXE 旁加载 `assets`、`runtime` 和 `accelerators`。开发时也可设置 `RU_ZH_HOME` 指向完整离线安装根目录。隔离回放可分别设置 `RU_ZH_DATA`、`RU_ZH_SUBTITLES`、`RU_ZH_DOWNLOADS`。Python 仅用于对照测试和构建工具。运行窗口测试需要安装 pywin32 和 psutil。
+
+```powershell
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked --release
+$env:REFERENCE_PYTHON = (Resolve-Path .venv/Scripts/python.exe).Path
+cargo test --locked reference::parity -- --ignored --nocapture
+python -B benchmarks/verify_native_windows.py --exe target/release/ru-zh-subtitles.exe --work .codex-tmp/native-demo
+```
+
+安装有本地 FLEURS 语料时，可设置 `RU_ZH_HOME` 为 Rust 安装目录，`FLEURS_MANIFEST` 为语料的 manifest.json，运行 `cargo test --release --locked reference::corpus -- --ignored --nocapture`。程序校验各录音的 SHA-256，同一 WAV 依次送入两套实现，逐条比较原文、样本位置和断句信息。
+
+窗口验证脚本仅在隔离桌面发送窗口消息。使用新的工作目录。增加 `--home 安装目录 --wav 录音.wav --mode cpu` 可运行 16 kHz 单声道端到端测试。另可用 `--cancel` 检查准备期间退出。安装后的 `verify-install --audio 测试.wav --report 新文件.json` 接收 PCM16。实时回放使用 `live-overlay --replay 文件.wav`，也支持 32 位浮点录音。
+
+构建离线安装程序时，先按下文准备 `output/classroom/assets` 和同级的 Vulkan 组件。构建机需要 v0.6.0 的原始运行库 ZIP，从中提取已校验的 ONNX Runtime、PortAudio 与 MSVC DLL。分发时仅需安装程序和四个语音、翻译依赖 ZIP。外部组件的归档哈希与文件清单由 [native-deps.json](../packaging/native-deps.json) 固定。安装器沿用原 AppId 和原有组件校验流程。
+
+```powershell
+python -B packaging/build_native.py --exe target/release/ru-zh-subtitles.exe --assets output/classroom/assets --packages output/unified-release-060/split --work build/native-inno --output dist/native --iscc "$env:LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe"
+```
+
+## Python 1.4.3 对照与历史构建
+
 
 开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
