@@ -1,7 +1,8 @@
-"""Process-isolated live pipeline controller for a responsive Tk mainloop."""
+"""Process-isolated live pipeline controller for a responsive message loop."""
 
 from __future__ import annotations
 
+import math
 import multiprocessing
 import os
 import threading
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..audio.recording import AudioDevice, AudioDeviceError, select_input_device
+from ..audio.replay import ReplayInput
 from ..diagnostic_logging import (
     configure_diagnostic_logging,
     diagnostic_logger,
@@ -64,6 +66,7 @@ class LiveWorkerConfig:
     translation_mode: str = "auto"
     smart_segments: bool = True
     pretranslate: bool = True
+    replay: Path | None = None
 
 
 def _session_metrics(result: Any) -> SessionMetricsSnapshot:
@@ -94,8 +97,9 @@ def _build_session(
     emit: Callable[[GuiEvent], None],
 ) -> LiveTerminalSession:
     # The spawned worker has a different PortAudio table from the GUI.
-    device_index = config.device_index
-    if config.selected_device is not None:
+    replay = ReplayInput(config.replay) if config.replay else None
+    device_index = None if replay else config.device_index
+    if not replay and config.selected_device is not None:
         current = select_input_device(device_index)
         if not current.same_endpoint_name(config.selected_device):
             raise AudioDeviceError("Selected microphone is no longer available. Refresh and choose another device.")
@@ -104,8 +108,10 @@ def _build_session(
         emit(RussianConfirmed(index, segment.russian_text, segment.start_sample / SAMPLE_RATE,
                               segment.end_sample / SAMPLE_RATE, time.perf_counter(), segment.next_preview))
 
-    return LiveTerminalSession(
+    session = LiveTerminalSession(
         device_index=device_index,
+        sounddevice_module=replay,
+        sleeper=replay.pump if replay else time.sleep,
         duration=config.duration,
         audio_queue_size=config.audio_queue_size,
         segment_queue_size=config.segment_queue_size,
@@ -133,6 +139,9 @@ def _build_session(
             on_runtime=lambda runtime: emit(TranslationRuntimeEvent(runtime, time.perf_counter())),
         ),
     )
+    if replay:
+        replay.request_stop = session.request_stop
+    return session
 
 
 class PreparationCancelled(Exception):
@@ -145,7 +154,7 @@ def _live_process_main(
     stop_signal: Any,
     session_builder: Callable[..., LiveTerminalSession] = _build_session,
 ) -> None:
-    """Own model lifetimes and publish capture events outside the Tk process."""
+    """Own model lifetimes and publish capture events outside the GUI process."""
 
     transport.reader.close()
     logger = configure_diagnostic_logging(
@@ -169,6 +178,9 @@ def _live_process_main(
 
         def on_result(result: LiveSubtitleResult) -> None:
             created = time.perf_counter()
+            active = session_holder.get("session")
+            if isinstance(active, LiveTerminalSession):
+                transport.pretranslation_hits.value = active.processor.pretranslation_hits
             if result.succeeded:
                 emit(
                     SubtitleEvent(
@@ -215,6 +227,12 @@ def _live_process_main(
 
         session = session_builder(config, on_result, on_listening, emit)
         session_holder["session"] = session
+        if isinstance(session, LiveTerminalSession):
+            def publish_level(rms: float) -> None:
+                fraction = math.log10(rms) * .43 + 1.4 if rms > 0 else 0.
+                transport.input_level.value = round(18 * min(1., max(0., fraction)))
+            session.vad_session.on_level = publish_level
+
         def preparation_progress(stage: str) -> None:
             if stop_signal.is_set():
                 raise PreparationCancelled()

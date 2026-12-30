@@ -6,16 +6,18 @@
 
 每次监听启动同一个 EXE 的 [worker](../native/worker.rs)。父进程先完成作业绑定，再通过标准输入发送会话配置。子进程通过标准输出逐行返回 JSON 事件。PortAudio 回调只检查输入并拷贝 512 个样本到有界队列。[识别](../native/speech/mod.rs)使用原有 Silero 和 GigaAM 图，保持样本时钟。[翻译](../native/mt/mod.rs)在独立线程串行访问本机 llama.cpp，每次启动重新生成鉴权值。GPU 预译按原文、上文、相邻译文、序号和后端代次匹配。主进程在确认原文和完成翻译时分别追加 [SRT](../native/archive.rs)，翻页不会二次归档。旧版偏好仍按 version 1 读取，主窗口和字幕窗口的位置分别保存。
 
-## 1.4.3 Python 对照实现
+## Python 1.5.0 桌面版
+
+[Python 窗口](../src/live_subtitles/gui/desktop_host.py)通过 ctypes 直接调用 Windows API。主窗口和字幕窗口没有所有者关系，程序通过同一线程的消息循环调度两者。[DirectWrite](../src/live_subtitles/gui/directwrite.py)提供字体回退、度量和字形轮廓，[Direct2D](../src/live_subtitles/gui/direct2d.py)绘制控件、文字与透明图层。Python 版启动、编译和打包均无需 Rust。
 
 
-Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
+Windows x64 上，Python 主进程负责显示和 SRT 文件。每次开始监听时，主进程通过 Windows spawn 创建一个工作进程。工作进程持有一个 Silero 会话、一套 GigaAM-v4 RNNT FP32 图和一个 Hy-MT3-1.8B Q8_0 翻译服务。服务通过带随机密钥的本机回环接口接收请求，Windows Job Object 随工作进程退出而释放子进程。程序从安装目录加载已校验的资产。[资产检查](../src/live_subtitles/installed_assets.py) · [工作进程](../src/live_subtitles/gui/process_controller.py)
 
 ## 从声音到双语字幕
 
 工作进程先加载翻译模型，再分配识别模型常驻内存，减少两者加载时的内存峰值。独立的[设备策略](../src/live_subtitles/translation/devices.py)校验插件并探测 Vulkan 设备，依据共享内存属性、空闲显存和用户选择确定候选。[服务进程](../src/live_subtitles/translation/llama_server.py)管理 HTTP 连接、Windows 作业和启动状态。只有服务就绪，同时确认对应设备分配了模型缓冲区且有模型层加载到 GPU，才向界面报告 GPU。校验、探测或启动失败时退回 CPU。[翻译与重试](../src/live_subtitles/translation/hy_mt.py) · [实测记录](acceleration-091.md)
 
-设置窗口中的“刷新”和开始会话前的检查都会重新枚举输入设备。PortAudio v19 在初始化时建立设备表，Tk 进程不持有采集流，可以在空闲时重新初始化。刷新时用设备名和音频接口匹配原先的选择。原编号被其他设备占用时，按旧编号启动会录错麦克风，因此工作进程在加载模型前还会核对一次。选择“系统默认”时由采集进程解析默认输入。[PortAudio 源码](https://github.com/PortAudio/portaudio/blob/v19.7.0/src/common/pa_front.c#L183-L239) · [设备枚举](../src/live_subtitles/audio/recording.py) · [选择逻辑](../src/live_subtitles/gui/microphone_selector.py)
+主窗口中的“刷新设备”和开始会话前的检查都会重新枚举输入设备。PortAudio v19 在初始化时建立设备表，界面进程不持有采集流，可以在空闲时重新初始化。刷新时用设备名和音频接口匹配原先的选择。原编号被其他设备占用时，按旧编号启动会录错麦克风，因此工作进程在加载模型前还会核对一次。选择“系统默认”时由采集进程解析默认输入。[PortAudio 源码](https://github.com/PortAudio/portaudio/blob/v19.7.0/src/common/pa_front.c#L183-L239) · [设备枚举](../src/live_subtitles/audio/recording.py) · [选择逻辑](../src/live_subtitles/gui/microphone_selector.py)
 
 | 阶段 | 输入与输出 | 负责模块 |
 | --- | --- | --- |
@@ -51,11 +53,11 @@ Windows x64 上，Tk 主进程负责显示和 SRT 文件。每次开始监听时
 
 ## Windows 显示
 
-中文一至两行，俄文可选一行。Tk 按可用像素、字体和描边测量内容并缓存分页结果。短句在中文区域内垂直居中。重新排版用当前页首字符定位，保护 SQL 短语、英文标识符、版本和单位。新的未确认语音不会重置中文阅读时间。[窗口职责](gui-boundaries.md)
+中文一至两行，俄文可选一行。[字幕排版](../src/live_subtitles/gui/desktop_caption.py)按 DirectWrite 实测宽度和描边预算进行[分页](../src/live_subtitles/gui/caption_flow.py)。短句在中文区域内垂直居中。重新排版用当前页首字符定位，保护 SQL 短语、英文标识符、版本和单位。新的未确认语音不会重置中文阅读时间。[窗口职责](gui-boundaries.md)
 
 显示层从已到达的双语记录中读取语音起止和文字量，平滑估计近期每秒需要阅读的内容。物理分页优先。若一页足够、整句较长且没有积压，窗口可以先画出一个有意义的部分，随后在原位补完。调度器只控制屏幕上的可见范围和换页时刻。保存仍直接使用原事件的完整正文与时间轴。[显示节奏与对照方法](adaptive-display-141.md)
 
-Windows 文字窗口持有一张预乘 BGRA 后台位图。每行缓存当前可见宽度及最多一个额外视口的字形像素。动画移动源矩形，只有文字、样式或所需像素范围变化才重新栅格化。每次提交的数据同时包含当前各行文字和对应的偏移。窗口映射、置顶和命中表面的同步由现有窗口生命周期处理。[布局和动画](../src/live_subtitles/gui/single_line.py) · [位图合成](../src/live_subtitles/gui/caption_bitmap.py) · [逐帧验证](rendering-062.md)
+[字幕窗口](../src/live_subtitles/gui/desktop_caption.py)持有一张预乘 BGRA 位图。每次重绘都根据当前字幕和偏移提交完整帧，只有超宽的俄文原文需要连续滚动。窗口拖动和八个方向的缩放分别处理。主窗口最小化时继续推进阅读队列。历史 Tk 对照测试仍使用 [single_line.py](../src/live_subtitles/gui/single_line.py) 和 [caption_bitmap.py](../src/live_subtitles/gui/caption_bitmap.py)。
 
 ## 断句、上下文与过载
 
@@ -69,7 +71,7 @@ Silero 的启停迟滞和尾部刷新沿用 Whisper-Streaming 的 VADIterator。
 
 智能断句可以让符合条件的短问句、部分因果连接和技术指代参考相邻原文。涉及已知术语的短指代用 Hy-MT3 的背景分隔模板，避免把上句也当作翻译对象。跨序号、长停顿、失败和推测性文本不会成为新上下文。可选的 `LessonContext` 只向有条件的词义匹配提供有限的课程、章节、幻灯片和关键词证据。程序不读取 PowerPoint，也不把整页课件传给模型。[对照实验](../benchmarks/evaluate_computing.py)
 
-翻译默认最多等待 8 段。队满时，仅移除尚未开始翻译的最旧一段，保留当前在译段，通知界面并累计跳过数。一个条件变量保护检查、移除、加入和唤醒。停止时先刷新识别尾段，再排空剩余翻译。音频队列溢出按采集故障报告。GUI 的进程管道预留可靠事件容量，待处理事件达到容量一半时可以跳过俄文预览。读取管道的线程与 Tk 分离。[管道和容量管理](../src/live_subtitles/gui/transport.py)
+翻译默认最多等待 8 段。队满时，仅移除尚未开始翻译的最旧一段，保留当前在译段，通知界面并累计跳过数。一个条件变量保护检查、移除、加入和唤醒。停止时先刷新识别尾段，再排空剩余翻译。音频队列溢出按采集故障报告。GUI 的进程管道预留可靠事件容量，待处理事件达到容量一半时可以跳过俄文预览。读取管道的线程与界面分离。音量指示和预译计数单独更新，不占用字幕队列。[管道和容量管理](../src/live_subtitles/gui/transport.py)
 
 中文显示队列随队首等待时间、待显示条数和本句已用时间逐步缩短额外停留。已上屏的首分句对应的定稿属于当前字幕，不能被积压保护机制移除。旧版的极端过载保护仍适用。未上屏内容达到 24 条，或至少 12 条且最早一条已等待 25 秒时，新译文入队前才会移除最旧的未上屏内容并记录。停止监听后排完队列。任何自动跳过都会导致显示回放验收失败。[显示队列](../src/live_subtitles/gui/reading.py)
 

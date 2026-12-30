@@ -8,14 +8,21 @@
 AppId={{8773A11B-6B74-42AF-85AF-CAD43EB946CF}
 AppMutex=Local\RuZhLiveSubtitles.Running
 AppName=Russian–Chinese Live Subtitles
+#ifdef NativeVersion
 AppVerName={cm:ProductTitle} {#AppVersion}
+#else
+AppVerName={cm:ProductTitle} {#AppVersion} (Python)
+#endif
 AppVersion={#AppVersion}
 #ifdef NativeVersion
 VersionInfoVersion={#NativeVersion}
+VersionInfoDescription=Russian–Chinese Live Subtitles Setup
+OutputBaseFilename=RuZhSubtitles-{#AppVersion}-Setup-x64
 #else
 VersionInfoVersion={#AppVersion}.0
+VersionInfoDescription=Russian–Chinese Live Subtitles (Python) Setup
+OutputBaseFilename=RuZhSubtitles-{#AppVersion}-Python-Setup-x64
 #endif
-VersionInfoDescription=Russian–Chinese Live Subtitles Setup
 VersionInfoProductName=Russian–Chinese Live Subtitles
 SetupIconFile={#PackageDir}\subtitles.ico
 WizardStyle=modern dynamic
@@ -26,7 +33,6 @@ DefaultGroupName=Russian–Chinese Live Subtitles
 PrivilegesRequired=lowest
 SetupArchitecture=x64
 MinVersion=10.0
-OutputBaseFilename=RuZhSubtitles-{#AppVersion}-Setup-x64
 ArchiveExtraction=full
 Compression=lzma2/fast
 SolidCompression=no

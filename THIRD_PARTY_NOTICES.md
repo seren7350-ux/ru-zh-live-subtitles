@@ -1,6 +1,6 @@
 # 第三方来源与许可
 
-Rust 桌面版保留以下 GigaAM、Silero、Whisper-Streaming、WhisperLiveKit 和 LiveTranslate 的来源声明，STFT 实现使用 RustFFT。安装目录的 `runtime/licenses/rust-licenses.txt` 收录 Cargo 锁定的 Windows 目标依赖及其许可文本。ONNX Runtime 和 PortAudio 继续使用原版离线包中的原生 DLL 及许可。下文涉及 NumPy、Tk、Python 的部分适用于旧版及对照工具。
+Rust 桌面版保留以下 GigaAM、Silero、Whisper-Streaming、WhisperLiveKit 和 LiveTranslate 的来源声明，STFT 实现使用 RustFFT。安装目录的 `runtime/licenses/rust-licenses.txt` 收录 Cargo 锁定的 Windows 目标依赖及其许可文本。ONNX Runtime 和 PortAudio 继续使用原版离线包中的原生 DLL 及许可。下文涉及 NumPy、Tk、Python 的部分适用于 Python 桌面版、旧版与对照工具。Python 桌面版通过 ctypes 调用系统自带的 DirectWrite 和 Direct2D。
 
 
 | 离线推理组件 | 来源和许可 |

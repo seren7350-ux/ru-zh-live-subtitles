@@ -4,13 +4,15 @@
 
 ## 中文
 
-Windows 10/11 x64 离线课堂字幕。将俄语语音实时翻译为中文，置顶显示在 PowerPoint 等窗口上方。1.5.0 使用 Rust 原生桌面程序，安装和运行均无需 Python。
+Windows 10/11 x64 离线课堂字幕。将俄语语音实时翻译为中文，置顶显示在 PowerPoint 等窗口上方。1.5.0 提供独立的 Python 和 Rust 两种实现，均使用 DirectWrite 和 Direct2D，并共用同一套离线模型。
 
-[下载 1.5.0 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/RuZhSubtitles-1.5.0-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/SHA256SUMS.txt) · [安装与修复](docs/model-assets-setup.md)
+[Python 版 1.5.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/RuZhSubtitles-1.5.0-Python-Setup-x64.exe) · [Python 版 SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/SHA256SUMS-Python.txt) · [Python 运行库 ZIP](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-python-cpu-4c9cdd3b8e4f1d65.zip)
 
-**升级**　退出旧版，运行安装程序并选择原目录。安装程序会校验并复用已有组件。若提示缺少文件，将列出的 ZIP 放到安装程序旁即可。
+[Rust 版 1.5.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/RuZhSubtitles-1.5.0-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/SHA256SUMS.txt) · [安装与修复](docs/model-assets-setup.md)
 
-**首次安装**　还需下载 [v0.6.0 中的四个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0)。请按下面的文件名选择 `deps-*.zip`，保留原名，与安装程序放在同一目录，无需解压。安装程序未签名，运行前请核对校验值。
+**升级或切换**　两个版本使用同一安装目录，安装一个会替换另一个。退出旧版，运行安装程序并选择原目录。安装程序会校验并复用已有组件。若提示缺少文件，将列出的 ZIP 放到安装程序旁即可。
+
+**首次安装**　任选一个安装程序。Python 版需另取上方的 Python 运行库 ZIP，无需自行安装 Python。两个版本都要下载 [v0.6.0 中的四个依赖包](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0)。请按下面的文件名选择 `deps-*.zip`，保留原名，与安装程序放在同一目录，无需解压。安装程序未签名，运行前请核对校验值。
 
 - [`deps-gigaam-v4-fp32-36dff74da3dc02cd.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-gigaam-v4-fp32-36dff74da3dc02cd.zip)
 - [`deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip)
@@ -29,13 +31,15 @@ Silero VAD 和 GigaAM-v4 RNNT FP32 在 CPU 上运行。llama.cpp 使用 Hy-MT3-1
 
 ## Русский
 
-Автономные субтитры для Windows 10/11 x64 переводят русскую речь на китайский язык поверх слайдов PowerPoint. Версия 1.5.0 написана на Rust. Устанавливать Python не требуется.
+Автономные субтитры для Windows 10/11 x64 переводят русскую речь на китайский язык поверх слайдов PowerPoint. Доступны две реализации версии 1.5.0 на Python и Rust. Обе используют DirectWrite, Direct2D и одни и те же локальные модели.
 
-[Скачать установщик 1.5.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/RuZhSubtitles-1.5.0-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/SHA256SUMS.txt) · [Установка и восстановление](docs/model-assets-setup.md)
+[Версия Python 1.5.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/RuZhSubtitles-1.5.0-Python-Setup-x64.exe) · [SHA-256 для Python](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/SHA256SUMS-Python.txt) · [Среда Python (ZIP)](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-python-cpu-4c9cdd3b8e4f1d65.zip)
 
-**Обновление.** Закройте предыдущую версию и выберите прежнюю папку при установке. Программа проверит имеющиеся компоненты. Если установщик запросит архивы, положите рядом с ним только указанные файлы.
+[Версия Rust 1.5.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/RuZhSubtitles-1.5.0-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.0/SHA256SUMS.txt) · [Установка и восстановление](docs/model-assets-setup.md)
 
-**Первая установка.** Скачайте также [четыре архива из выпуска v0.6.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0). Поместите перечисленные ниже файлы `deps-*.zip` рядом с установщиком. Не меняйте имена и не распаковывайте архивы. Установщик не подписан. Перед запуском проверьте контрольные суммы.
+**Обновление или смена версии.** Обе версии используют одну папку и заменяют друг друга. Закройте предыдущую версию и выберите прежнюю папку при установке. Программа проверит имеющиеся компоненты. Если установщик запросит архивы, положите рядом с ним только указанные файлы.
+
+**Первая установка.** Выберите один установщик. Для версии Python скачайте также среду Python по ссылке выше. Устанавливать Python отдельно не требуется. Для обеих версий нужны [четыре архива из выпуска v0.6.0](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/tag/v0.6.0). Поместите перечисленные ниже файлы `deps-*.zip` рядом с установщиком. Не меняйте имена и не распаковывайте архивы. Установщик не подписан. Перед запуском проверьте контрольные суммы.
 
 - [`deps-gigaam-v4-fp32-36dff74da3dc02cd.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-gigaam-v4-fp32-36dff74da3dc02cd.zip)
 - [`deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip)
@@ -54,7 +58,7 @@ Silero VAD 和 GigaAM-v4 RNNT FP32 在 CPU 上运行。llama.cpp 使用 Hy-MT3-1
 
 ## 开发与验证
 
-- [Rust 桌面入口](native/main.rs) · [运行架构](docs/architecture.md) · [开发、测试与离线构建](docs/development.md)
+- [Python 桌面入口](src/live_subtitles/gui/desktop.py) · [Rust 桌面入口](native/main.rs) · [运行架构](docs/architecture.md) · [开发、测试与离线构建](docs/development.md)
 - [设置与诊断](docs/application-settings.md) · [第三方许可](THIRD_PARTY_NOTICES.md) · [版本文档与历史实验](docs/README.md)
 
-使用 `cargo build --release --locked` 构建。可通过 `RU_ZH_HOME` 指向完整安装目录。Python 1.4.3 保留为回归对照及评测工具。[旧版安装与使用说明](https://github.com/seren7350-ux/ru-zh-live-subtitles/blob/v1.4.3/README.md)。
+本分支的 `start.cmd` 从项目虚拟环境启动 Python 版。用 `python -m live_subtitles overlay-demo` 可在无模型和麦克风的情况下体验界面。Rust 版使用 `cargo build --release --locked` 构建。

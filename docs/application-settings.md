@@ -1,10 +1,12 @@
-# Rust desktop controls
+# Desktop controls in Python and Rust 1.5.0
 
 Use **Appearance → Reset** to restore caption styling, size and position on the same display as the main window. The main window can be minimized without affecting the overlay or audio. Closing it exits the application.
 
 **Microphone** selects the input. **Speech & translation** manages translation devices, smart segmentation and pretranslation. **Files & diagnostics** opens the SRT folders, checks models and exports today's logs and subtitles to Downloads. Ctrl+H toggles the window even without speech, Ctrl+L clears the text and keeps the window, F8 starts or stops a session and Ctrl+Q exits.
 
-## Python 1.4.3 settings and diagnostics
+The Python installer and the Rust installer replace each other in the selected directory. They share the same version 1 preferences. The caption rectangle uses a height of zero for automatic sizing. Both editions ignore old toolbar and pinning choices on Windows. Changing editions preserves saved sessions.
+
+## Archived controls for Python 1.4.3
 
 Open the application before starting a slide show. A fresh profile starts
 listening automatically, keeps the overlay on top and shows Chinese only.

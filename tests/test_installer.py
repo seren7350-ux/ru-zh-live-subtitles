@@ -52,7 +52,10 @@ def test_version_and_download_links_match_both_languages():
     packages = json.loads((ROOT / "packaging/native-deps.json").read_bytes())
     required = [record["name"] for key, record in packages.items() if key != "python-cpu"]
     assert len(required) == 4
-    expected = [f"{download}/{exe}", f"{download}/SHA256SUMS.txt",
+    expected = [f"{download}/RuZhSubtitles-{__version__}-Python-Setup-x64.exe",
+                f"{download}/SHA256SUMS-Python.txt",
+                f"{releases}/download/v0.6.0/{packages['python-cpu']['name']}",
+                f"{download}/{exe}", f"{download}/SHA256SUMS.txt",
                 *(f"{releases}/download/v0.6.0/{name}" for name in required)]
     assert links == expected * 2
     for section in ("中文", "Русский"):
@@ -60,7 +63,9 @@ def test_version_and_download_links_match_both_languages():
         assert all(guide.count(f"({url})") == 1 for url in expected)
         assert guide.count(f"({releases}/tag/v0.6.0)") == 1
         assert "deps-*.zip" in guide
-    setup = (ROOT / "docs/model-assets-setup.md").read_text("utf8").split("<!-- stable-143 -->")[0]
+    setup, python_setup = (ROOT / "docs/model-assets-setup.md").read_text("utf8").split("<!-- python-desktop -->")
+    assert python_setup.count(f"RuZhSubtitles-{__version__}-Python-Setup-x64.exe") == 3
+    assert all(python_setup.count(p["name"]) == 1 for p in packages.values())
     assert setup.count(exe) == 3
     assert all(setup.count(name) == 1 for name in required)
     assert packages["python-cpu"]["name"] not in setup
@@ -188,10 +193,20 @@ def test_retained_inno_inputs_have_no_uninstall_targets_outside_the_package(tmp_
         files[name] = path
     monkeypatch.setattr(builder, "inputs", lambda *_: files)
     monkeypatch.setattr(builder, "write_icon", lambda _: None)
-    monkeypatch.setattr(builder.subprocess, "run", lambda *args, **kwargs: None)
+    def compile_installer(command, **kwargs):
+        output = Path(next(arg[2:] for arg in command if arg.startswith("/O")))
+        version = next(arg.split("=")[1] for arg in command if arg.startswith("/DAppVersion="))
+        (output / f"RuZhSubtitles-{version}-Python-Setup-x64.exe").write_bytes(b"fixture")
+
+    monkeypatch.setattr(builder.subprocess, "run", compile_installer)
     target = tmp_path / "release"
     builder.build(dist, assets, target, iscc, None, work_dir=work)
     assert (target / "dependencies.json").is_file()
+    sums = (target / "SHA256SUMS-Python.txt").read_text("ascii").splitlines()
+    assert len(sums) == 6 and sums[-1].endswith("-Python-Setup-x64.exe")
+    for line in sums:
+        digest, name = line.split("  ")
+        assert builder.sha256(target / name) == digest
     assert (work / "dependencies.txt").is_file()
     instructions = (work / "application.iss").read_text(encoding="utf-8-sig").splitlines()
     assert len(instructions) == 8

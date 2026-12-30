@@ -188,6 +188,11 @@ class SegmentProcessor:
         self._chinese_latencies = TimingAccumulator()
 
     @property
+    def pretranslation_hits(self) -> int:
+        with self._available:
+            return self._hits
+
+    @property
     def results(self) -> tuple[LiveSubtitleResult, ...]:
         with self._available:
             return tuple(self._results)

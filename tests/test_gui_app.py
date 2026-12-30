@@ -284,7 +284,7 @@ def test_live_overlay_passes_cli_device_to_selector(
         return 0
 
     monkeypatch.setattr(app, "LiveProcessOverlayController", Controller)
-    monkeypatch.setattr(app, "_run_tk", run_tk)
+    monkeypatch.setattr(app, "_run_gui", run_tk)
     monkeypatch.setattr(app, "_log_live_exit_metrics", lambda _controller: None)
     monkeypatch.setattr(app.Preferences, "load", lambda _self: {})
     args = build_parser().parse_args(["live-overlay", "--device", "12"])
@@ -309,7 +309,7 @@ def test_live_overlay_autostart_uses_preference_unless_explicit(monkeypatch, sav
     monkeypatch.setattr(app, "LiveProcessOverlayController", lambda _config: controller)
     monkeypatch.setattr(app, "_log_live_exit_metrics", lambda _controller: None)
     launch = Mock(return_value=0)
-    monkeypatch.setattr(app, "_run_tk", launch)
+    monkeypatch.setattr(app, "_run_gui", launch)
     args = build_parser().parse_args(["live-overlay"] + options)
     args.explicit_options = {"auto_start"} if options else set()
 
@@ -335,7 +335,7 @@ def test_overlay_demo_has_no_microphone_selector(
         captured.append(microphone_selector)
         return 0
 
-    monkeypatch.setattr(app, "_run_tk", run_tk)
+    monkeypatch.setattr(app, "_run_gui", run_tk)
     args = build_parser().parse_args(["overlay-demo"])
     assert app._overlay_demo(args) == 0
     assert captured == [None]
@@ -931,7 +931,7 @@ def test_tk_callback_exception_is_visible_and_requests_safe_stop(
         try:
             raise RuntimeError("synthetic callback failure")
         except RuntimeError as exc:
-            gui._handle_tk_callback_exception(type(exc), exc, exc.__traceback__)
+            gui._handle_callback_exception(type(exc), exc, exc.__traceback__)
         content = (tmp_path / "application.log").read_text(encoding="utf-8")
     finally:
         for handler in tuple(logger.handlers):
@@ -950,7 +950,7 @@ def test_runtime_installs_tk_callback_exception_handler(
     runtime: tuple[app.GuiRuntime, FakeRoot, FakeController],
 ) -> None:
     gui, root, _controller = runtime
-    assert root.report_callback_exception == gui._handle_tk_callback_exception
+    assert root.report_callback_exception == gui._handle_callback_exception
 
 
 def test_dead_worker_restores_primary_button_and_allows_restart(
@@ -1152,7 +1152,7 @@ def test_poll_render_failure_preserves_one_timer_and_consumes_later_stop(
     try:
         gui.poll()
     except RuntimeError as exc:
-        gui._handle_tk_callback_exception(type(exc), exc, exc.__traceback__)
+        gui._handle_callback_exception(type(exc), exc, exc.__traceback__)
     assert len(root.after_calls) == 1
     assert root.after_calls[0][1] == gui.poll
     assert controller.stop_reasons == ["GUI callback error"]
@@ -1283,7 +1283,7 @@ def test_primary_lease_released_when_gui_initialization_fails(
         assert args.instance_lease is lease
         raise RuntimeError("synthetic Tk startup failure")
 
-    monkeypatch.setattr(app, "_run_tk", fail_tk)
+    monkeypatch.setattr(app, "_run_gui", fail_tk)
     assert main(["overlay-demo"]) == 1
     assert released == [True]
 

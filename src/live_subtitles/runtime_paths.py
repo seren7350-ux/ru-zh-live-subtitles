@@ -38,6 +38,8 @@ def bundled_resource_path(relative_path: str | Path) -> Path:
 def user_data_directory() -> Path:
     """Return the writable, per-user application data directory."""
 
+    if override := os.environ.get("RU_ZH_DATA"):
+        return Path(override).expanduser().resolve()
     if local_app_data := os.environ.get("LOCALAPPDATA"):
         base = Path(local_app_data).expanduser()
     else:
@@ -59,4 +61,6 @@ def log_directory() -> Path:
 def subtitle_directory() -> Path:
     """Keep user transcripts outside the application data removed by uninstall."""
 
+    if override := os.environ.get("RU_ZH_SUBTITLES"):
+        return Path(override).expanduser().resolve()
     return Path.home() / APPLICATION_DIRECTORY_NAME / "subtitles"

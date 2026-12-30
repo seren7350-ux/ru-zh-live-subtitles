@@ -1,4 +1,4 @@
-"""CLI wiring and main-thread Tk event consumption for subtitle overlays."""
+"""CLI wiring and main-thread event consumption for both Python renderers."""
 
 from __future__ import annotations
 
@@ -70,6 +70,7 @@ def _bounded(convert: type[int] | type[float], minimum: float, maximum: float, l
 
 
 def _add_gui_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--language", choices=("zh", "en", "ru"))
     parser.add_argument(
         "--background-opacity", "--opacity", dest="opacity",
         type=_bounded(float, 0, 1, "Background opacity"), default=0.88,
@@ -100,15 +101,18 @@ def add_gui_subcommands(subparsers: Any) -> None:
         "--duration", type=_bounded(float, 0, 3_600, "Duration"), default=30.0
     )
     _add_gui_arguments(demo)
+    demo.add_argument("--auto-start", action=argparse.BooleanOptionalAction, default=True)
     demo.set_defaults(handler=_overlay_demo)
 
     live = subparsers.add_parser(
         "live-overlay",
         allow_abbrev=False,
-        help="show offline VAD/ASR/translation in an always-on-top Tk overlay",
+        help="show desktop controls and an independent always-on-top caption window",
         description="Offline Russian speech recognition and Chinese subtitles.",
     )
     live.add_argument("--device", type=int, help="input device number")
+    live.add_argument("--replay", type=Path, help="play a mono 16 kHz WAV through the live pipeline")
+    live.add_argument("--translation-device", choices=("auto", "cpu", "shared"))
     live.add_argument(
         "--duration", type=_bounded(float, 0, 3_600, "Duration"), default=0.0
     )
@@ -140,7 +144,7 @@ def add_gui_subcommands(subparsers: Any) -> None:
 
 
 class GuiRuntime:
-    """Consume immutable events and update Tk only from the mainloop thread."""
+    """Consume immutable events and render only on the message-loop thread."""
 
     def __init__(
         self,
@@ -156,8 +160,10 @@ class GuiRuntime:
         clock: Callable[[], float] = time.perf_counter,
         preferences: Preferences | None = None,
         saved_preferences: dict[str, Any] | None = None,
+        desktop: bool = False,
     ) -> None:
         self.root = root
+        self.desktop = desktop
         self.state = state
         self.controller = controller
         self.microphone_selector = microphone_selector
@@ -182,6 +188,20 @@ class GuiRuntime:
         self._preference_snapshot = dict(saved_preferences or {})
         self._preference_check_at = self.clock()
         self.progress = SessionProgress(self.clock())
+        self.root.report_callback_exception = self._handle_callback_exception
+        self.overlay: Any
+        if desktop:
+            from .desktop import DesktopOverlay
+
+            self.overlay = DesktopOverlay(self)
+        else:
+            self._create_tk_overlay(saved_preferences)
+        if model_assets is not None:
+            self.refresh_model_assets()
+
+    def _create_tk_overlay(self, saved_preferences: dict[str, Any] | None) -> None:
+        root, state = self.root, self.state
+        microphone_selector, model_assets = self.microphone_selector, self.model_assets
         microphone_callbacks = None
         if microphone_selector is not None:
             microphone_callbacks = MicrophonePanelCallbacks(
@@ -209,7 +229,6 @@ class GuiRuntime:
             microphone=microphone_callbacks,
             models=model_callbacks,
         )
-        self.root.report_callback_exception = self._handle_tk_callback_exception
         self.overlay.on_restore_defaults = self.restore_defaults
         self.overlay.on_export_logs = self.export_logs
         if saved_preferences and "window_rect" in saved_preferences:
@@ -218,10 +237,8 @@ class GuiRuntime:
                 # The previous version saved its fixed default height on startup.
                 rect = (*rect[:3], 0)
             self.overlay.restore_geometry(rect)
-        if model_assets is not None:
-            self.refresh_model_assets()
 
-    def _handle_tk_callback_exception(
+    def _handle_callback_exception(
         self,
         exception_type: type[BaseException],
         exception: BaseException,
@@ -230,7 +247,7 @@ class GuiRuntime:
         """Persist the traceback even when the executable has no console."""
 
         self._logger.error(
-            "Tk callback failed; type=%s", exception_type.__name__,
+            "GUI callback failed; type=%s", exception_type.__name__,
             exc_info=(exception_type, exception, traceback_object),
             extra={"sensitive_text": self._caption_texts()},
         )
@@ -244,14 +261,14 @@ class GuiRuntime:
             self.overlay.render()
         except Exception:
             self._logger.exception(
-                "Tk error display failed", extra={"sensitive_text": self._caption_texts()}
+                "GUI error display failed", extra={"sensitive_text": self._caption_texts()}
             )
         try:
             if self.controller.running:
                 self.shutdown.begin(self.clock())
             self.controller.request_stop("GUI callback error")
         except Exception:
-            self._logger.exception("Unable to request stop after Tk callback failure")
+            self._logger.exception("Unable to request stop after GUI callback failure")
 
     def _caption_texts(self) -> tuple[str, ...]:
         state = self.state
@@ -282,7 +299,12 @@ class GuiRuntime:
         values["ui_language"] = self.state.ui_language
         values["translation_mode"] = self.state.translation_mode
         values["captions"] = asdict(self.state.captions)
-        if (self.root.winfo_ismapped() and self.root.state() == "normal"
+        if self.desktop:
+            for retired in ("topmost", "borderless", "toolbar_visible"):
+                values.pop(retired, None)
+            values["main_rect"] = list(self.overlay.main_rect)
+            values["window_rect"] = list(self.overlay.subtitle_view.preference)
+        elif (self.root.winfo_ismapped() and self.root.state() == "normal"
                 and self.root.winfo_width() > 1 and self.root.winfo_height() > 1
                 and not self.overlay.windows.transition_pending):
             values["window_rect"] = list(self.overlay.window_rectangle(for_preferences=True))
@@ -301,9 +323,11 @@ class GuiRuntime:
             self._preference_snapshot = values
 
     def restore_defaults(self, page: str) -> None:
-        if page not in {"Appearance", "General", "More"}:
+        pages = {"Appearance", "Microphone", "Engine"} if self.desktop else {"Appearance", "General", "More"}
+        if page not in pages:
             raise ValueError(f"Unknown settings page: {page}")
-        if self.closing or self._destroyed or (page == "General" and not self.can_change_microphone()):
+        if self.closing or self._destroyed or (page in {"General", "Microphone", "Engine"}
+                                               and not self.can_change_microphone()):
             return
         if self.preferences is None and self.microphone_selector is not None:
             self.preferences = Preferences()
@@ -313,7 +337,20 @@ class GuiRuntime:
             for key in ("show_russian", "text_outline", "auto_outline_color", *NUM_FIELDS, *COLOR_FIELDS):
                 setattr(self.state, key, getattr(defaults, key))
             self.state.captions = replace(self.state.captions, layout=defaults.captions.layout)
-            overlay.set_opacity(defaults.opacity)
+            if self.desktop:
+                from .desktop_geometry import Screen
+
+                overlay.subtitle_view.reset(Screen.at(overlay.main_rect))
+            else:
+                overlay.set_opacity(defaults.opacity)
+        elif page == "Microphone":
+            self.state.auto_start = defaults.auto_start
+            if self.microphone_selector is not None:
+                overlay.inputs = self.select_microphone(None)
+        elif page == "Engine":
+            self.state.translation_mode = defaults.translation_mode
+            self.state.translation_runtime = None
+            self.state.captions = replace(defaults.captions, layout=self.state.captions.layout)
         elif page == "More":
             for key, toggle in (("borderless", overlay.toggle_borderless),
                                 ("topmost", overlay.toggle_topmost)):
@@ -340,6 +377,10 @@ class GuiRuntime:
             self.state.captions = replace(defaults.captions, layout=self.state.captions.layout)
             if self.microphone_selector is not None:
                 self.select_microphone(None)
+        if self.desktop:
+            overlay.changed()
+            self.save_preferences()
+            return
         overlay.render()
         # Frame changes finish at idle; save after their geometry reconciliation.
         if page != "More":
@@ -563,7 +604,7 @@ class GuiRuntime:
         try:
             started = self.controller.start()
         except Exception as exc:
-            self._handle_tk_callback_exception(type(exc), exc, exc.__traceback__)
+            self._handle_callback_exception(type(exc), exc, exc.__traceback__)
             return
         if not started:
             self.state.set_status("Stopping...")
@@ -574,6 +615,8 @@ class GuiRuntime:
         self._queue_fatal_seen = False
         self._account_display_reset()
         self.state.begin_session()
+        if self.desktop:
+            self.overlay.start_session()
         # Use the same recording ID for the GUI log, worker log and both SRTs.
         worker_id = self.controller.config.session_id if isinstance(self.controller, LiveProcessOverlayController) else None
         recording = UUID(worker_id) if worker_id else uuid4()
@@ -667,7 +710,7 @@ class GuiRuntime:
             try:
                 self._consume_events()
             except Exception as exc:
-                self._handle_tk_callback_exception(type(exc), exc, exc.__traceback__)
+                self._handle_callback_exception(type(exc), exc, exc.__traceback__)
             if not self._session_active():
                 dispose = getattr(self.controller, "dispose", None)
                 if callable(dispose):
@@ -885,18 +928,18 @@ class GuiRuntime:
                     self._logger.exception("Unable to reveal the existing subtitle window")
             self._consume_events()
         finally:
-            # Tk invokes report_callback_exception after a failure. Arrange the
+            # The host invokes report_callback_exception on failure. Arrange the
             # next tick first so that stop/death events can still be consumed.
             if not self.closing and not self._destroyed:
                 self.root.after(self.ui_poll_ms, self.poll)
 
     def run(self, *, auto_start: bool) -> int:
-        self._logger.info("Tk mainloop starting")
+        self._logger.info("GUI mainloop starting")
         self.root.after(self.ui_poll_ms, self.poll)
         if auto_start:
             self.root.after(0, self.start)
         self.root.mainloop()
-        self._logger.info("Tk mainloop exited")
+        self._logger.info("GUI mainloop exited")
         return self.exit_code
 
 
@@ -947,7 +990,7 @@ def _print_gui_summary(snapshot: GuiMetricsSnapshot) -> None:
     )
 
 
-def _run_tk(
+def _run_gui(
     state: SubtitleViewState,
     controller: Any,
     args: argparse.Namespace,
@@ -955,34 +998,43 @@ def _run_tk(
     microphone_selector: MicrophoneSelectorModel | None = None,
     model_assets: InstalledAssets | None = None,
 ) -> int:
-    import tkinter as tk
-
-    from .dpi import configure_dpi
-    configure_dpi()
-    root = tk.Tk()
-    runtime = GuiRuntime(
-        root,
-        state,
-        controller,
-        ui_poll_ms=args.ui_poll_ms,
-        microphone_selector=microphone_selector,
-        model_assets=model_assets,
-        instance_lease=getattr(args, "instance_lease", None),
-        srt_directory=getattr(args, "srt_dir", None),
-        preferences=getattr(args, "preferences", None),
-        saved_preferences=getattr(args, "saved_preferences", None),
-    )
-    exit_code = runtime.run(auto_start=args.auto_start)
+    root: Any
+    desktop = os.name == "nt"
+    if desktop:
+        from .desktop_host import WindowsHost
+        root = WindowsHost()
+    else:
+        import tkinter as tk
+        from .dpi import configure_dpi
+        configure_dpi()
+        root = tk.Tk()
+    try:
+        runtime = GuiRuntime(
+            root,
+            state,
+            controller,
+            desktop=desktop,
+            ui_poll_ms=args.ui_poll_ms,
+            microphone_selector=microphone_selector,
+            model_assets=model_assets,
+            instance_lease=getattr(args, "instance_lease", None),
+            srt_directory=getattr(args, "srt_dir", None),
+            preferences=getattr(args, "preferences", None),
+            saved_preferences=getattr(args, "saved_preferences", None),
+        )
+        exit_code = runtime.run(auto_start=args.auto_start)
+    finally:
+        if desktop:
+            root.destroy()
     _print_gui_summary(controller.metrics.snapshot())
     return exit_code
 
 
 def _overlay_demo(args: argparse.Namespace) -> int:
-    args.auto_start = True
     state = _state_from_args(args)
-    state.ui_language = preferred_language()
+    state.ui_language = args.language or preferred_language()
     controller = DemoOverlayController(duration=args.duration)
-    return _run_tk(state, controller, args)
+    return _run_gui(state, controller, args)
 
 
 def _live_overlay(args: argparse.Namespace) -> int:
@@ -1001,10 +1053,13 @@ def _live_overlay(args: argparse.Namespace) -> int:
             setattr(args, key, saved[key])
     state = _state_from_args(args)
     state.toolbar_visible = getattr(args, "toolbar_visible", True)
-    state.ui_language = saved.get("ui_language") or preferred_language()
-    state.translation_mode = saved.get("translation_mode", "auto")
-    selector = MicrophoneSelectorModel(args.device)
-    if "device" not in explicit and saved.get("microphone_name"):
+    state.ui_language = args.language or saved.get("ui_language") or preferred_language()
+    state.translation_mode = args.translation_device or saved.get("translation_mode", "auto")
+    selector = None if args.replay else MicrophoneSelectorModel(args.device)
+    if args.replay:
+        # Replays cannot change a user's microphone choice or start-up policy.
+        args.preferences = None
+    if selector and "device" not in explicit and saved.get("microphone_name"):
         if not selector.restore_name(saved["microphone_name"], saved.get("microphone_host_api", "")):
             diagnostic_logger().warning("Saved microphone missing or ambiguous; waiting for selection")
         args.device = selector.selected_index
@@ -1022,9 +1077,10 @@ def _live_overlay(args: argparse.Namespace) -> int:
             min_segment_ms=args.min_segment_ms,
             max_segment_seconds=args.max_segment_seconds,
             glossary=args.glossary,
+            replay=args.replay.resolve(strict=True) if args.replay else None,
         )
     )
-    exit_code = _run_tk(
+    exit_code = _run_gui(
         state,
         controller,
         args,

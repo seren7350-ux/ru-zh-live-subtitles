@@ -36,11 +36,12 @@ def validated(values: Any) -> dict[str, Any]:
         value = values.get(key)
         if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
             result[key] = value.lower()
-    rect = values.get("window_rect")
-    if (isinstance(rect, list) and len(rect) == 4 and all(type(n) is int for n in rect)
-            and all(abs(n) <= 100000 for n in rect) and rect[2] >= 520
-            and (rect[3] == 0 or rect[3] > 1)):
-        result["window_rect"] = rect
+    for key in ("main_rect", "window_rect"):
+        rect = values.get(key)
+        if (isinstance(rect, list) and len(rect) == 4 and all(type(n) is int for n in rect)
+                and all(abs(n) <= 100000 for n in rect) and rect[2] >= 520
+                and (rect[3] > 1 or (key == "window_rect" and rect[3] == 0))):
+            result[key] = rect
     if values.get("ui_language") in ("en", "zh", "ru"):
         result["ui_language"] = values["ui_language"]
     if values.get("translation_mode") in MODES:
@@ -58,6 +59,8 @@ class Preferences:
 
     def load(self) -> dict[str, Any]:
         try:
+            if self.path.stat().st_size > 1_048_576:
+                raise ValueError("Invalid preferences size")
             document = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             return {}

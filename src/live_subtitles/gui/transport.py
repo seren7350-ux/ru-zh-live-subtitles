@@ -66,6 +66,10 @@ class ProcessEventTransport:
         self.dequeued = context.RawValue("L", 0)
         self.high_watermark = context.RawValue("L", 0)
         self.overflow_count = context.RawValue("L", 0)
+        # Lossy indicators have one writer each. They never compete with
+        # reliable subtitle events for pipe capacity, even during a drag.
+        self.input_level = context.RawValue("L", 0)
+        self.pretranslation_hits = context.RawValue("L", 0)
         self._send_lock = threading.Lock()
 
     def __getstate__(self) -> dict[str, Any]:

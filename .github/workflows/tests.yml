@@ -15,10 +15,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -e ".[dev]" pywin32
       - run: python -m ruff check src tests packaging benchmarks
       - run: python -m mypy
       - run: python -m pytest -q --cov --cov-report=term:skip-covered --cov-fail-under=76
+      - run: python -B benchmarks/verify_native_windows.py --python --exe (Get-Command python.exe).Source --work .codex-tmp/ci-python --bilingual
   rust-windows:
     runs-on: windows-latest
     steps:

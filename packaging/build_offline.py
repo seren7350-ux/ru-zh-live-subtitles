@@ -179,6 +179,14 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
             extracted = sum(path.stat().st_size for path in members.values())
             metadata.append(f"@{name}|{checksum}|{extracted}\n{listing}")
         (work / "dependencies.txt").write_text("".join(metadata), encoding="utf-8-sig")
+        guide = app.get("runtime/model-assets-setup.md")
+        if guide:
+            _, marker, python_guide = guide.read_text("utf8").partition("<!-- python-desktop -->")
+            if not marker or not python_guide.strip():
+                raise ValueError("Missing Python setup instructions")
+            bundled = work / "model-assets-setup.md"
+            bundled.write_text(python_guide.strip() + "\n", encoding="utf-8-sig")
+            app["runtime/model-assets-setup.md"] = bundled
         # The app manifest and glossary are release-owned even when they refer to stable weights.
         directives = [
             f'Source: "{{tmp}}\\component-{i}\\*"; DestDir: "{{app}}"; Flags: external ignoreversion '
@@ -198,6 +206,11 @@ def build(dist: Path, assets: Path, output: Path, iscc: Path, reuse: Path | None
                         f"/DAppBytes={app_bytes}", f"/DInstallMiB={(app_bytes + stage_bytes + mib - 1) // mib}",
                         f"/DStageMiB={(stage_bytes + mib - 1) // mib}",
                         f"/DPackageDir={work}", str(HERE / "offline.iss")], check=True)
+        installer = delivery / f"RuZhSubtitles-{version}-Python-Setup-x64.exe"
+        with (delivery / "SHA256SUMS-Python.txt").open("x", encoding="ascii", newline="\n") as sums:
+            for record in packages.values():
+                print(record["sha256"], record["name"], sep="  ", file=sums)
+            print(sha256(installer), installer.name, sep="  ", file=sums)
         if old is None:
             (delivery / "dependencies.json").write_text(json.dumps(packages, indent=2) + "\n", encoding="utf8")
         publish_new(delivery, output)

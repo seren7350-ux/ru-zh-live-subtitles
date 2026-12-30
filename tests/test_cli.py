@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -18,29 +19,28 @@ def test_python_module_help_and_version():
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows batch launcher")
-def test_start_cmd_checks_native_executable_and_preserves_paths_and_arguments(tmp_path):
+def test_start_cmd_checks_the_interpreter_and_preserves_paths_and_arguments(tmp_path):
+    import venv
+
     project = tmp_path / "subtitle folder"
     project.mkdir()
     launcher = project / "start.cmd"
     shutil.copyfile(Path(__file__).resolve().parents[1] / "start.cmd", launcher)
     command = [os.environ["COMSPEC"], "/d", "/c", "call", str(launcher), "overlay-demo", "test value"]
     missing = subprocess.run(command, cwd=tmp_path, capture_output=True, timeout=10)
-    assert missing.returncode == 1 and b"ru-zh-subtitles.exe" in missing.stderr
-    # A tiny native stand-in lets this launcher test run without any models or a microphone.
-    source = project / "echo.rs"
-    source.write_text(
-        'fn main(){let args=std::env::args().skip(1).collect::<Vec<_>>();'
-        'std::fs::write("args.tmp",args.join("|")).unwrap();'
-        'std::fs::rename("args.tmp","args.txt").unwrap();}', encoding="utf8")
-    executable = project / "dist/native/ru-zh-subtitles/ru-zh-subtitles.exe"
-    executable.parent.mkdir(parents=True)
-    subprocess.run(["rustc", str(source), "-o", str(executable)], cwd=project, check=True, timeout=60)
-    subprocess.run(command, cwd=tmp_path, check=True, timeout=10)
-    actual = project / "args.txt"
+    assert missing.returncode == 1 and b"pythonw.exe" in missing.stderr
+    venv.EnvBuilder(with_pip=False).create(project / ".venv")
+    (project / "live_subtitles.py").write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "Path('args.tmp').write_text(json.dumps(sys.argv[1:]), encoding='utf8')\n"
+        "Path('args.tmp').rename('args.json')\n", encoding="utf8")
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ("PYTHONPATH", "PYTHONHOME")}
+    subprocess.run(command, cwd=tmp_path, env=env, check=True, timeout=10)
+    actual = project / "args.json"
     deadline = time.monotonic() + 8
     while not actual.exists() and time.monotonic() < deadline:
         time.sleep(.02)
-    assert actual.read_text(encoding="utf8") == "overlay-demo|test value"
+    assert json.loads(actual.read_text(encoding="utf8")) == ["overlay-demo", "test value"]
 
 
 def test_replaced_backend_flags_are_rejected():

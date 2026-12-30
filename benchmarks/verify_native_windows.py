@@ -82,6 +82,9 @@ class Probe:
         assert win32service.GetUserObjectInformation(
             win32service.GetThreadDesktop(win32api.GetCurrentThreadId()), 2) == self.desktop_name
         self.exe = str(args.exe.resolve(strict=True))
+        self.python = args.python
+        self.demo_thread = self.python and not args.wav
+        self.prefix = "RuZh.Python." if self.python else "RuZh.Native."
         self.options = (["live-overlay", "--replay", str(args.wav.resolve(strict=True)),
                          "--translation-device", args.mode] if args.wav else ["overlay-demo"])
         self.options += ["--language", args.lang, "--duration", "0",
@@ -89,6 +92,17 @@ class Probe:
         if args.bilingual:
             self.options += ["--show-russian", "--text-outline", "--background-opacity", "0",
                              "--text-opacity", "0.8", "--russian-font-size", "31"]
+        if self.python and args.exe.stem.lower() in {"python", "pythonw"}:
+            # The Windows venv redirector starts a second PID. Launch the
+            # interpreter itself so the probe tracks the actual window owner.
+            locations = subprocess.check_output(
+                [self.exe, "-B", "-c", "import sys,sysconfig;print(sys._base_executable);print(sysconfig.get_path('purelib'))"],
+                text=True, encoding="utf-8", env={**self.env, "PYTHONIOENCODING": "utf-8"},
+                creationflags=c.CREATE_NO_WINDOW).splitlines()
+            self.exe, site_packages = locations
+            self.exe = str(Path(self.exe).with_name("pythonw.exe").resolve(strict=True))
+            self.env["PYTHONPATH"] = os.pathsep.join((str(Path(__file__).resolve().parents[1] / "src"), site_packages))
+            self.options[:0] = ["-B", "-m", "live_subtitles"]
         self.main = self.caption = 0
 
     def launch(self):
@@ -197,7 +211,8 @@ class Probe:
         main, cap = self.main, self.caption
         wait(lambda: gui.IsWindowVisible(main) and gui.IsWindowVisible(cap))
         process = psutil.Process(self.pid)
-        assert not process.children()
+        children = [child.name() for child in process.children()]
+        assert not children, children
         idle = fingerprint(cap)
         self.footer(hide=True)
         wait(lambda: not gui.IsWindowVisible(cap))
@@ -213,7 +228,8 @@ class Probe:
         self.footer(hide=True)
         wait(lambda: not gui.IsWindowVisible(cap))
         self.key(c.VK_F8)
-        wait(lambda: process.children())
+        if not self.demo_thread:
+            wait(lambda: process.children())
         assert not gui.IsWindowVisible(cap)
         self.footer(hide=True)
         wait(lambda: gui.IsWindowVisible(cap))
@@ -254,8 +270,12 @@ class Probe:
             assert bundle.testzip() is None
             report = json.loads(bundle.read("summary.json"))
             assert report["threads_saved"] and not report["unreadable"]
-            assert any(n.endswith("/threads.log") for n in bundle.namelist())
-            if self.args.wav:
+            if self.python:
+                assert any(b"Requested thread diagnostic" in bundle.read(n)
+                           for n in bundle.namelist() if n.endswith(".log"))
+            else:
+                assert any(n.endswith("/threads.log") for n in bundle.namelist())
+            if self.args.wav or self.python:
                 name = report["latest_srt"]
                 assert name
                 assert any(set(row["subtitles"]) == {name, "russian/" + name} for row in report["recordings"])
@@ -264,8 +284,8 @@ class Probe:
     def run(self):
         self.handle, _, self.pid, _ = self.launch()
         try:
-            self.main = wait(lambda: next((h for n, h in self.windows().items() if n.startswith("RuZh.Native.Main.")), None))
-            self.caption = wait(lambda: self.windows().get("RuZh.Native.Caption"))
+            self.main = wait(lambda: next((h for n, h in self.windows().items() if n.startswith(self.prefix + "Main")), None))
+            self.caption = wait(lambda: self.windows().get(self.prefix + "Caption"))
             main, cap = self.main, self.caption
             style = gui.GetWindowLong(main, c.GWL_STYLE)
             ex = gui.GetWindowLong(main, c.GWL_EXSTYLE)
@@ -283,6 +303,7 @@ class Probe:
             assert not gui.GetMenu(cap) and not gui.GetWindow(cap, c.GW_OWNER)
             assert not gui.GetWindow(cap, c.GW_CHILD)
             if self.args.cancel:
+                assert not self.demo_thread
                 wait(lambda: psutil.Process(self.pid).children())
                 return
             idle = self.verify_idle_and_start()
@@ -312,7 +333,10 @@ class Probe:
             self.export()
             if not self.args.wav:
                 self.key(c.VK_F8)
-                wait(lambda: not psutil.Process(self.pid).children())
+                if self.demo_thread:
+                    time.sleep(.5)
+                else:
+                    wait(lambda: not psutil.Process(self.pid).children())
                 assert gui.IsWindowVisible(cap)
                 last = fingerprint(cap)
                 time.sleep(.3)
@@ -320,7 +344,10 @@ class Probe:
                 self.footer(hide=False)
                 assert gui.IsWindowVisible(cap) and fingerprint(cap) == idle
                 self.key(c.VK_F8)
-                wait(lambda: psutil.Process(self.pid).children())
+                if self.demo_thread:
+                    wait(lambda: fingerprint(cap) != idle)
+                else:
+                    wait(lambda: psutil.Process(self.pid).children())
                 wait(lambda: gui.IsWindowVisible(cap))
             self.send(c.SC_MINIMIZE)
             wait(lambda: gui.IsIconic(main))
@@ -331,6 +358,7 @@ class Probe:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--python", action="store_true", help="Check the Python EXE or a source interpreter")
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--home", type=Path)
     parser.add_argument("--wav", type=Path)

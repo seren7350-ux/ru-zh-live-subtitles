@@ -32,6 +32,8 @@ ExportLogs = Callable[[], Future[ExportResult]]
 
 def downloads_directory() -> Path:
     """Respect a Downloads folder redirected to another drive."""
+    if override := os.environ.get("RU_ZH_DOWNLOADS"):
+        return Path(override).expanduser().resolve()
     if os.name != "nt":
         return Path.home() / "Downloads"
     folder = UUID("374DE290-123F-4565-9164-39C4925E467B")
@@ -94,7 +96,7 @@ def _export(directory: Path, current: Path | None, metrics: dict, threads_saved:
         time.sleep(.25)
     bundle = create_bundle(log_directory(), directory, current, downloads_directory(), metrics,
                            threads_saved=threads_saved, now=now)
-    if os.name == "nt":
+    if os.name == "nt" and not os.environ.get("RU_ZH_DOWNLOADS"):
         try:
             explorer = Path(os.environ["SystemRoot"]) / "explorer.exe"
             subprocess.Popen([str(explorer), "/select,", str(bundle.path)])

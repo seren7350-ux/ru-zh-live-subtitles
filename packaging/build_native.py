@@ -91,7 +91,7 @@ def build(exe: Path, assets: Path, packages: Path, work: Path, output: Path, isc
         "model-assets-setup.txt": work / "model-assets-setup.txt",
         "runtime/licenses/THIRD_PARTY_NOTICES.md": ROOT / "THIRD_PARTY_NOTICES.md",
     }
-    guide = (ROOT / "docs/model-assets-setup.md").read_text("utf8").split("<!-- stable-143 -->")[0]
+    guide = (ROOT / "docs/model-assets-setup.md").read_text("utf8").split("<!-- python-desktop -->")[0]
     (work / "model-assets-setup.txt").write_text(guide.strip() + "\n", encoding="utf-8-sig")
     groups = {k: {} for k in COMPONENTS if k != "python-cpu"}
     for key, entry in entries.items():

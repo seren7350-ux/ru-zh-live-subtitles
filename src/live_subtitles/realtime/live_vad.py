@@ -152,6 +152,7 @@ class LiveVadSession:
         self.on_segment = on_segment
         self.on_confirmed = on_confirmed
         self.on_probability = on_probability
+        self.on_level: Callable[[float], None] | None = None
         self.on_listening = on_listening
         self.device: AudioDevice | None = None
         self._audio_queue = _AudioQueue(queue_size)
@@ -269,6 +270,9 @@ class LiveVadSession:
                 self._timings.add(self._clock() - started)
                 self._processed_blocks += 1
                 self._speech_blocks += int(probability >= self.threshold)
+                if self.on_level is not None and item.sequence % 3 == 0:
+                    # Meter on the consumer thread, never in the PortAudio callback.
+                    self.on_level(float(np.sqrt(np.mean(np.square(item.samples)))))
                 if self._fatal_event.is_set():
                     break
                 if self.show_probabilities and self.on_probability is not None:

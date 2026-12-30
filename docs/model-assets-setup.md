@@ -13,35 +13,34 @@ deps-silero-vad-0278f271d1644d40.zip
 
 On Windows 10/11 x64, place RuZhSubtitles-1.5.0-Setup-x64.exe next to the four archives above. Keep the original names and leave the archives zipped. For upgrades, close the program and choose the original installation folder. Use Files & diagnostics to verify the components. Stop listening before switching the device in Speech & translation.
 
-<!-- stable-143 -->
+<!-- python-desktop -->
 
----
+# Python 版 1.5.0 · Windows 10/11 x64
 
-## Python 1.4.3 · 历史版本 / Предыдущая версия / Previous version
+首次安装将 RuZhSubtitles-1.5.0-Python-Setup-x64.exe 和以下五个 ZIP 放在同一目录，保留文件名，无需解压或另装 Python。
 
-# 安装与修复俄中实时字幕（已发布的 1.4.3）
+deps-python-cpu-4c9cdd3b8e4f1d65.zip
+deps-gigaam-v4-fp32-36dff74da3dc02cd.zip
+deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip
+deps-llama-cpu-16459663fbcc88d1.zip
+deps-silero-vad-0278f271d1644d40.zip
 
+升级或切换版本前先退出程序，运行安装程序并选择原目录。Python 版与 Rust 版互相替换。安装程序自动校验并复用已有组件，只需补齐提示缺少或损坏的 ZIP。切换到 Python 版时可能需要第一个运行库包。设置、字幕和日志保存在安装目录外。
 
-把 `RuZhSubtitles-1.4.3-Setup-x64.exe` 和五个 `deps-*.zip` 放在同一文件夹，运行安装程序。保留压缩包原名，无需手动解压。安装后，从开始菜单打开 Russian–Chinese Live Subtitles。安装和使用均可离线进行。
+在「文件与诊断」重新校验离线组件。模型在安装目录的 assets 下。停止监听后可在「识别与翻译」切换翻译设备。自动模式优先选择可用显存至少 3 GiB 的独显，无法使用时回退 CPU。
 
-更新时，先退出程序，再将新版 Setup 安装到原目录。安装程序会核对本机已有组件。如果它列出了文件名，将对应的 ZIP 放在安装程序旁边再试。标有 SHA-256 校验失败的文件需要替换。1.4.3 沿用 0.6.0 的五个依赖包。
+## Версия Python
 
-模型保存在程序目录的 `assets` 子目录。修复后打开“诊断与关于”，点“重新检查模型”。设置、字幕和诊断日志单独保存。
+Для первой установки скачайте RuZhSubtitles-1.5.0-Python-Setup-x64.exe и пять архивов из списка выше. Сохраните их в одной папке, не меняя имён и не распаковывая ZIP. Отдельно устанавливать Python не нужно.
 
-会话开始后，点工具栏的 GPU 或 CPU 查看实际翻译设备。自动模式优先选择可用显存至少为 3 GiB 的兼容 Vulkan 独显，无法启用时使用 CPU。停止会话后可在“诊断与关于”选择共享显存 GPU（核显）或仅使用 CPU。语音检测和识别使用 CPU。
+Для обновления закройте приложение и выберите прежнюю папку. Версии Python и Rust заменяют друг друга. Установщик проверяет имеющиеся компоненты. Скачайте только недостающие или повреждённые архивы. Для перехода на Python может потребоваться первый архив из списка. Настройки, субтитры и журналы сохраняются отдельно.
 
-# Установка и восстановление
+Проверьте компоненты в разделе «Файлы и проверка». Модели находятся в папке assets. После остановки записи можно сменить устройство в разделе «Речь и перевод». Автоматический режим выбирает дискретный GPU с 3 ГиБ свободной памяти или ЦП.
 
-Положите `RuZhSubtitles-1.4.3-Setup-x64.exe` и пять архивов `deps-*.zip` в одну папку. Сохраните имена архивов. Запустите установщик, он сам распакует файлы. Откройте Russian–Chinese Live Subtitles в меню «Пуск». Для установки и работы доступ к сети не требуется.
+## Python edition
 
-Для обновления закройте программу, запустите новый установщик и выберите прежнюю папку. Если после проверки появится список файлов, положите указанные ZIP рядом с установщиком. Замените архивы с ошибкой SHA-256. Версия 1.4.3 использует те же пять архивов, что и 0.6.0.
+For a new installation place RuZhSubtitles-1.5.0-Python-Setup-x64.exe and all five original ZIP files together. Leave them zipped. The first archive includes the Python runtime.
 
-Модели находятся в подпапке `assets` установленного приложения. После восстановления откройте «Диагностика» и нажмите «Проверить модели». Настройки, субтитры и журналы хранятся отдельно. Нажмите GPU или CPU на панели, чтобы проверить устройство перевода. Автоматически выбирается совместимая дискретная видеокарта Vulkan с 3 ГиБ свободной памяти или более. Если ускорение недоступно, используется CPU. После остановки сеанса в разделе «Диагностика» можно выбрать GPU с общей памятью или только CPU. Распознавание речи выполняется на CPU.
+Close the application and select its existing directory to upgrade or switch editions. Each edition replaces the other. Setup verifies the installed components. Supply only the missing or damaged archives it lists. Preferences, subtitles and logs are stored separately.
 
-# Installation and repair
-
-Place `RuZhSubtitles-1.4.3-Setup-x64.exe` and all five `deps-*.zip` files in the same folder. Keep the original filenames and run Setup. It extracts the archives automatically. Open Russian–Chinese Live Subtitles from the Start menu. Installation and translation both work offline.
-
-To update, close the application, then run the new Setup in the existing installation directory. If Setup lists missing archives, place them beside Setup. Replace any archive that fails the SHA-256 check and retry. Version 1.4.3 reuses the five archives from 0.6.0.
-
-Models live in the application's `assets` folder. After a repair, open **Diagnostics** and choose **Recheck model assets**. The application stores settings, captions and logs separately. Click GPU or CPU on the toolbar to check the active translation device. Auto selects a compatible dedicated Vulkan GPU with at least 3 GiB free or falls back to the CPU. Stop the session to choose a shared-memory GPU or CPU only in Diagnostics. Voice detection and recognition use the CPU.
+Use Files & diagnostics to verify the offline components in assets. Stop listening before switching devices in Speech & translation. Auto uses a dedicated GPU with 3 GiB free or falls back to the CPU.

@@ -27,7 +27,7 @@ def executable_version(version: str):
 
     numbers = (*map(int, version.split(".")), 0)
     fields = {
-        "FileDescription": "Russian–Chinese Live Subtitles",
+        "FileDescription": "Russian–Chinese Live Subtitles (Python)",
         "FileVersion": version,
         "InternalName": "ru-zh-subtitles",
         "OriginalFilename": "ru-zh-subtitles.exe",

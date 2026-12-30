@@ -2,7 +2,7 @@
 
 ## Rust 桌面版
 
-使用 Windows x64、稳定版 MSVC Rust 工具链和 Windows SDK。默认入口为 `native/main.rs`。运行时从 EXE 旁加载 `assets`、`runtime` 和 `accelerators`。开发时也可设置 `RU_ZH_HOME` 指向完整离线安装根目录。隔离回放可分别设置 `RU_ZH_DATA`、`RU_ZH_SUBTITLES`、`RU_ZH_DOWNLOADS`。Python 仅用于对照测试和构建工具。运行窗口测试需要安装 pywin32 和 psutil。
+使用 Windows x64、稳定版 MSVC Rust 工具链和 Windows SDK。默认入口为 `native/main.rs`。运行时从 EXE 旁加载 `assets`、`runtime` 和 `accelerators`。开发时也可设置 `RU_ZH_HOME` 指向完整离线安装根目录。隔离回放可分别设置 `RU_ZH_DATA`、`RU_ZH_SUBTITLES`、`RU_ZH_DOWNLOADS`。Rust 版只在对照测试和构建时需要 Python。运行窗口测试需要安装 pywin32 和 psutil。
 
 ```powershell
 cargo fmt --all --check
@@ -24,10 +24,10 @@ python -B benchmarks/verify_native_windows.py --exe target/release/ru-zh-subtitl
 python -B packaging/build_native.py --exe target/release/ru-zh-subtitles.exe --assets output/classroom/assets --packages output/unified-release-060/split --work build/native-inno --output dist/native --iscc "$env:LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe"
 ```
 
-## Python 1.4.3 对照与历史构建
+## Python 1.5.0 桌面版
 
 
-开发环境使用 Windows x64 和 Python 3.11–3.13。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
+开发环境使用 Windows x64 和 Python 3.11–3.13。本分支的 `start.cmd` 运行 `.venv` 下的 Python，Windows 界面直接使用系统 DirectWrite、Direct2D 和 Win32。以下命令在已激活的项目虚拟环境里从仓库根目录运行。模型、编译工具和评测数据只用于相应阶段。
 
 ```powershell
 python -m pip install -e ".[dev,packaging]"
@@ -44,7 +44,15 @@ Ruff 检查所有运行时源码与测试，mypy 对整个应用及无注解函�
 
 `python -m live_subtitles overlay-demo --duration 0 --srt-dir "$run/demo"` 使用合成事件测试长句、分页、闪烁和错误恢复，既不调用模型也不使用麦克风。`live-overlay --no-auto-start` 可在停止状态检查真实设备和设置。
 
-`tests/test_desktop_ui.py` 在屏幕工作区外创建独立 Tk 窗口，测试中、俄、英三种语言与 96、144、192 DPI。设备、模型和剪贴板由替身隔离。额外检查启动、设置页导航、小窗口下的入口、俄文开关、单行与双行切换、拖动、隐藏工具栏、停止后末页保留和再次启动。显示验证使用真实 Windows 控件。
+`tests/test_python_desktop.py` 使用离屏 Direct2D 位图检查中、俄、英三种语言与 96、144、192 DPI，覆盖控件布局、半透明描边、分页、拖动和独立窗口状态。`tests/test_desktop_ui.py` 继续覆盖历史 Tk 路径。
+
+使用 pywin32 和 psutil 在隔离桌面检查真实窗口。下面的命令不需要麦克风或模型。测试安装包时可将 `--exe` 换成安装后的程序。追加 `--wav 文件.wav --mode cpu` 可验证完整流程，支持 16 kHz 单声道 PCM16 和 float32。使用 `--cancel` 在模型准备阶段关闭程序。
+
+```powershell
+python -B benchmarks/verify_native_windows.py --python --exe .venv/Scripts/python.exe --work .codex-tmp/check-python --bilingual
+```
+
+单独运行 `python -m live_subtitles live-overlay --replay 文件.wav` 时，回放使用与麦克风相同的分块、识别和翻译流程。该模式不会打开物理麦克风，也不会改写用户偏好。可用 `RU_ZH_DATA`、`RU_ZH_SUBTITLES` 和 `RU_ZH_DOWNLOADS` 分别隔离设置、字幕和 ZIP 导出。
 
 ## 术语和计算机课堂样本
 
@@ -62,17 +70,17 @@ python benchmarks/evaluate_computing.py $assets "$run/text.json" --split dev tun
 
 ## 翻译设备验收
 
-用 `RU_ZH_TRANSLATION_DEVICE` 分别选择 `auto`、`cpu` 和有硬件条件时的 `shared`。回放报告的 `translation_backends` 记录工具栏变化。传入 `--resources` 时每 250 毫秒采样，配合 `--kill-after 1` 检查两句之间的中断与恢复。结束后还原原来的环境变量。
+用 `RU_ZH_TRANSLATION_DEVICE` 分别选择 `auto`、`cpu` 和有硬件条件时的 `shared`。回放报告的 `translation_backends` 记录翻译设备变化。传入 `--resources` 时每 250 毫秒采样，配合 `--kill-after 1` 检查两句之间的中断与恢复。结束后还原原来的环境变量。
 
 用已安装程序执行 `ru-zh-subtitles.exe verify-install --audio sample.wav --report result.json`，输入为单声道 16 kHz PCM16 WAV，报告文件须尚不存在。报告中的 `translation` 列出最后一次实际使用的设备、模型层数和 CPU 回退原因。省略音频时只检查文件，不加载模型。[实测条件](acceleration-091.md)
 
 ## Windows 麦克风刷新验收
 
-同时连接内置和 USB 麦克风，在已打开的设置窗口中点击“刷新”，检查设备名、音频接口和默认标记。选择一个具体设备后拔出，再点“刷新”，应提示该设备不可用。重新插回后再检查一次。选择“系统默认”时，即使未手动刷新，开始前仍会重新查询。
+同时连接内置和 USB 麦克风，在主窗口「麦克风」页点击「刷新设备」，检查设备名、音频接口和默认标记。选择一个具体设备后拔出，再点“刷新”，应提示该设备不可用。重新插回后再检查一次。选择“系统默认”时，即使未手动刷新，开始前仍会重新查询。
 
 0.6.3 在本机使用实际 HyperX Cloud III 和 Realtek 端点，通过测试进程的 `PA_RECOMMENDED_INPUT_DEVICE` 覆盖 MME 默认设备，在同一 Tk 窗口中来回切换四次。每次直接查询仍返回旧默认，点击刷新后四次均显示新默认，从按钮调用到控件更新为 27–33 ms。HyperX 的 WASAPI 端点通过 16 kHz 单声道格式协商。此次自动化验证用设备表回放覆盖拔出、编号重用及重插。原始记录在本地 `output/validation-063/windows-microphone.json`。
 
-## 放映窗口回归
+## 历史 Tk 放映窗口回归
 
 在 Windows 测试环境安装 pywin32、psutil。执行 `python benchmarks/verify_overlay_windows.py` 可在独立桌面上测试字幕窗口的点击、拖动、缩放、工具栏和找回。另加 `--powerpoint` 可改用本机 64 位 Office 和自动生成的三张纯色幻灯片。脚本遇到已运行的 PowerPoint 会拒绝启动第二个实例。
 
@@ -204,10 +212,10 @@ python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets o
 | silero-vad | 语音活动检测权重及上游许可 |
 | llama-cpu | llama.cpp CPU 服务、CPU 指令集 DLL 及对应许可 |
 
-普通更新复用上一版构建索引。打包器比较每个组件的相对路径和全部文件的 SHA-256，一致时只生成新版 Setup。复用既有 Python 组件时，请使用原发行环境。即使包版本相同，切换安装工具或虚拟环境路径也可能使 NumPy 的安装记录发生变化。某个依赖有变化时重新运行完整构建，按内容命名的 ZIP 可用于识别需要分发的组件。各 ZIP 包的成员顺序、时间戳和权限元数据固定。应用自有的新文件默认进入 Setup。
+Python 版输出 `RuZhSubtitles-1.5.0-Python-Setup-x64.exe` 和 `SHA256SUMS-Python.txt`。两版使用相同 AppId，切换版本会替换主程序，用户数据留在安装目录外。普通更新复用上一版构建索引。打包器比较每个组件的相对路径和全部文件的 SHA-256，一致时只生成新版 Setup。复用既有 Python 组件时，请使用原发行环境。即使包版本相同，切换安装工具或虚拟环境路径也可能使 NumPy 的安装记录发生变化。某个依赖有变化时重新运行完整构建，按内容命名的 ZIP 可用于识别需要分发的组件。各 ZIP 包的成员顺序、时间戳和权限元数据固定。应用自有的新文件默认进入 Setup。
 
 ```powershell
-python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/classroom/assets --iscc $iscc --reuse-index output/unified-release-060/split/dependencies.json --output output/app-update
+python packaging/build_offline.py --dist dist/current/ru-zh-subtitles --assets output/classroom/assets --iscc $iscc --reuse-index packaging/native-deps.json --output output/app-update
 ```
 
 用户首次安装只需 EXE 和五个 ZIP。在原目录升级只需 EXE，安装器直接对已装文件计算 SHA-256，兼容此前使用相同依赖的单文件安装版。若本机组件不匹配，Setup 列出缺失或损坏的压缩包，并在写入应用之前校验所需 ZIP 的完整哈希。安装目录以外的个人设置、日志和字幕独立保存。

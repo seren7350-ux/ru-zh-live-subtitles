@@ -1,6 +1,7 @@
 """Launch the local subtitle overlay or verify an installed offline pipeline."""
 import argparse
 import json
+import os
 import sys
 import wave
 from contextlib import nullcontext
@@ -123,7 +124,10 @@ def main(argv=None):
     try:
         if args.command in {"live-overlay", "overlay-demo"}:
             from .gui.single_instance import acquire_instance
-            lease = acquire_instance(name=args.command)
+            namespace = args.command
+            if data := os.environ.get("RU_ZH_DATA"):
+                namespace += ":" + os.path.normcase(os.path.abspath(data))
+            lease = acquire_instance(name=namespace)
             if not lease.primary:
                 return 0
             args.instance_lease = lease
