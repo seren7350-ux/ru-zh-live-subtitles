@@ -75,6 +75,7 @@ class Probe:
         else:
             self.env.pop("RU_ZH_HOME", None)
         self.env.pop("RU_ZH_TRANSLATION_DEVICE", None)
+        self.env.pop("RU_ZH_UI_DPI", None)
         self.desktop_name = "RuZhNativeCheck" + uuid.uuid4().hex
         self.desktop = win32service.CreateDesktop(self.desktop_name, 0, 0x1ff, None)
         self.desktop.SetThreadDesktop()
@@ -109,12 +110,14 @@ class Probe:
     def send(self, command):
         gui.PostMessage(self.main, c.WM_SYSCOMMAND, command, 0)
 
-    def close(self):
+    def close(self, *, button=False):
         try:
             processes = psutil.Process(self.pid).children(recursive=True)
         except psutil.NoSuchProcess:
             processes = []
-        if self.main and gui.IsWindow(self.main):
+        if button and self.main and gui.IsWindow(self.main):
+            self.window_control(close=True)
+        elif self.main and gui.IsWindow(self.main):
             self.send(c.SC_CLOSE)
         if win32event.WaitForSingleObject(self.handle, 13000) != 0:
             win32process.TerminateProcess(self.handle, 1)
@@ -186,11 +189,75 @@ class Probe:
         _, _, width, height = gui.GetClientRect(self.main)
         scale = user.GetDpiForWindow(self.main) / 96
         width, height = width / scale, height / scale
-        if width < 835:
-            offset = 225 if hide else 279
+        rail = 56 if width < 770 else (176 if self.args.lang == "zh" else 216)
+        content = width - rail - 32
+        if width < 770 or content < 648:
+            run, clear, toggle = 168, 56, 56
         else:
-            offset = 265 if hide else 387
-        self.click(width - offset, height - 40)
+            usable = (content - 16) / 2 - 32
+            run = min(196, max(116, usable * .405))
+            share = {"zh": .46, "ru": .50, "en": .38}[self.args.lang]
+            clear = round((usable - run) * share)
+            toggle = usable - run - clear
+        offset = 32 + run + (toggle * .5 if hide else toggle + 16 + clear * .5)
+        self.click(width - offset, height - 44)
+
+    def window_control(self, *, close=False):
+        scale = user.GetDpiForWindow(self.main) / 96
+        width = gui.GetClientRect(self.main)[2] / scale
+        self.click(width - (37 if close else 78), 38)
+
+    def verify_custom_frame(self):
+        # No separate title strip, even though the system menu and minimize
+        # styles are still present for the taskbar and keyboard.
+        main = self.main
+        x, y, right, bottom = gui.GetWindowRect(main)
+        w, h = right - x, bottom - y
+        assert gui.ClientToScreen(main, (0, 0)) == (x, y)
+        assert gui.GetClientRect(main) == (0, 0, w, h)
+        dpi = user.GetDpiForWindow(main) / 96
+        inset = round(10 * dpi)
+        for dx, dy, zone in (
+                (w // 3, round(36 * dpi), c.HTCAPTION),
+                (w - round(78 * dpi), round(38 * dpi), c.HTCLIENT),
+                (w - round(37 * dpi), round(38 * dpi), c.HTCLIENT),
+                (3, h // 2, c.HTLEFT), (w-4, h // 2, c.HTRIGHT),
+                (w // 2, 3, c.HTTOP), (w // 2, h-4, c.HTBOTTOM),
+                (inset, inset, c.HTTOPLEFT), (w-inset, inset, c.HTTOPRIGHT),
+                (inset, h-inset, c.HTBOTTOMLEFT), (w-inset, h-inset, c.HTBOTTOMRIGHT)):
+            actual = gui.SendMessage(main, c.WM_NCHITTEST, 0, self.pack(x+dx, y+dy))
+            assert actual == zone, (dx, dy, actual, zone)
+
+    def shortcut(self, key):
+        """Set only the isolated window queue's modifier state, never system input."""
+        current = win32api.GetCurrentThreadId()
+        thread, pid = win32process.GetWindowThreadProcessId(self.main)
+        assert pid == self.pid and self.main in self.windows().values()
+        snapshot = (ctypes.c_ubyte * 256)()
+        pressed = (ctypes.c_ubyte * 256)()
+        assert user.AttachThreadInput(current, thread, True)
+        try:
+            assert user.GetKeyboardState(snapshot)
+            try:
+                pressed[c.VK_CONTROL] = pressed[c.VK_LCONTROL] = 128
+                assert user.SetKeyboardState(pressed)
+                gui.SendMessage(self.main, c.WM_KEYDOWN, key, 0)
+                gui.SendMessage(self.main, c.WM_KEYUP, key, 0)
+            finally:
+                assert user.SetKeyboardState(snapshot)
+        finally:
+            assert user.AttachThreadInput(current, thread, False)
+
+    def verify_pages(self):
+        # Keyboard navigation must not show, hide, move or resize the overlay.
+        before = gui.GetWindowRect(self.caption)
+        present = gui.IsWindowVisible(self.caption)
+        self.shortcut(0xBF)  # Ctrl + /
+        self.verify_custom_frame()
+        self.shortcut(0xBC)  # Ctrl + ,
+        self.verify_custom_frame()
+        assert gui.GetWindowRect(self.caption) == before
+        assert gui.IsWindowVisible(self.caption) == present
 
     def verify_idle_and_start(self):
         # No speech, input device or worker is required to show the overlay.
@@ -199,12 +266,19 @@ class Probe:
         process = psutil.Process(self.pid)
         assert not process.children()
         idle = fingerprint(cap)
+        self.verify_pages()
+        assert fingerprint(cap) == idle
+        # Numeric shortcuts no longer change the window style.
+        first = fingerprint(main)
+        for key in "1234":
+            self.shortcut(ord(key))
+            assert fingerprint(main) == first
         self.footer(hide=True)
         wait(lambda: not gui.IsWindowVisible(cap))
         self.footer(hide=True)
         wait(lambda: gui.IsWindowVisible(cap))
         assert fingerprint(cap) == idle
-        self.send(c.SC_MINIMIZE)
+        self.window_control()
         wait(lambda: gui.IsIconic(main))
         assert gui.IsWindowVisible(cap) and fingerprint(cap) == idle
         self.send(c.SC_RESTORE)
@@ -212,6 +286,7 @@ class Probe:
         # A hidden window must stay hidden through the start transition.
         self.footer(hide=True)
         wait(lambda: not gui.IsWindowVisible(cap))
+        self.verify_pages()
         self.key(c.VK_F8)
         wait(lambda: process.children())
         assert not gui.IsWindowVisible(cap)
@@ -244,10 +319,8 @@ class Probe:
         # The same offsets are used by the control panel's logical DPI layout.
         _, _, width, height = gui.GetClientRect(self.main)
         scale = user.GetDpiForWindow(self.main) / 96
-        full_height = height / scale - 80
-        start = 64 if full_height < 450 else 92
-        step = min(48, max(34, (full_height - start - 66) / 5))
-        self.click(33, start + 3.5 * step - 2)
+        step = min(48, max(32, (height / scale - 88 - 72 - 100) / 5))
+        self.click(36, 72 + 3.5 * step - 2)
         self.click(width / scale * .44, 351)
         path = wait(lambda: next(self.root.glob("*.zip"), None))
         with ZipFile(path) as bundle:
@@ -262,6 +335,7 @@ class Probe:
         return path
 
     def run(self):
+        close_button = False
         self.handle, _, self.pid, _ = self.launch()
         try:
             self.main = wait(lambda: next((h for n, h in self.windows().items() if n.startswith("RuZh.Native.Main.")), None))
@@ -269,7 +343,8 @@ class Probe:
             main, cap = self.main, self.caption
             style = gui.GetWindowLong(main, c.GWL_STYLE)
             ex = gui.GetWindowLong(main, c.GWL_EXSTYLE)
-            assert ex & c.WS_EX_APPWINDOW and not ex & (c.WS_EX_TOPMOST | c.WS_EX_TOOLWINDOW)
+            assert ex & c.WS_EX_APPWINDOW and ex & c.WS_EX_LAYERED
+            assert not ex & (c.WS_EX_TOPMOST | c.WS_EX_TOOLWINDOW)
             assert style & c.WS_MINIMIZEBOX and style & c.WS_SYSMENU and style & c.WS_CAPTION
             assert not gui.GetWindow(main, c.GW_OWNER)
             modules = {Path(mm.path).name.lower() for mm in psutil.Process(self.pid).memory_maps()}
@@ -290,6 +365,8 @@ class Probe:
             processes = psutil.Process(self.pid).children(recursive=True)
             if self.args.wav:
                 assert any(p.name().lower() == "llama-server.exe" for p in processes)
+            self.verify_pages()
+            assert processes and all(p.is_running() for p in processes)
             self.send(c.SC_MINIMIZE)
             wait(lambda: gui.IsIconic(main))
             assert gui.IsWindowVisible(cap) and not gui.IsIconic(cap)
@@ -322,10 +399,13 @@ class Probe:
                 self.key(c.VK_F8)
                 wait(lambda: psutil.Process(self.pid).children())
                 wait(lambda: gui.IsWindowVisible(cap))
-            self.send(c.SC_MINIMIZE)
-            wait(lambda: gui.IsIconic(main))
+            if self.args.bilingual:
+                close_button = True
+            else:
+                self.send(c.SC_MINIMIZE)
+                wait(lambda: gui.IsIconic(main))
         finally:
-            self.close()
+            self.close(button=close_button)
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ pub enum Icon {
     Download,
     Help,
     Exit,
+    Wave,
     None,
 }
 
@@ -243,6 +244,11 @@ impl Path {
                 self.dash(9., 12., 12.);
                 self.poly(&[(16., 7.), (21., 12.), (16., 17.)]);
             }
+            Wave => {
+                for (x, half) in [(3., 2.), (7.5, 6.), (12., 9.), (16.5, 5.), (21., 2.)] {
+                    self.poly(&[(x, 12. - half), (x, 12. + half)]);
+                }
+            }
             None => {}
         }
     }
@@ -254,7 +260,7 @@ impl Paths {
         let mut paths = vec![];
         for symbol in [
             Captions, Mic, Translate, Folder, Keyboard, Reset, Refresh, Erase, Eye, EyeOff, Stop,
-            Cancel, Check, Palette, Download, Help, Exit,
+            Cancel, Check, Palette, Download, Help, Exit, Wave,
         ] {
             let path = unsafe { factory.CreatePathGeometry()? };
             let sink = Path(unsafe { path.Open()? });

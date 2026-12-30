@@ -27,6 +27,9 @@ pub struct Font {
     weight: i32,
 }
 impl Font {
+    pub fn with_weight(self, weight: i32) -> Self {
+        Self { weight, ..self }
+    }
     pub fn ui(px: i32, emphasis: bool) -> Self {
         Self {
             face: Face::Ui,

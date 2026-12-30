@@ -27,7 +27,6 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
         Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW},
-        HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::*,
         Shell::ShellExecuteW,
         WindowsAndMessaging::*,
@@ -536,7 +535,7 @@ impl App {
         unsafe {
             GetClientRect(self.hwnd, &mut rc);
         }
-        let dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96);
+        let dpi = super::window_dpi(self.hwnd);
         if self.shell_icons.as_ref().is_none_or(|v| v.dpi != dpi)
             && let Some(icons) = super::WindowIcons::install(self.hwnd, dpi)
         {
@@ -581,16 +580,15 @@ impl App {
             }
             self.scroll = self.limit;
         }
-        self.dirty = false;
-        unsafe {
-            InvalidateRect(self.hwnd, null(), 0);
+        if s.publish_main(self.hwnd).is_err() {
+            self.surface = None;
+            return;
         }
+        self.dirty = false;
     }
     pub fn blit(&self, dc: HDC) {
         if let Some(s) = &self.surface {
-            unsafe {
-                BitBlt(dc, 0, 0, s.width, s.height, s.dc(), 0, 0, SRCCOPY);
-            }
+            s.blit(dc);
         }
     }
     fn hit(&self, x: f32, y: f32) -> Option<Hit> {
@@ -605,6 +603,11 @@ impl App {
     }
     pub fn hand(&self) -> bool {
         self.hot.is_some()
+    }
+    pub fn draggable_header(&self, x: i32, y: i32) -> bool {
+        let scale = self.surface.as_ref().map_or(1., |s| s.scale);
+        let (x, y) = (x as f32 / scale, y as f32 / scale);
+        (0. ..view::HEAD).contains(&y) && self.hit(x, y).is_none()
     }
     pub fn leave(&mut self) {
         if self.hot.take().is_some() {
@@ -701,6 +704,12 @@ impl App {
         self.dirty = true;
         let current = self.m.window();
         match a {
+            A::Minimize => unsafe {
+                PostMessageW(self.hwnd, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
+            },
+            A::CloseWindow => unsafe {
+                PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
+            },
             A::Page(page) => self.page(page),
             A::Start => {
                 if self.m.active() {
@@ -857,7 +866,7 @@ impl App {
                 let hits = self
                     .hits
                     .iter()
-                    .filter(|h| h.action != A::Scroll)
+                    .filter(|h| !matches!(h.action, A::Scroll | A::Minimize | A::CloseWindow))
                     .collect::<Vec<_>>();
                 let n = hits.len();
                 if n == 0 {

@@ -1,0 +1,43 @@
+//! sRGB ARGB values for the Vinyl controls. Caption colours are user settings.
+#[derive(Clone, Copy)]
+pub(super) struct Palette {
+    pub base: u32,
+    pub card: u32,
+    pub raised: u32,
+    pub hover: u32,
+    pub line: u32,
+    pub border: u32,
+    pub text: u32,
+    pub muted: u32,
+    pub dim: u32,
+    pub accent: u32,
+    pub on_accent: u32,
+    pub wash: u32,
+    pub track: u32,
+    pub live: u32,
+    pub warn: u32,
+    pub stop: u32,
+    pub radius: f32,
+    pub button: f32,
+}
+
+pub(super) const PALETTE: Palette = Palette {
+    base: 0xff0b0b0d,
+    card: 0xff18181b,
+    raised: 0xff26262b,
+    hover: 0xff303036,
+    line: 0xff2b2b2f,
+    border: 0xff343438,
+    text: 0xfff7f7f8,
+    muted: 0xffb4b4bf,
+    dim: 0xff9999a5,
+    accent: 0xffcfadff,
+    on_accent: 0xff21162e,
+    wash: 0xff342641,
+    track: 0xff45454d,
+    live: 0xff83e1bc,
+    warn: 0xffffc587,
+    stop: 0xffff909c,
+    radius: super::vinyl::PANEL,
+    button: super::vinyl::CONTROL,
+};

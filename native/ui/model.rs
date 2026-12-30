@@ -66,6 +66,8 @@ impl Page {
 }
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Action {
+    Minimize,
+    CloseWindow,
     Page(Page),
     Language(&'static str),
     Start,

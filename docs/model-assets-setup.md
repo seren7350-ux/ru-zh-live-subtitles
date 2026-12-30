@@ -1,6 +1,6 @@
-# Rust 桌面版 1.5.0
+# Rust 桌面版 1.5.1
 
-Windows 10/11 x64。首次安装将 RuZhSubtitles-1.5.0-Setup-x64.exe 与以下四个原版依赖包放在同一目录，无需解压。保留原文件名。
+Windows 10/11 x64。首次安装将 RuZhSubtitles-1.5.1-Setup-x64.exe 与以下四个原版依赖包放在同一目录，无需解压。保留原文件名。
 
 deps-gigaam-v4-fp32-36dff74da3dc02cd.zip
 deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip
@@ -9,9 +9,9 @@ deps-silero-vad-0278f271d1644d40.zip
 
 运行安装程序，然后打开 Russian–Chinese Live Subtitles。升级前先退出旧程序，安装时选择原目录。程序会校验已有组件，仅要求补齐缺失或损坏的包。可在「文件与诊断」重新校验。模型在 assets 中，用户设置、日志和字幕位于程序目录之外。停止监听后可在「识别与翻译」中切换设备。
 
-Установка на Windows 10/11 x64. Поместите RuZhSubtitles-1.5.0-Setup-x64.exe и четыре архива из списка выше в одну папку. Не переименовывайте и не распаковывайте файлы. Для обновления закройте приложение и выберите прежний каталог. В разделе «Файлы и проверка» запустите проверку. Устройство перевода можно изменить в разделе «Речь и перевод» после остановки записи.
+Установка на Windows 10/11 x64. Поместите RuZhSubtitles-1.5.1-Setup-x64.exe и четыре архива из списка выше в одну папку. Не переименовывайте и не распаковывайте файлы. Для обновления закройте приложение и выберите прежний каталог. В разделе «Файлы и проверка» запустите проверку. Устройство перевода можно изменить в разделе «Речь и перевод» после остановки записи.
 
-On Windows 10/11 x64, place RuZhSubtitles-1.5.0-Setup-x64.exe next to the four archives above. Keep the original names and leave the archives zipped. For upgrades, close the program and choose the original installation folder. Use Files & diagnostics to verify the components. Stop listening before switching the device in Speech & translation.
+On Windows 10/11 x64, place RuZhSubtitles-1.5.1-Setup-x64.exe next to the four archives above. Keep the original names and leave the archives zipped. For upgrades, close the program and choose the original installation folder. Use Files & diagnostics to verify the components. Stop listening before switching the device in Speech & translation.
 
 <!-- stable-143 -->
 

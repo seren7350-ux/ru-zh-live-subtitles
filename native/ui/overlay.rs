@@ -2,6 +2,7 @@
 use super::{
     model::Lang,
     paint::{Font, Surface, alpha, r},
+    vinyl,
 };
 use crate::{
     config::Prefs,
@@ -83,7 +84,7 @@ unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, p: isize) -
                 y: r.top,
                 w: r.right - r.left,
                 h: r.bottom - r.top,
-                dpi: x.max(96),
+                dpi: super::effective_dpi(x),
             };
             let list = &mut *(p as *mut Vec<Screen>);
             if s.w > 0 && s.h > 0 {
@@ -112,7 +113,7 @@ pub fn screens() -> Vec<Screen> {
                 y: 0,
                 w: GetSystemMetrics(SM_CXSCREEN).max(1),
                 h: GetSystemMetrics(SM_CYSCREEN).max(1),
-                dpi: GetDpiForSystem().max(96),
+                dpi: super::effective_dpi(GetDpiForSystem()),
             });
         }
     }
@@ -155,13 +156,12 @@ struct Typeset {
     zh_width: i32,
     edge_budget: i32,
     gap: f32,
-    top: f32,
 }
 impl Typeset {
     fn new(s: &Surface, p: &Prefs, screen: Screen) -> Self {
         let rows = if p.captions.layout == "double" { 2 } else { 1 };
-        let pad = screen.px(9) as f32;
-        let gap = screen.px(3) as f32;
+        let pad = screen.px(vinyl::PAD as i32) as f32;
+        let gap = screen.px(vinyl::INNER as i32) as f32;
         let mut z = p.chinese_font_size;
         let mut r = p.russian_font_size;
         loop {
@@ -189,7 +189,6 @@ impl Typeset {
                         4
                     },
                     gap,
-                    top: (s.height as f32 - need) / 2.,
                 };
             }
             z = (z - 1).max(12);
@@ -381,12 +380,8 @@ impl Overlay {
         let (w, h) = s.size();
         let frame = &self.frame;
         // Preserve hit testing in fully transparent margins of the layered HWND.
-        s.clear(0x01000000);
-        s.round(
-            r(0., 0., w, h),
-            self.screen.px(10) as f32,
-            alpha(0x10131a, p.opacity),
-        );
+        s.clear_window(0x01000000, self.screen.scale());
+        s.rect(r(0., 0., w, h), alpha(0x10131a, p.opacity));
         if p.text_opacity <= 0. {
             return;
         }
@@ -410,14 +405,30 @@ impl Overlay {
             );
             return;
         }
-        if p.show_russian && !frame.ru.is_empty() {
+        let russian = p.show_russian && !frame.ru.is_empty();
+        // Vinyl centres the currently visible pair as a block. A partially
+        // revealed clause keeps its reserved band until the final arrives.
+        let visible_rows = if frame.anchor {
+            style.rows
+        } else {
+            frame.full.len()
+        };
+        let zh_block =
+            visible_rows as f32 * style.zh_h + visible_rows.saturating_sub(1) as f32 * style.gap;
+        let ru_block = if russian {
+            style.ru_h - if visible_rows == 0 { style.gap } else { 0. }
+        } else {
+            0.
+        };
+        let top = (h - zh_block - ru_block) / 2.;
+        if russian {
             let x = ((w - self.scroll_width) / 2.).max(style.pad) - self.source_shift as f32;
             let margin = (style.pad - style.ru.edge().ceil() - 2.).max(0.);
             s.clip(r(margin, 0., w - 2. * margin, h));
             s.caption(
                 r(
                     x.round(),
-                    style.top.round(),
+                    top.round(),
                     self.scroll_width + 12.,
                     style.ru_h - style.gap,
                 ),
@@ -428,10 +439,7 @@ impl Overlay {
             );
             s.unclip();
         }
-        let mut y = style.top + style.ru_h;
-        if style.rows == 2 && frame.full.len() == 1 && !frame.anchor {
-            y += (style.zh_h + style.gap) * 0.5;
-        }
+        let mut y = top + ru_block;
         for (i, (text, row)) in frame.lines.iter().zip(&frame.full).enumerate() {
             let x = if i == 0 && frame.anchor {
                 style.pad
@@ -458,6 +466,72 @@ fn waiting_text(p: &Prefs, frame: &Frame) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PrintWindow flattens layered HWNDs onto black. Supply alpha from the
+    /// same renderer for the three built-in demo states. The capture tool
+    /// checks every BGR byte against the live HWND before accepting the DIB.
+    #[test]
+    fn demo_layer_pixels() -> Result<()> {
+        use std::io::Write;
+        let dest = std::env::var_os("RU_ZH_DEMO_LAYERS").map(std::path::PathBuf::from);
+        let display = Screen {
+            x: 0,
+            y: 0,
+            w: 2048,
+            h: 1200,
+            dpi: 144,
+        };
+        for (name, bilingual, waiting) in [
+            ("dual", true, false),
+            ("mono", false, false),
+            ("waiting", true, true),
+        ] {
+            let mut p = Prefs {
+                ui_language: "zh".into(),
+                show_russian: bilingual,
+                text_outline: true,
+                window_rect: Some([0, 0, 1638, 0]),
+                ..Prefs::default()
+            };
+            if waiting {
+                p.opacity = 0.;
+            }
+            if !bilingual {
+                p.captions.layout = "single".into();
+            }
+            let mut overlay = Overlay::new(null_mut(), &p, display)?;
+            if !waiting {
+                let zh = "今天我们来学习线性算子。";
+                overlay.frame = Frame {
+                    index: 1,
+                    ru: if bilingual {
+                        "Сегодня мы изучим линейные операторы.".into()
+                    } else {
+                        String::new()
+                    },
+                    lines: vec![zh.into()],
+                    full: vec![zh.into()],
+                    anchor: false,
+                };
+                overlay.scroll_width = overlay.surface.measure(overlay.style.ru, &overlay.frame.ru);
+            }
+            overlay.draw(&p);
+            overlay.surface.finish()?;
+            let pixels = overlay.surface.read_pixels();
+            assert_eq!(pixels[0] >> 24, 1);
+            assert!(pixels.iter().any(|v| v >> 24 == 255));
+            if let Some(path) = &dest {
+                let mut file = std::fs::File::create_new(path.join(format!("{name}.bgra")))?;
+                file.write_all(
+                    &pixels
+                        .into_iter()
+                        .flat_map(u32::to_le_bytes)
+                        .collect::<Vec<_>>(),
+                )?;
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn waiting_message_only_before_visible_speech_on_a_clear_background() {

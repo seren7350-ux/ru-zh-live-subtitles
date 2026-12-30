@@ -1,6 +1,6 @@
 # Документация | 文档索引
 
-## 1.5.0 · Рабочий стол на Rust | Rust 桌面版
+## 1.5.1 · Интерфейс «Винил» на Rust | Rust 黑胶版
 
 - [Установка и восстановление / 安装与修复](model-assets-setup.md)
 - [Настройки / 设置](application-settings.md) · [Архитектура / 架构](architecture.md) · [Сборка и тесты / 构建与测试](development.md)

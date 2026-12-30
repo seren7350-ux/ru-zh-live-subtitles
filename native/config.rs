@@ -307,6 +307,23 @@ fn samples(s: &str) -> Result<usize> {
 mod tests {
     use super::*;
     #[test]
+    fn obsolete_appearance_does_not_affect_window_or_caption_preferences() {
+        let doc = json!({"version":1,"preferences":{
+            "ui_look":"paper", "ui_language":"ru", "opacity":0.0,
+            "captions":{"layout":"single","pretranslate":false},
+            "main_rect":[-1310, 20, 900, 610],
+            "window_rect":[-1000, 640, 900, 0]
+        }});
+        let p = Prefs::parse(doc).unwrap();
+        assert_eq!(p.main_rect, Some([-1310, 20, 900, 610]));
+        assert_eq!(p.window_rect, Some([-1000, 640, 900, 0]));
+        assert_eq!(p.ui_language, "ru");
+        assert_eq!(p.captions.layout, "single");
+        assert!(!p.captions.pretranslate);
+        assert_eq!(p.opacity, 0.);
+        assert!(serde_json::to_value(p).unwrap().get("ui_look").is_none());
+    }
+    #[test]
     fn migration_keeps_valid_fields() {
         let p=Prefs::parse(json!({"version":1,"preferences":{"text_color":"#01aa33","opacity":1.5,"captions":{"layout":"single","smart_segments":false},"toolbar_visible":true,"topmost":false,"borderless":false,"microphone_name":"设备"}})).unwrap();
         assert_eq!(p.foreground(true), 0x01aa33);

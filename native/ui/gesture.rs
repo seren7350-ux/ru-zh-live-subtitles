@@ -9,12 +9,13 @@ use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::ClientToScreen,
-    UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 const TRACK: usize = 7;
 const GRIP: i32 = 8;
-const CORNER: i32 = 16;
+// Keep the diagonal resize grip clear of the inset title buttons.
+const CORNER: i32 = 22;
 fn screen_point(l: isize) -> [i32; 2] {
     [l as i16 as i32, (l >> 16) as i16 as i32]
 }
@@ -51,6 +52,22 @@ fn hit([x, y, w, h]: [i32; 4], point: [i32; 2], dpi: u32) -> u32 {
     } else {
         HTCAPTION
     }
+}
+
+/// Keep the system move/size loop on the main window. The native title
+/// strip is gone, so reserve only unoccupied header space for dragging.
+pub(super) fn main_hit(hwnd: HWND, l: isize) -> u32 {
+    let Some(area) = bounds(hwnd) else {
+        return HTCLIENT;
+    };
+    let pt = screen_point(l);
+    let zone = hit(area, pt, super::window_dpi(hwnd));
+    if zone != HTCAPTION && unsafe { IsZoomed(hwnd) } == 0 {
+        return zone;
+    }
+    let mut draggable = false;
+    access(|app| draggable = app.draggable_header(pt[0] - area[0], pt[1] - area[1]));
+    if draggable { HTCAPTION } else { HTCLIENT }
 }
 fn cursor(target: u32) -> *const u16 {
     match target {
@@ -219,7 +236,7 @@ pub(super) fn dispatch(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<isize
         WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
         WM_NCHITTEST => {
             let area = bounds(hwnd)?;
-            return Some(hit(area, screen_point(l), unsafe { GetDpiForWindow(hwnd) }) as isize);
+            return Some(hit(area, screen_point(l), super::window_dpi(hwnd)) as isize);
         }
         WM_SETCURSOR => {
             let target = ACTIVE.get().map_or((l & 0xffff) as u32, |d| d.target);
@@ -231,7 +248,7 @@ pub(super) fn dispatch(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<isize
         WM_NCLBUTTONDOWN | WM_LBUTTONDOWN => {
             let area = bounds(hwnd)?;
             let pt = point(hwnd, msg, l);
-            let target = hit(area, pt, unsafe { GetDpiForWindow(hwnd) });
+            let target = hit(area, pt, super::window_dpi(hwnd));
             if target == HTNOWHERE || ACTIVE.get().is_some() {
                 return Some(0);
             }

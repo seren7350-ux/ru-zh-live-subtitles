@@ -1,0 +1,141 @@
+//! Geometry of the Vinyl window. All measurements are logical pixels.
+//! The rim, the controls alongside it, and their inset artwork share corner
+//! centres. The rendering code offsets one continuous profile along its normal.
+use super::{
+    model::Lang,
+    overlay::{Screen, rect},
+    paint::{R, r},
+};
+use crate::config::Prefs;
+
+pub const INSET: f32 = 16.;
+pub const GAP: f32 = INSET;
+pub const INNER: f32 = 8.;
+pub const OUTER: f32 = 36.;
+pub const PANEL: f32 = OUTER - INSET;
+pub const CONTROL: f32 = PANEL - INNER;
+pub const HEADER_HEIGHT: f32 = 2. * PANEL;
+pub const BAR_HEIGHT: f32 = HEADER_HEIGHT + 2. * INNER;
+pub const FOOT: f32 = INSET + BAR_HEIGHT + INSET;
+pub const PAD: f32 = 20.;
+pub const HEADING: f32 = 36.;
+pub const COL_GAP: f32 = INSET;
+pub const FULL_RAIL: f32 = 770.;
+
+pub fn wide(w: f32, content: f32) -> bool {
+    w >= FULL_RAIL && content >= 648.
+}
+
+pub fn rail(w: f32, language: Lang) -> f32 {
+    if w < FULL_RAIL {
+        INSET + HEADER_HEIGHT
+    } else if language == Lang::Zh {
+        176.
+    } else {
+        216.
+    }
+}
+
+/// Stack the two windows only for an unconfigured desktop with room for both.
+/// Zero caption height keeps font-driven sizing; neither window follows the
+/// other after launch. Never move a saved window.
+pub fn initial_pair(s: Screen, prefs: &mut Prefs) -> Option<[i32; 4]> {
+    if prefs.window_rect.is_some() || prefs.main_rect.is_some() {
+        return None;
+    }
+    let gap = s.px(INSET as i32);
+    let caption = rect(s, prefs)[3];
+    let height = s.px(742).min(s.h - 3 * gap - caption);
+    let width = s.px(1092).min(s.w - 2 * gap);
+    if width < s.px(675) || height < s.px(477) {
+        return None;
+    }
+    let x = s.x + (s.w - width) / 2;
+    let y = s.y + (s.h - height - gap - caption) / 2;
+    prefs.window_rect = Some([x, y + height + gap, width, 0]);
+    Some([x, y, width, height])
+}
+
+pub fn keycap(run: R) -> R {
+    let inner = run.inset(INNER);
+    r(inner.right() - inner.h, inner.y, inner.h, inner.h)
+}
+
+pub fn brand() -> R {
+    r(INSET, INSET, HEADER_HEIGHT, HEADER_HEIGHT)
+}
+
+pub fn window_control(w: f32, close: bool) -> R {
+    let mut slot = brand();
+    slot.x = w - INSET - slot.w - if close { 0. } else { slot.w + INNER };
+    slot
+}
+
+pub fn header_right(w: f32) -> f32 {
+    window_control(w, false).x - GAP
+}
+
+/// A common grid line for the right-hand column and its associated controls.
+/// The two widths may differ by a fraction of a pixel, never by a whole gap.
+pub fn columns(x: f32, width: f32) -> (f32, f32) {
+    let col = (width - COL_GAP) / 2.;
+    (col, x + col + COL_GAP)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Bar {
+    pub dock: R,
+    pub clear: R,
+    pub hide: R,
+    pub run: R,
+}
+impl Bar {
+    pub fn new(w: f32, h: f32, x: f32, cw: f32, language: Lang) -> Self {
+        let y = h - INSET - BAR_HEIGHT;
+        let right = w - INSET;
+        let (_, split) = columns(x, cw);
+        let compact = !wide(w, cw);
+        let left = if compact {
+            right - 2. * BAR_HEIGHT - 2. * GAP - 168.
+        } else {
+            split
+        };
+        let usable = right - left - 2. * GAP;
+        let run_w = if compact {
+            168.
+        } else {
+            (usable * 0.405).clamp(116., 196.)
+        };
+        let clear_w = if compact {
+            BAR_HEIGHT
+        } else {
+            // Reserve space for the longer of the two localized labels.
+            // Keep widths stable when the caption is shown or hidden.
+            let share = match language {
+                Lang::Zh => 0.46,
+                Lang::En => 0.38,
+                Lang::Ru => 0.50,
+            };
+            ((usable - run_w) * share).round()
+        };
+        let run = r(right - run_w, y, run_w, BAR_HEIGHT);
+        let clear = r(left, y, clear_w, BAR_HEIGHT);
+        let hide = r(
+            clear.right() + GAP,
+            y,
+            run.x - clear.right() - 2. * GAP,
+            BAR_HEIGHT,
+        );
+        let dock = r(INSET, y, left - COL_GAP - INSET, BAR_HEIGHT);
+        Self {
+            dock,
+            clear,
+            hide,
+            run,
+        }
+    }
+    pub fn artwork(self) -> R {
+        let b = self.dock.inset(INNER);
+        r(b.x, b.y, b.h, b.h)
+    }
+}

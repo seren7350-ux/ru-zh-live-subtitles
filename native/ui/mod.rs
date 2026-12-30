@@ -3,7 +3,9 @@ mod gesture;
 mod model;
 mod overlay;
 mod paint;
+mod theme;
 mod view;
+mod vinyl;
 use crate::{assets, config::Options, logs};
 use anyhow::{Result, ensure};
 use app::App;
@@ -25,6 +27,25 @@ use windows_sys::Win32::{
 const ACTIVATE: u32 = WM_APP + 31;
 const MAIN: &str = "RuZh.Native.Main";
 const CAPTION: &str = "RuZh.Native.Caption";
+
+/// Exercise a logical monitor scale on a private test desktop without changing
+/// the user's display configuration. Both HWNDs must use the same units.
+fn effective_dpi(dpi: u32) -> u32 {
+    static OVERRIDE: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    OVERRIDE
+        .get_or_init(|| {
+            std::env::var_os("RU_ZH_DATA")?;
+            std::env::var("RU_ZH_UI_DPI")
+                .ok()?
+                .parse()
+                .ok()
+                .filter(|v| (96..=288).contains(v))
+        })
+        .unwrap_or(dpi.max(96))
+}
+fn window_dpi(hwnd: HWND) -> u32 {
+    effective_dpi(unsafe { GetDpiForWindow(hwnd) })
+}
 thread_local! {
     static APP:RefCell<Option<App>>=const {RefCell::new(None)};
     static CLOSE_REQUEST:Cell<bool>=const {Cell::new(false)};
@@ -49,9 +70,14 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, w: usize, l: isize) ->
     // All pointers below are message-scoped and not retained after return.
     unsafe {
         match msg {
+            // Let the client cover the entire window, including the old
+            // title bar. Keep the system menu, Alt+F4 and taskbar semantics.
+            WM_NCCALCSIZE | WM_NCPAINT => return 0,
+            WM_NCACTIVATE => return 1,
+            WM_NCHITTEST => return gesture::main_hit(hwnd, l) as isize,
             WM_GETMINMAXINFO => {
                 if let Some(info) = (l as *mut MINMAXINFO).as_mut() {
-                    let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.;
+                    let dpi = window_dpi(hwnd) as f32 / 96.;
                     let mut mi = MONITORINFO {
                         cbSize: size_of::<MONITORINFO>() as u32,
                         ..Default::default()
@@ -69,9 +95,12 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, w: usize, l: isize) ->
             }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
-                let dc = BeginPaint(hwnd, &mut ps);
-                access(|app| app.blit(dc));
+                BeginPaint(hwnd, &mut ps);
                 EndPaint(hwnd, &ps);
+            }
+            WM_PRINTCLIENT if w != 0 => {
+                // Supply the same completed frame to the Windows print API.
+                access(|app| app.blit(w as HDC));
             }
             WM_ERASEBKGND => return 1,
             WM_CLOSE => {
@@ -257,10 +286,13 @@ fn lease(name: &str) -> Result<(Lease, bool)> {
         Ok((Lease(h), exists))
     }
 }
-fn placement(opts: &Options) -> [i32; 4] {
+fn placement(opts: &mut Options) -> [i32; 4] {
     use overlay::*;
     let list = screens();
     let s = list[nearest(&list, opts.prefs.main_rect.or(opts.prefs.window_rect))];
+    if let Some(area) = vinyl::initial_pair(s, &mut opts.prefs) {
+        return area;
+    }
     if let Some(mut area) = opts.prefs.main_rect {
         area[2] = area[2].max(s.px(675));
         area[3] = area[3].max(s.px(477));
@@ -288,7 +320,21 @@ fn placement(opts: &Options) -> [i32; 4] {
     ])
 }
 
-pub fn run(opts: Options) -> Result<()> {
+fn frame_colors(main: HWND) {
+    let p = theme::PALETTE;
+    for (key, value) in [
+        (DWMWA_USE_IMMERSIVE_DARK_MODE, 1u32),
+        (DWMWA_CAPTION_COLOR, bgr(p.base)),
+        (DWMWA_TEXT_COLOR, bgr(p.text)),
+    ] {
+        // The attributes are optional on older versions of Windows 10.
+        unsafe {
+            DwmSetWindowAttribute(main, key as u32, (&value as *const u32).cast(), 4);
+        }
+    }
+}
+
+pub fn run(mut opts: Options) -> Result<()> {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
@@ -317,7 +363,7 @@ pub fn run(opts: Options) -> Result<()> {
         }
         anyhow::bail!("another session is closing");
     }
-    let area = placement(&opts);
+    let area = placement(&mut opts);
     let title = wide(model::Lang::new(&opts.prefs.ui_language).title());
     let interval = opts.interval;
     unsafe {
@@ -351,7 +397,7 @@ pub fn run(opts: Options) -> Result<()> {
         // Both are top-level windows. A WM_SIZE/SIZE_MINIMIZED request for
         // the main window must never be inherited by the caption surface.
         let main = CreateWindowExW(
-            WS_EX_APPWINDOW,
+            WS_EX_APPWINDOW | WS_EX_LAYERED,
             main_class.as_ptr(),
             title.as_ptr(),
             WS_OVERLAPPED
@@ -385,13 +431,7 @@ pub fn run(opts: Options) -> Result<()> {
             null(),
         );
         ensure!(!overlay.is_null(), "caption window creation failed");
-        for (key, value) in [
-            (DWMWA_USE_IMMERSIVE_DARK_MODE, 1u32),
-            (DWMWA_CAPTION_COLOR, bgr(0x10131a)),
-            (DWMWA_TEXT_COLOR, bgr(0xe7edf9)),
-        ] {
-            DwmSetWindowAttribute(main, key as u32, (&value as *const u32).cast(), 4);
-        }
+        frame_colors(main);
         let mut app = App::create(main, overlay, opts)?;
         app.paint();
         ensure!(

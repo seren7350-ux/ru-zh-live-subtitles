@@ -2,8 +2,88 @@ use super::{
     model::{Action, Model, Page},
     paint::{Font, Surface},
     view::{FOOT, HEAD, View},
+    vinyl,
 };
 use crate::config::Prefs;
+
+#[test]
+fn vinyl_only_pairs_unsaved_windows_on_displays_with_room() {
+    use super::overlay::{Screen, rect};
+    for dpi in [96, 120, 144, 168, 192] {
+        let s = Screen {
+            x: -3840,
+            y: -40,
+            w: 3840,
+            h: 2160,
+            dpi,
+        };
+        let mut p = Prefs {
+            show_russian: true,
+            ..Default::default()
+        };
+        let main = vinyl::initial_pair(s, &mut p);
+        let [x, y, w, h] = main.unwrap();
+        let caption = rect(s, &p);
+        let gap = s.px(vinyl::GAP as i32);
+        assert_eq!([x, w], [caption[0], caption[2]]);
+        assert_eq!(caption[1] - (y + h), gap);
+        assert!(y >= s.y + gap && caption[1] + caption[3] <= s.y + s.h - gap);
+        let prior = p.window_rect;
+        assert!(vinyl::initial_pair(s, &mut p).is_none());
+        assert_eq!(p.window_rect, prior);
+        p.window_rect = None;
+        p.main_rect = main;
+        assert!(vinyl::initial_pair(s, &mut p).is_none() && p.window_rect.is_none());
+        p.main_rect = None;
+        assert!(vinyl::initial_pair(Screen { h: 500, ..s }, &mut p).is_none());
+        assert!(p.window_rect.is_none());
+    }
+}
+
+#[test]
+fn vinyl_window_controls_and_dock_share_the_outer_corner_centres() {
+    for (width, height, rail) in [
+        (675., 477., 56.),
+        (896., 707., 216.),
+        (1092., 742., 176.),
+        (1357., 819., 216.),
+    ] {
+        let x = rail + vinyl::INSET;
+        let cw = width - x - vinyl::INSET;
+        let left = vinyl::OUTER;
+        let right = width - vinyl::OUTER;
+        let bottom = height - vinyl::OUTER;
+        let logo = vinyl::brand();
+        let close = vinyl::window_control(width, true);
+        assert_eq!([logo.cx(), logo.cy()], [left, left]);
+        assert_eq!([close.cx(), close.cy()], [right, left]);
+        for lang in ["zh", "ru", "en"] {
+            let bar = vinyl::Bar::new(width, height, x, cw, super::model::Lang::new(lang));
+            let tile = bar.artwork();
+            let key = vinyl::keycap(bar.run);
+            assert_eq!(bar.dock.x + vinyl::PANEL, left);
+            assert_eq!(bar.run.right() - vinyl::PANEL, right);
+            assert_eq!(
+                [tile.x + vinyl::CONTROL, tile.bottom() - vinyl::CONTROL],
+                [left, bottom]
+            );
+            assert_eq!(
+                [key.right() - vinyl::CONTROL, key.bottom() - vinyl::CONTROL],
+                [right, bottom]
+            );
+            let mut last = 0.;
+            for slot in [bar.dock, bar.clear, bar.hide, bar.run] {
+                assert!((slot.x - last - vinyl::GAP).abs() < 0.001);
+                assert_eq!(slot.bottom() - vinyl::PANEL, bottom);
+                assert_eq!(slot.h, vinyl::BAR_HEIGHT);
+                last = slot.right();
+            }
+            if vinyl::wide(width, cw) {
+                assert_eq!(bar.clear.x, vinyl::columns(x, cw).1);
+            }
+        }
+    }
+}
 
 #[test]
 fn scaled_windows_have_disjoint_controls_and_working_scroll() {
@@ -19,118 +99,246 @@ fn scaled_windows_have_disjoint_controls_and_working_scroll() {
         })
         .collect();
     let mut checked = 0;
-    for classic in [false, true] {
-        for (width, height, scale) in [
-            (946., 707., 1.),
-            (800., 580., 1.25),
-            (780., 504., 1.),
-            (835., 550., 1.75),
-            (685., 445., 1.5),
-            (960., 730., 2.),
-        ] {
-            let mut surface =
-                Surface::new((width * scale) as i32, (height * scale) as i32, scale).unwrap();
-            if classic {
-                surface.use_classic_fonts();
-            }
-            // DirectWrite returns logical units even when the DIB uses physical pixels.
-            let glyph = surface.measure(Font::cn(20, true), "字");
-            assert!((5.0..=28.0).contains(&glyph), "measured {glyph} at {scale}");
-            for language in ["zh", "ru", "en"] {
-                m.p.ui_language = language.into();
-                for page in Page::ALL {
-                    m.page = page;
-                    let mut v = View::new(&surface, &m, None, None, None, 0.);
-                    v.render().unwrap();
-                    let truncated = surface.trimmed();
-                    assert!(
-                        truncated.is_empty(),
-                        "{language} {page:?} {width} at {scale}: {truncated:?}"
-                    );
-                    for a in [Action::Start, Action::Clear, Action::Hide] {
+    // Cover every shape of the appearance cards, including collapsed rows.
+    for (russian, outline, automatic) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, true),
+        (true, true, false),
+    ] {
+        m.p.show_russian = russian;
+        m.p.text_outline = outline;
+        m.p.auto_outline_color = automatic;
+        for classic in [false, true] {
+            for (width, height, scale) in [
+                (946., 707., 1.),
+                (660., 438., 1.),
+                (1092., 742., 1.5),
+                (1170., 760., 1.),
+                (800., 580., 1.25),
+                (780., 504., 1.),
+                (835., 550., 1.75),
+                (685., 445., 1.5),
+                (960., 730., 2.),
+            ] {
+                let mut surface =
+                    Surface::new((width * scale) as i32, (height * scale) as i32, scale).unwrap();
+                if classic {
+                    surface.use_classic_fonts();
+                }
+                // DirectWrite returns logical units even when the DIB uses physical pixels.
+                let glyph = surface.measure(Font::cn(20, true), "字");
+                assert!((5.0..=28.0).contains(&glyph), "measured {glyph} at {scale}");
+                for language in ["zh", "ru", "en"] {
+                    m.p.ui_language = language.into();
+                    for page in Page::ALL {
+                        m.page = page;
+                        let mut v = View::new(&surface, &m, None, None, None, 0.);
+                        v.render().unwrap();
+                        let truncated = surface.trimmed();
+                        for a in [Action::Minimize, Action::CloseWindow] {
+                            let mut items = v.hits.iter().filter(|h| h.action == a);
+                            let item = items.next().unwrap();
+                            assert!(!item.body && item.area.y >= 8. && item.area.bottom() < HEAD);
+                            assert!(items.next().is_none());
+                        }
                         assert!(
-                            v.hits
-                                .iter()
-                                .any(|hit| hit.action == a && hit.area.y >= height - FOOT - 1.)
+                            truncated.is_empty(),
+                            "{language} {page:?} {width} at {scale}: {truncated:?}"
                         );
-                    }
-                    for (i, h) in v.hits.iter().enumerate() {
-                        let b = h.area;
-                        assert!(
-                            b.w > 0. && b.h > 0. && b.x >= 0. && b.right() <= width + 1.,
-                            "{page:?} {:?}",
-                            h.action
-                        );
-                        if h.body {
+                        for a in [Action::Start, Action::Clear, Action::Hide] {
                             assert!(
-                                b.y >= HEAD - 1. && b.bottom() <= height - FOOT + v.max + 1.,
-                                "{:?} beyond scroll range",
+                                v.hits
+                                    .iter()
+                                    .any(|hit| hit.action == a && hit.area.y >= height - FOOT - 1.)
+                            );
+                        }
+                        for (i, h) in v.hits.iter().enumerate() {
+                            let b = h.area;
+                            assert!(
+                                b.w > 0. && b.h > 0. && b.x >= 0. && b.right() <= width + 1.,
+                                "{page:?} {:?}",
                                 h.action
                             );
-                        } else {
-                            assert!(b.y >= 0. && b.bottom() <= height + 1.);
-                        }
-                        for k in &v.hits[..i] {
-                            if h.body == k.body {
-                                let b2 = k.area;
-                                let dx = b.right().min(b2.right()) - b.x.max(b2.x);
-                                let dy = b.bottom().min(b2.bottom()) - b.y.max(b2.y);
+                            if h.body {
                                 assert!(
-                                    dx <= 0.5 || dy <= 0.5,
-                                    "{page:?} {scale} {:?} overlaps {:?}",
-                                    h.action,
-                                    k.action
+                                    b.y >= HEAD - 1. && b.bottom() <= height - FOOT + v.max + 1.,
+                                    "{:?} beyond scroll range",
+                                    h.action
                                 );
+                            } else {
+                                assert!(b.y >= 0. && b.bottom() <= height + 1.);
+                            }
+                            for k in &v.hits[..i] {
+                                if h.body == k.body {
+                                    let b2 = k.area;
+                                    let dx = b.right().min(b2.right()) - b.x.max(b2.x);
+                                    let dy = b.bottom().min(b2.bottom()) - b.y.max(b2.y);
+                                    assert!(
+                                        dx <= 0.5 || dy <= 0.5,
+                                        "{page:?} {scale} {:?} overlaps {:?}",
+                                        h.action,
+                                        k.action
+                                    );
+                                }
                             }
                         }
-                    }
-                    if page == Page::Style {
-                        if height >= 707. {
-                            assert_eq!(v.max, 0., "all style options fit at default height");
+                        let languages = v
+                            .hits
+                            .iter()
+                            .filter(|hit| matches!(hit.action, Action::Language(_)))
+                            .count();
+                        assert_eq!(languages, if width < vinyl::FULL_RAIL { 1 } else { 3 });
+                        for a in [
+                            Action::Page(Page::Style),
+                            Action::Page(Page::Mic),
+                            Action::Page(Page::Engine),
+                            Action::Page(Page::Files),
+                            Action::Page(Page::Keys),
+                        ] {
+                            assert_eq!(v.hits.iter().filter(|hit| hit.action == a).count(), 1);
                         }
-                        // Style controls begin directly below the header. There
-                        // is no sample card or separate test-display command.
-                        assert_eq!(
-                            v.hits.iter().filter(|h| h.body).map(|h| h.action).next(),
-                            Some(Action::Russian)
-                        );
-                        assert!(
-                            v.hits
-                                .iter()
-                                .any(|h| h.action == Action::Russian
-                                    && (h.area.y - HEAD).abs() < 0.5)
-                        );
-                        assert_eq!(
-                            v.hits
-                                .iter()
-                                .filter(|h| h.area.y < HEAD && h.area.x >= super::view::rail(width))
-                                .map(|h| h.action)
-                                .collect::<Vec<_>>(),
-                            vec![Action::Reset]
-                        );
-                        let actions: Vec<_> =
-                            v.hits.iter().filter(|h| h.body).map(|h| h.action).collect();
-                        assert_eq!(
-                            actions.iter().filter(|&&a| a == Action::AutoHeight).count(),
-                            1
-                        );
-                        assert_eq!(actions.last(), Some(&Action::Stroke));
+                        if page == Page::Style {
+                            if height >= 707. {
+                                assert_eq!(v.max, 0., "all style options fit at default height");
+                            }
+                            // Style controls begin directly below the header. There
+                            // is no sample card or separate test-display command.
+                            assert_eq!(
+                                v.hits.iter().filter(|h| h.body).map(|h| h.action).next(),
+                                Some(Action::Russian)
+                            );
+                            assert!(v.hits.iter().any(|h| h.action == Action::Russian
+                                && (HEAD..=HEAD + 40.).contains(&h.area.y)));
+                            assert_eq!(
+                                v.hits
+                                    .iter()
+                                    .filter(|h| h.area.y < HEAD && h.area.x >= v.content().x)
+                                    .map(|h| h.action)
+                                    .collect::<Vec<_>>(),
+                                vec![Action::Reset, Action::Minimize, Action::CloseWindow]
+                            );
+                            let actions: Vec<_> =
+                                v.hits.iter().filter(|h| h.body).map(|h| h.action).collect();
+                            let last = if !outline {
+                                Action::Outline
+                            } else if automatic {
+                                Action::AutoStroke
+                            } else {
+                                Action::Stroke
+                            };
+                            assert_eq!(actions.last(), Some(&last));
+                            for action in [
+                                Action::Russian,
+                                Action::Double,
+                                Action::AutoHeight,
+                                Action::Size,
+                                Action::RuSize,
+                                Action::Outline,
+                                Action::TextAlpha,
+                                Action::BgAlpha,
+                                Action::AutoStroke,
+                                Action::Stroke,
+                                Action::CustomColor,
+                            ] {
+                                let visible = match action {
+                                    Action::RuSize => russian,
+                                    Action::AutoStroke => outline,
+                                    Action::Stroke => outline && !automatic,
+                                    _ => true,
+                                };
+                                assert_eq!(
+                                    actions.iter().filter(|&&a| a == action).count(),
+                                    usize::from(visible)
+                                );
+                            }
+                            assert_eq!(
+                                actions
+                                    .iter()
+                                    .filter(|a| matches!(a, Action::Color(_)))
+                                    .count(),
+                                6
+                            );
+                        }
+                        if page == Page::Mic {
+                            assert_eq!(
+                                v.hits
+                                    .iter()
+                                    .filter(|h| matches!(h.action, Action::Mic(_)))
+                                    .count(),
+                                15
+                            );
+                        }
+                        checked += 1;
                     }
-                    if page == Page::Mic {
-                        assert_eq!(
-                            v.hits
-                                .iter()
-                                .filter(|h| matches!(h.action, Action::Mic(_)))
-                                .count(),
-                            15
-                        );
-                    }
-                    checked += 1;
                 }
             }
         }
     }
-    assert_eq!(checked, 180);
+    assert_eq!(checked, 1080);
+}
+
+#[test]
+fn actual_main_frames_preserve_opaque_text_and_clear_corners() {
+    use std::io::Write;
+    let mut m = Model::new(Prefs::default(), "subtitles".into(), false);
+    m.p.ui_language = "zh".into();
+    m.p.show_russian = true;
+    m.p.text_outline = true;
+    for scale in [1., 1.25, 1.5, 2.] {
+        let (w, h) = ((1092. * scale) as usize, (742. * scale) as usize);
+        let s = Surface::new(w as i32, h as i32, scale).unwrap();
+        let r = (vinyl::OUTER * scale).round() as usize;
+        let mut view = View::new(&s, &m, None, None, None, 0.);
+        view.render().unwrap();
+        let pixels = s.read_pixels();
+        let mut mask = Vec::new();
+        for (i, row) in pixels.chunks_exact(w).enumerate() {
+            let start = if i < r || i >= h - r { r } else { 0 };
+            assert!(
+                row[start..w - start].iter().all(|c| c >> 24 == 255),
+                "{scale} row {i} has transparent interior"
+            );
+        }
+        for y in 0..r {
+            for x in 0..r {
+                let a = pixels[y * w + x] >> 24;
+                mask.push(a as u8);
+                for i in [
+                    y * w + x,
+                    y * w + w - x - 1,
+                    (h - 1 - y) * w + x,
+                    (h - y) * w - x - 1,
+                ] {
+                    let pixel = pixels[i];
+                    assert_eq!(pixel >> 24, a);
+                    assert!(
+                        pixel.to_le_bytes()[..3]
+                            .iter()
+                            .all(|&channel| u32::from(channel) <= a)
+                    );
+                }
+            }
+        }
+        assert_eq!(mask[0], 0);
+        // Coverage approaches full opacity at the tangent point.
+        assert!((253..=255).contains(&mask[r - 1]));
+        assert_eq!(pixels[r] >> 24, 255);
+        assert!(
+            mask.chunks_exact(r)
+                .all(|row| row.windows(2).all(|w| w[0] <= w[1]))
+        );
+        assert!(mask.iter().any(|a| *a > 0 && *a < 255));
+        if scale == 1.5
+            && let Some(folder) = std::env::var_os("RU_ZH_DEMO_LAYERS")
+        {
+            let filename = "corner.a8";
+            std::fs::File::create_new(std::path::Path::new(&folder).join(filename))
+                .unwrap()
+                .write_all(&mask)
+                .unwrap();
+        }
+    }
 }
 
 #[test]

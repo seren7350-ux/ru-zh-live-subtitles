@@ -1,6 +1,7 @@
 //! Direct2D renders into a full-resolution BGRA back buffer. Win32 only
 //! presents the finished pixels (BitBlt / UpdateLayeredWindow). There is no
 //! resampling of the client area when the window changes monitor or DPI.
+mod continuous;
 mod icons;
 mod outline;
 mod text;
@@ -154,7 +155,6 @@ struct Dib {
     dc: HDC,
     bitmap: HBITMAP,
     original: HGDIOBJ,
-    #[cfg(test)]
     pixels: *mut u32,
 }
 impl Dib {
@@ -163,7 +163,6 @@ impl Dib {
             dc: null_mut(),
             bitmap: null_mut(),
             original: null_mut(),
-            #[cfg(test)]
             pixels: null_mut(),
         };
         // SAFETY: the 32-bit top-down DIB is selected into exactly one DC.
@@ -188,10 +187,7 @@ impl Dib {
             ensure!(!d.bitmap.is_null() && !bits.is_null(), "DIB allocation");
             d.original = SelectObject(d.dc, d.bitmap);
             ensure!(!d.original.is_null(), "DIB selection");
-            #[cfg(test)]
-            {
-                d.pixels = bits.cast();
-            }
+            d.pixels = bits.cast();
         }
         Ok(d)
     }
@@ -221,6 +217,8 @@ pub struct Surface {
     g: Rc<Graphics>,
     layers: bool,
     drawing: Cell<bool>,
+    corner_radius: Cell<u32>,
+    curves: continuous::Curves,
     clipping: Cell<bool>,
     monitor: Cell<HMONITOR>,
     text: text::Layouts,
@@ -250,11 +248,9 @@ impl Surface {
             r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: if layers {
-                    D2D1_ALPHA_MODE_PREMULTIPLIED
-                } else {
-                    D2D1_ALPHA_MODE_IGNORE
-                },
+                // Both HWNDs are presented by UpdateLayeredWindow. The main
+                // surface is cleared to opaque before any ClearType text.
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
             },
             dpiX: scale * 96.,
             dpiY: scale * 96.,
@@ -299,6 +295,8 @@ impl Surface {
             height,
             layers,
             drawing: Cell::new(false),
+            corner_radius: Cell::new(0),
+            curves: continuous::Curves::default(),
             clipping: Cell::new(false),
             monitor: Cell::new(null_mut()),
             text: Default::default(),
@@ -319,8 +317,21 @@ impl Surface {
             self.monitor.set(monitor);
         }
     }
-    pub fn dc(&self) -> HDC {
-        self.buffer.dc
+    pub fn blit(&self, dc: HDC) {
+        // Both the paint and WM_PRINTCLIENT paths use the final native DIB.
+        unsafe {
+            BitBlt(
+                dc,
+                0,
+                0,
+                self.width,
+                self.height,
+                self.buffer.dc,
+                0,
+                0,
+                SRCCOPY,
+            );
+        }
     }
     pub fn size(&self) -> (f32, f32) {
         (
@@ -357,12 +368,61 @@ impl Surface {
         }
         self.drawing.set(true);
     }
+    pub fn clear_window(&self, color: u32, scale: f32) {
+        self.clear(color);
+        self.corner_radius
+            .set((super::vinyl::OUTER * scale).round() as u32);
+    }
+    /// Only touch the four corner squares. Applying coverage after drawing
+    /// prevents the footer, sidebar and full-bleed gradients from leaking
+    /// through the silhouette. A fully opaque interior retains ClearType.
+    fn round_window(&self, radius: u32) {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let r = (radius as usize).min(w / 2).min(h / 2);
+        if r == 0 {
+            return;
+        }
+        let mask = self.curves.mask(r);
+        // SAFETY: this is the owned top-down 32bpp DIB. EndDraw has completed
+        // and GdiFlush finishes outstanding access by this UI thread. There
+        // are no callbacks or further GDI calls during the slice's lifetime.
+        let pixels = unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.buffer.pixels, w * h)
+        };
+        for y in 0..r {
+            for x in 0..r {
+                let a = u32::from(mask[y * r + x]);
+                if a == 255 {
+                    break;
+                }
+                for i in [
+                    y * w + x,
+                    y * w + w - 1 - x,
+                    (h - 1 - y) * w + x,
+                    (h - y) * w - 1 - x,
+                ] {
+                    let pixel = &mut pixels[i];
+                    let premultiplied = pixel
+                        .to_le_bytes()
+                        .map(|v| ((v as u32 * a + 127) / 255) as u8);
+                    *pixel = u32::from_le_bytes(premultiplied);
+                    if self.layers && *pixel >> 24 == 0 {
+                        // Alpha zero would make a draggable corner pass through.
+                        *pixel = 0x01000000;
+                    }
+                }
+            }
+        }
+    }
     pub fn finish(&self) -> Result<()> {
         if self.drawing.replace(false) {
             self.unclip();
             unsafe {
                 self.target.EndDraw(None, None)?;
             }
+            self.round_window(self.corner_radius.replace(0));
         }
         Ok(())
     }
@@ -387,12 +447,24 @@ impl Surface {
                 .FillRectangle(&self.snap_rect(b).raw(), self.brush(c));
         }
     }
+    /// Circular end caps share a centre with a circular switch thumb.
+    pub fn pill(&self, b: R, c: u32) {
+        let rect = self.snap_rect(b);
+        unsafe {
+            self.target
+                .FillRoundedRectangle(&rect.rounded(b.h / 2.), self.brush(c));
+        }
+    }
     pub fn round(&self, b: R, rad: f32, c: u32) {
         let b = self.snap_rect(b);
         if b.w > 0. && b.h > 0. {
             unsafe {
-                self.target
-                    .FillRoundedRectangle(&b.rounded(rad), self.brush(c));
+                if let Some(path) = self.contour(b, rad) {
+                    self.target.FillGeometry(&path, self.brush(c), None);
+                } else {
+                    self.target
+                        .FillRoundedRectangle(&b.rounded(rad), self.brush(c));
+                }
             }
         }
     }
@@ -423,7 +495,13 @@ impl Surface {
                     self.target.CreateLinearGradientBrush(&props, None, &stops)
                 });
             match gradient {
-                Ok(brush) => self.target.FillRoundedRectangle(&b.rounded(rad), &brush),
+                Ok(brush) => {
+                    if let Some(path) = self.contour(b, rad) {
+                        self.target.FillGeometry(&path, &brush, None);
+                    } else {
+                        self.target.FillRoundedRectangle(&b.rounded(rad), &brush)
+                    }
+                }
                 Err(_) => self.round(b, rad, c1),
             }
         }
@@ -432,6 +510,11 @@ impl Surface {
         let t = (t * self.scale).round().max(1.) / self.scale;
         let aligned = self.snap_rect(b.inset(-t / 2.)).inset(t / 2.);
         unsafe {
+            if let Some(path) = self.contour(aligned, rad) {
+                self.target
+                    .DrawGeometry(&path, self.brush(c), t, &self.g.stroke);
+                return;
+            }
             self.target.DrawRoundedRectangle(
                 &aligned.rounded(rad),
                 self.brush(c),
@@ -457,6 +540,13 @@ impl Surface {
         }
     }
     pub fn publish(&self, hwnd: HWND, x: i32, y: i32) -> Result<()> {
+        self.present(hwnd, Some(POINT { x, y }))
+    }
+    pub fn publish_main(&self, hwnd: HWND) -> Result<()> {
+        // Native move/resize owns the main window's position.
+        self.present(hwnd, None)
+    }
+    fn present(&self, hwnd: HWND, position: Option<POINT>) -> Result<()> {
         self.finish()?;
         let blend = BLENDFUNCTION {
             BlendOp: 0,
@@ -472,7 +562,9 @@ impl Surface {
             UpdateLayeredWindow(
                 hwnd,
                 null_mut(),
-                &POINT { x, y },
+                position
+                    .as_ref()
+                    .map_or(std::ptr::null(), std::ptr::from_ref),
                 &size,
                 self.buffer.dc,
                 &POINT::default(),
