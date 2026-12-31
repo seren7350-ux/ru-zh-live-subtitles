@@ -2,3 +2,4 @@
 /benchmarks/mathematics_glossary.json text eol=lf
 /resources/terminology.json text eol=lf
 /packaging/notices/llama-*-LICENSE.txt text eol=lf
+/native/macos/streaming.json text eol=lf

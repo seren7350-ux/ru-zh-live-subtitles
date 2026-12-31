@@ -55,3 +55,35 @@ jobs:
           path: ${{ runner.temp }}/shots/*.png
           if-no-files-found: ignore
           retention-days: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the standalone offline app
+        if: github.event_name == 'push'
+        env:
+          RU_ZH_TEST_HOST: ''
+        run: |
+          df -h .
+          cargo build --release --locked
+          python3 -B packaging/macos/build_app.py \
+            --exe target/release/ru-zh-subtitles --stage "$RUNNER_TEMP/package" \
+            --work "$RUNNER_TEMP/mac-work" --cache "$RUNNER_TEMP/packages"
+      - name: Verify signature, native libraries, recognition and translation
+        if: github.event_name == 'push'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          python3 -B packaging/macos/verify.py --app "$RUNNER_TEMP/package/RuZhSubtitles.app" \
+            --work "$RUNNER_TEMP/native-check"
+      - name: Prepare the offline disk image
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-trial]')
+        run: |
+          python3 -B packaging/macos/disk_image.py "$RUNNER_TEMP/package" "$RUNNER_TEMP/download"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-trial]')
+        with:
+          name: RuZhSubtitles-macOS-Apple-Silicon
+          path: ${{ runner.temp }}/download/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 5

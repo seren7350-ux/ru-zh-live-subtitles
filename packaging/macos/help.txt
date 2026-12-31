@@ -1,0 +1,22 @@
+俄中实时字幕 · Apple Silicon
+
+将 RuZhSubtitles.app 拖到“应用程序”后打开。语音识别与翻译所需的模型随应用提供，无需另装 Python、Homebrew 或 Windows 依赖。程序只在本机处理音频。
+
+首次监听时请允许使用麦克风。若已拒绝，请打开“系统设置 → 隐私与安全性 → 麦克风”授权后重启。
+主窗口最小化时字幕继续显示。可拖动字幕，在四边和四角缩放。主窗口关闭时退出。
+F8 或 ⌘ Return 开始或停止，⌘ Shift H 显示或隐藏字幕，⌘ L 清屏，⌘ Q 退出。
+字幕文件在 ~/ru-zh-live-subtitles/subtitles，设置和日志在 ~/Library/Application Support/ru-zh-live-subtitles。
+
+Live Subtitles · Apple Silicon
+
+Drag RuZhSubtitles.app into Applications. All speech and translation models are bundled. Audio is processed on this Mac.
+Allow microphone access on first use. If access is denied, enable the app in System Settings → Privacy & Security → Microphone, then reopen it.
+Minimize the main window to keep the captions above your slides. Drag the panel to move it and resize it by its edges or corners. Closing the main window quits the app.
+F8 or ⌘ Return starts or stops. ⌘ Shift H shows or hides captions. ⌘ L clears the text. ⌘ Q quits.
+
+Субтитры · Apple Silicon
+
+Перетащите RuZhSubtitles.app в папку «Программы». Все модели включены в приложение. Звук обрабатывается на этом Mac.
+Разрешите доступ к микрофону. Если доступ был запрещён, откройте «Системные настройки → Конфиденциальность и безопасность → Микрофон» и перезапустите приложение.
+Окно субтитров можно перемещать и изменять за края или углы. При сворачивании главного окна перевод продолжается. Закрытие главного окна завершает работу.
+F8 или ⌘ Return запускает и останавливает сеанс. ⌘ Shift H скрывает или показывает субтитры. ⌘ L очищает текст. ⌘ Q завершает работу.

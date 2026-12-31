@@ -30,9 +30,9 @@ RUNTIME = {
 }
 
 
-def rust_licenses(target: Path) -> None:
+def rust_licenses(target: Path, platform: str = "x86_64-pc-windows-msvc") -> None:
     meta = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc",
+        ["cargo", "metadata", "--format-version", "1", "--filter-platform", platform,
          "--offline", "--locked"], cwd=ROOT))
     with target.open("w", encoding="utf8") as stream:
         for pkg in sorted(meta["packages"], key=lambda v: v["id"]):
