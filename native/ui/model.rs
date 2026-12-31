@@ -340,7 +340,15 @@ impl Model {
         let l = self.lang();
         let d = &self.device;
         if d.gpu() {
-            return format!("{}  ·  {}/{}", d.name, d.gpu_layers, d.total_layers);
+            let backend = if d.device.starts_with("MTL") {
+                "Metal · "
+            } else {
+                ""
+            };
+            return format!(
+                "{backend}{}  ·  {}/{}",
+                d.name, d.gpu_layers, d.total_layers
+            );
         }
         if d.device.is_empty() {
             return l
@@ -474,6 +482,12 @@ impl Model {
 }
 pub fn problem(l: Lang, kind: &str) -> &'static str {
     match kind {
+        #[cfg(target_os = "macos")]
+        "mic_permission" => l.t(
+            "请在「系统设置 → 隐私与安全性 → 麦克风」允许访问后重试",
+            "Allow access in System Settings → Privacy & Security → Microphone.",
+            "Разрешите доступ в разделе «Конфиденциальность и безопасность → Микрофон».",
+        ),
         "microphone" => l.t(
             "麦克风不可用，请检查权限或重新选择输入设备",
             "Check microphone access or select another input",

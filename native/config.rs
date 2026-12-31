@@ -67,8 +67,11 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
+        #[cfg(windows)]
         let locale =
             unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
+        #[cfg(target_os = "macos")]
+        let locale = crate::ui::preferred_language();
         Self {
             ui_mode: UiMode::default(),
             ui_accent: Accent::default(),

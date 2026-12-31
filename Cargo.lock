@@ -734,6 +734,7 @@ dependencies = [
  "crossbeam-channel",
  "fancy-regex",
  "hound",
+ "libc",
  "libloading 0.8.9",
  "ort",
  "regex",

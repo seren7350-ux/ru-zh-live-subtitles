@@ -1,11 +1,15 @@
 //! The input and translation loops share a bounded scheduler. Only ordered
 //! text events cross the process boundary; PCM never leaves the worker.
+#[cfg(windows)]
+use crate::process::hidden as worker_command;
+#[cfg(target_os = "macos")]
+use crate::process::worker as worker_command;
 use crate::{
     assets,
     audio::Port,
     config::Session,
     mt::{Runtime, Translator},
-    process::{Job, hidden},
+    process::Job,
     speech::{Event, PredictionMode, Segmenter, Speech},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -83,7 +87,7 @@ pub struct Worker {
 }
 impl Worker {
     pub fn start(session: &Session) -> Result<Self> {
-        let mut child = hidden(env::current_exe()?)
+        let mut child = worker_command(env::current_exe()?)
             .arg("--native-worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -1,6 +1,10 @@
 //! Resolution-independent control symbols on a common 24-unit grid.
 //! No private-use font characters or icon bitmaps are required.
-use super::{R, Surface, pt, transform};
+#[cfg(windows)]
+use super::{R, Surface};
+#[cfg(windows)]
+use super::{pt, transform};
+#[cfg(windows)]
 use windows::{
     Win32::Graphics::Direct2D::{Common::*, *},
     core::Result,
@@ -34,7 +38,9 @@ pub enum Icon {
     None,
 }
 
+#[cfg(windows)]
 struct Path(ID2D1GeometrySink);
+#[cfg(windows)]
 impl Path {
     fn begin(&self, x: f32, y: f32) {
         unsafe { self.0.BeginFigure(pt(x, y), D2D1_FIGURE_BEGIN_FILLED) }
@@ -60,6 +66,10 @@ impl Path {
             })
         }
     }
+}
+#[cfg(target_os = "macos")]
+use super::IconPath as Path;
+impl Path {
     fn poly(&self, coords: &[(f32, f32)]) {
         self.begin(coords[0].0, coords[0].1);
         for &(x, y) in &coords[1..] {
@@ -95,7 +105,7 @@ impl Path {
     fn circle(&self, x: f32, y: f32, r: f32) {
         self.rect(x - r, y - r, r * 2., r * 2., r)
     }
-    fn draw(&self, symbol: Icon) {
+    pub(super) fn draw(&self, symbol: Icon) {
         use Icon::*;
         match symbol {
             Captions => {
@@ -276,7 +286,9 @@ impl Path {
         }
     }
 }
+#[cfg(windows)]
 pub(super) struct Paths(Vec<ID2D1PathGeometry>);
+#[cfg(windows)]
 impl Paths {
     pub fn new(factory: &ID2D1Factory) -> Result<Self> {
         use Icon::*;
@@ -317,6 +329,7 @@ impl Paths {
         Ok(Self(paths))
     }
 }
+#[cfg(windows)]
 impl Surface {
     pub fn icon(&self, b: R, icon: Icon, size: i32, c: u32) {
         let Some(path) = self.g.icons.0.get(icon as usize) else {

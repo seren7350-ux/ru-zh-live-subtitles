@@ -1,19 +1,22 @@
 //! No transcript, model response or authorization header goes into the log.
 //! Export is user initiated. Log and SRT names remain compatible with 1.4.3.
 use crate::{assets, process};
-use anyhow::{Result, bail};
+use anyhow::Result;
+#[cfg(windows)]
+use anyhow::bail;
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use regex::bytes::Regex;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::Write,
-    os::windows::ffi::OsStringExt,
     path::{Path, PathBuf},
     sync::Mutex,
 };
+#[cfg(windows)]
+use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+#[cfg(windows)]
 use windows_sys::Win32::{
     System::Com::CoTaskMemFree,
     UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath},
@@ -50,6 +53,14 @@ fn downloads() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("RU_ZH_DOWNLOADS") {
         return Ok(path.into());
     }
+    default_downloads()
+}
+#[cfg(target_os = "macos")]
+fn default_downloads() -> Result<PathBuf> {
+    Ok(assets::user_home().join("Downloads"))
+}
+#[cfg(windows)]
+fn default_downloads() -> Result<PathBuf> {
     let mut p = std::ptr::null_mut();
     // SAFETY: on success the Shell returns a nul-terminated UTF-16 string
     // allocated with CoTaskMemAlloc, which is freed after copying.
@@ -367,10 +378,23 @@ pub fn export(
         "date":day.to_string(),"recordings":index,"latest_srt":latest,"threads_saved":complete,"unreadable":missing,"metrics":metrics}),
     )?;
     z.finish()?.sync_all()?;
+    #[cfg(target_os = "macos")]
+    {
+        // Commit only a complete ZIP, without replacing an existing export.
+        use std::os::unix::ffi::OsStrExt;
+        let src = std::ffi::CString::new(part.as_os_str().as_bytes())?;
+        let dst = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        // SAFETY: both C strings outlive this synchronous Darwin call.
+        if unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_EXCL) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    #[cfg(windows)]
     let w = |p: &Path| {
         use std::os::windows::ffi::OsStrExt;
         p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>()
     };
+    #[cfg(windows)]
     if unsafe {
         windows_sys::Win32::Storage::FileSystem::MoveFileW(w(&part).as_ptr(), w(&path).as_ptr())
     } == 0

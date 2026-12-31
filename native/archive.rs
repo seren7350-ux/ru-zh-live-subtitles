@@ -3,26 +3,34 @@
 use crate::speech::Speech;
 use anyhow::{Result, ensure};
 use chrono::Local;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
-    os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
     time::SystemTime,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
 };
-fn identity(f: &File) -> Result<(u32, u32, u32)> {
+#[cfg(target_os = "macos")]
+fn identity(f: &File) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = f.metadata()?;
+    Ok((m.dev(), m.ino()))
+}
+#[cfg(windows)]
+fn identity(f: &File) -> Result<(u64, u64)> {
     let mut data = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle is borrowed until the call returns.
     if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut data) } == 0 {
         return Err(std::io::Error::last_os_error().into());
     }
     Ok((
-        data.dwVolumeSerialNumber,
-        data.nFileIndexHigh,
-        data.nFileIndexLow,
+        data.dwVolumeSerialNumber.into(),
+        (u64::from(data.nFileIndexHigh) << 32) | u64::from(data.nFileIndexLow),
     ))
 }
 fn stamp(samples: usize) -> String {
@@ -37,7 +45,7 @@ fn stamp(samples: usize) -> String {
 }
 struct Track {
     path: PathBuf,
-    id: (u32, u32, u32),
+    id: (u64, u64),
     last: usize,
     count: usize,
     len: u64,

@@ -1,24 +1,32 @@
 //! Pointer handling for the non-activating layered window. The stock modal
 //! move loop can activate the desktop window and does not resize its DIB.
 //! Use the standard non-client targets/cursors, but own the capture.
+#[cfg(target_os = "macos")]
+use super::input::*;
 use super::{
     access,
     overlay::{Screen, nearest},
 };
-use std::{cell::Cell, ptr::null_mut};
+use std::cell::Cell;
+#[cfg(windows)]
+use std::ptr::null_mut;
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::ClientToScreen,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
+#[cfg(windows)]
 const TRACK: usize = 7;
 const GRIP: i32 = 8;
 // Keep the diagonal resize grip clear of the inset title buttons.
 const CORNER: i32 = 22;
+#[cfg(windows)]
 fn screen_point(l: isize) -> [i32; 2] {
     [l as i16 as i32, (l >> 16) as i16 as i32]
 }
+#[cfg(windows)]
 fn bounds(hwnd: HWND) -> Option<[i32; 4]> {
     let mut rc = RECT::default();
     (unsafe { GetWindowRect(hwnd, &mut rc) } != 0).then_some([
@@ -56,6 +64,7 @@ fn hit([x, y, w, h]: [i32; 4], point: [i32; 2], dpi: u32) -> u32 {
 
 /// Keep the system move/size loop on the main window. The native title
 /// strip is gone, so reserve only unoccupied header space for dragging.
+#[cfg(windows)]
 pub(super) fn main_hit(hwnd: HWND, l: isize) -> u32 {
     let Some(area) = bounds(hwnd) else {
         return HTCLIENT;
@@ -69,6 +78,7 @@ pub(super) fn main_hit(hwnd: HWND, l: isize) -> u32 {
     access(|app| draggable = app.draggable_header(pt[0] - area[0], pt[1] - area[1]));
     if draggable { HTCAPTION } else { HTCLIENT }
 }
+#[cfg(windows)]
 fn cursor(target: u32) -> *const u16 {
     match target {
         HTTOPLEFT | HTBOTTOMRIGHT => IDC_SIZENWSE,
@@ -87,6 +97,7 @@ pub(super) struct Drag {
     start: [i32; 2],
     point: [i32; 2],
     previous: [i32; 2],
+    #[cfg(windows)]
     physical: bool,
     auto_height: bool,
 }
@@ -96,7 +107,7 @@ impl Drag {
         area: [i32; 4],
         target: u32,
         start: [i32; 2],
-        physical: bool,
+        #[cfg(windows)] physical: bool,
         auto_height: bool,
     ) -> Self {
         Self {
@@ -105,6 +116,7 @@ impl Drag {
             start,
             point: start,
             previous: start,
+            #[cfg(windows)]
             physical,
             auto_height,
         }
@@ -174,6 +186,7 @@ fn apply(d: Drag, finish: bool) {
         access(|a| a.caption_drag(d, finish));
     }
 }
+#[cfg(windows)]
 fn end(hwnd: HWND, last: Option<[i32; 2]>, release: bool) {
     if let Some(mut d) = ACTIVE.take() {
         if let Some(p) = last {
@@ -188,6 +201,7 @@ fn end(hwnd: HWND, last: Option<[i32; 2]>, release: bool) {
         apply(d, true);
     }
 }
+#[cfg(windows)]
 fn point(hwnd: HWND, msg: u32, l: isize) -> [i32; 2] {
     let [x, y] = screen_point(l);
     if matches!(msg, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP) {
@@ -200,6 +214,7 @@ fn point(hwnd: HWND, msg: u32, l: isize) -> [i32; 2] {
         [x, y]
     }
 }
+#[cfg(windows)]
 fn mouse_pressed() -> bool {
     // GetAsyncKeyState reports physical buttons, including on a left-handed mouse.
     let primary = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } == 0 {
@@ -209,6 +224,7 @@ fn mouse_pressed() -> bool {
     };
     unsafe { GetAsyncKeyState(primary as i32) < 0 }
 }
+#[cfg(windows)]
 fn tick(hwnd: HWND) {
     let Some(mut d) = ACTIVE.get() else { return };
     if d.physical {
@@ -231,6 +247,7 @@ fn tick(hwnd: HWND) {
         }
     }
 }
+#[cfg(windows)]
 pub(super) fn dispatch(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<isize> {
     match msg {
         WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as isize),
@@ -292,7 +309,25 @@ pub(super) fn dispatch(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<isize
     Some(0)
 }
 
-#[cfg(test)]
+#[cfg(target_os = "macos")]
+pub(super) fn mac_drag(kind: i32, area: [i32; 4], point: [i32; 2]) {
+    ACTIVE.with(|active| {
+        if kind == 0 {
+            let mut auto = false;
+            access(|a| auto = a.m.p.window_rect.is_none_or(|r| r[3] == 0));
+            active.set(Some(Drag::new(area, hit(area, point, 96), point, auto)));
+        } else if let Some(mut d) = active.take() {
+            d.previous = d.point;
+            d.point = point;
+            apply(d, kind == 2);
+            if kind != 2 {
+                active.set(Some(d));
+            }
+        }
+    });
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     const LEFT: Screen = Screen {

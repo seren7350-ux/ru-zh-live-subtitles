@@ -1,9 +1,12 @@
 mod app;
+mod corner;
+mod geometry;
 mod gesture;
 mod model;
 mod overlay;
 mod paint;
 mod theme;
+mod typography;
 mod view;
 mod vinyl;
 use crate::{assets, config::Options, logs};
@@ -290,40 +293,6 @@ fn lease(name: &str) -> Result<(Lease, bool)> {
         Ok((Lease(h), exists))
     }
 }
-fn placement(opts: &mut Options) -> [i32; 4] {
-    use overlay::*;
-    let list = screens();
-    let s = list[nearest(&list, opts.prefs.main_rect.or(opts.prefs.window_rect))];
-    if let Some(area) = vinyl::initial_pair(s, &mut opts.prefs) {
-        return area;
-    }
-    if let Some(mut area) = opts.prefs.main_rect {
-        area[2] = area[2].max(s.px(675));
-        area[3] = area[3].max(s.px(477));
-        return s.fit(area);
-    }
-    let [_, top, _, h] = rect(s, &opts.prefs);
-    let gap = s.px(12);
-    let mut y = s.y + gap;
-    let mut available = s.h - 2 * gap;
-    let above = top - s.y - 2 * gap;
-    let below = s.y + s.h - top - h - 2 * gap;
-    if above.max(below) >= s.px(477) {
-        available = above.max(below);
-        if below > above {
-            y = top + h + gap;
-        }
-    }
-    let width = s.px(962).min((s.w - 2 * gap).max(s.px(675)));
-    let height = s.px(746).min(available.max(s.px(477)));
-    s.fit([
-        s.x + (s.w - width) / 2,
-        y + (available - height) / 2,
-        width,
-        height,
-    ])
-}
-
 fn frame_colors(main: HWND, prefs: &crate::config::Prefs) {
     let p = theme::Palette::new(prefs);
     for (key, value) in [
@@ -370,7 +339,7 @@ pub fn run(mut opts: Options) -> Result<()> {
         }
         anyhow::bail!("another session is closing");
     }
-    let area = placement(&mut opts);
+    let area = vinyl::placement(&mut opts);
     let title = wide(model::Lang::new(&opts.prefs.ui_language).title());
     let interval = opts.interval;
     unsafe {

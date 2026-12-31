@@ -1,5 +1,8 @@
 use super::{A, App, Dialog, Duration, Instant};
 use crate::config::{Accent, UiMode};
+#[cfg(target_os = "macos")]
+use crate::ui::input::*;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 impl App {

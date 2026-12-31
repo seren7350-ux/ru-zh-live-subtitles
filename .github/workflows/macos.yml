@@ -1,0 +1,57 @@
+name: macOS Apple Silicon
+on:
+  push:
+    branches: [codex/macos-152]
+  pull_request:
+    paths: ['native/**', 'packaging/macos/**', 'Cargo.*', 'build.rs', '.github/workflows/macos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  appkit:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RU_ZH_TEST_HOST: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify architecture and toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add rustfmt clippy
+      - name: Build and test the Apple target
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked
+      - name: Exercise AppKit without a microphone
+        timeout-minutes: 2
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          export RU_ZH_DATA="$RUNNER_TEMP/smoke"
+          export RU_ZH_MAC_SMOKE="$RUNNER_TEMP/shots"
+          target/debug/ru-zh-subtitles overlay-demo --language zh --show-russian --text-outline --duration 0
+          test -s "$RUNNER_TEMP/shots/shortcuts.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AppKit-checks
+          path: ${{ runner.temp }}/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 3

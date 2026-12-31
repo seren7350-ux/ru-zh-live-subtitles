@@ -39,7 +39,14 @@ type Open = unsafe extern "C" fn(i32, *const i8, *const u16, i32, *mut i32) -> *
 type Next = unsafe extern "C" fn(*mut c_void) -> i32;
 type Close = unsafe extern "C" fn(*mut c_void);
 fn boundaries(text: &str) -> Option<HashSet<usize>> {
+    #[cfg(windows)]
     use libloading::os::windows::Library;
+    #[cfg(target_os = "macos")]
+    static ICU: LazyLock<Option<libloading::Library>> = LazyLock::new(|| {
+        // SAFETY: a system library in the macOS shared cache. No working-directory search.
+        unsafe { libloading::Library::new("/usr/lib/libicucore.A.dylib").ok() }
+    });
+    #[cfg(windows)]
     // SAFETY: ICU comes exclusively from System32. The character buffer and
     // the DLL live longer than the local, unshared break iterator.
     static ICU: LazyLock<Option<Library>> =

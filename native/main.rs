@@ -1,5 +1,5 @@
-#![windows_subsystem = "windows"]
-//! Native Windows application. Python is a reference and test dependency only.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+//! Native desktop application. No Python interpreter is needed at runtime.
 mod archive;
 mod assets;
 mod audio;
@@ -7,8 +7,16 @@ mod config;
 mod display;
 mod logs;
 mod mt;
+#[cfg(windows)]
+mod process;
+#[cfg(target_os = "macos")]
+#[path = "macos/process.rs"]
 mod process;
 mod speech;
+#[cfg(windows)]
+mod ui;
+#[cfg(target_os = "macos")]
+#[path = "ui/mac.rs"]
 mod ui;
 mod worker;
 

@@ -1,4 +1,8 @@
-//! Independent, non-activating caption HWND with a draggable, resizable surface.
+//! Independent, non-activating caption window with a draggable, resizable surface.
+#[cfg(target_os = "macos")]
+use super::Window;
+#[cfg(target_os = "macos")]
+pub(super) use super::screens;
 use super::{
     model::Lang,
     paint::{Font, Surface, alpha, r},
@@ -9,13 +13,12 @@ use crate::{
     display::{Frame, Layout, Reading},
 };
 use anyhow::Result;
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    ptr::{null, null_mut},
-};
+#[cfg(windows)]
+use std::ptr::{null, null_mut};
+use std::{cell::RefCell, collections::HashMap};
+#[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::{HWND, RECT},
+    Foundation::{HWND as Window, RECT},
     Graphics::Gdi::*,
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
@@ -67,6 +70,7 @@ fn height(s: Screen, p: &Prefs) -> i32 {
         };
     s.px(need + 18).clamp(s.px(48).min(s.h), s.h)
 }
+#[cfg(windows)]
 unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, p: isize) -> i32 {
     let mut mi = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
@@ -98,6 +102,7 @@ unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, p: isize) -
     }
     1
 }
+#[cfg(windows)]
 pub fn screens() -> Vec<Screen> {
     let mut v = Vec::new();
     unsafe {
@@ -197,7 +202,7 @@ impl Typeset {
     }
 }
 pub struct Overlay {
-    hwnd: HWND,
+    hwnd: Window,
     surface: Surface,
     style: Typeset,
     frame: Frame,
@@ -211,7 +216,7 @@ pub struct Overlay {
     width_cache: RefCell<HashMap<String, i32>>,
 }
 impl Overlay {
-    pub fn new(hwnd: HWND, p: &Prefs, screen: Screen) -> Result<Self> {
+    pub fn new(hwnd: Window, p: &Prefs, screen: Screen) -> Result<Self> {
         let area = rect(screen, p);
         let surface = Surface::overlay(area[2], area[3])?;
         let style = Typeset::new(&surface, p, screen);
@@ -242,6 +247,11 @@ impl Overlay {
         now: f64,
     ) -> Result<()> {
         if self.rect[2..] == area[2..] && self.screen.dpi == screen.dpi {
+            #[cfg(target_os = "macos")]
+            if self.rect[..2] != area[..2] {
+                super::move_window(self.hwnd, area);
+            }
+            #[cfg(windows)]
             if self.rect[..2] != area[..2]
                 && unsafe {
                     SetWindowPos(
@@ -309,6 +319,9 @@ impl Overlay {
     }
     pub fn hide(&mut self) {
         if self.visible {
+            #[cfg(target_os = "macos")]
+            super::hide_window(self.hwnd);
+            #[cfg(windows)]
             unsafe {
                 ShowWindow(self.hwnd, SW_HIDE);
             }
@@ -358,6 +371,9 @@ impl Overlay {
             return Err(e);
         }
         if !self.visible {
+            #[cfg(target_os = "macos")]
+            super::show_caption(self.hwnd);
+            #[cfg(windows)]
             unsafe {
                 SetWindowPos(
                     self.hwnd,
@@ -470,6 +486,7 @@ mod tests {
     /// PrintWindow flattens layered HWNDs onto black. Supply alpha from the
     /// same renderer for the three built-in demo states. The capture tool
     /// checks every BGR byte against the live HWND before accepting the DIB.
+    #[cfg(windows)]
     #[test]
     fn demo_layer_pixels() -> Result<()> {
         use std::io::Write;
@@ -563,6 +580,7 @@ mod tests {
         p.opacity = 0.01;
         assert!(waiting_text(&p, &q.frame()).is_none());
     }
+    #[cfg(windows)]
     #[test]
     fn empty_overlay_has_no_added_border_background_or_sample() {
         let display = Screen {

@@ -1,5 +1,8 @@
 //! Direct manipulation of the controls stays independent of caption timing.
 use super::{A, App, Hit, Instant};
+#[cfg(target_os = "macos")]
+use crate::ui::input::*;
+#[cfg(windows)]
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::*,
     WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW},
@@ -72,13 +75,20 @@ impl SwitchMotion {
     pub(super) fn begin(action: A, was_on: bool, previous: Option<&Self>) -> Option<Self> {
         // Respect "Animation effects" without adding a new app preference,
         // timer or render loop. No extra paints after the transition settles.
-        let mut enabled: i32 = 0;
-        // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to the supplied address.
-        let ok = unsafe {
-            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
-        };
-        if ok == 0 || enabled == 0 {
+        #[cfg(target_os = "macos")]
+        if !crate::ui::animations_enabled() {
             return None;
+        }
+        #[cfg(windows)]
+        {
+            let mut enabled: i32 = 0;
+            // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to the supplied address.
+            let ok = unsafe {
+                SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
+            };
+            if ok == 0 || enabled == 0 {
+                return None;
+            }
         }
         let rest = if was_on { 1. } else { 0. };
         let from = previous

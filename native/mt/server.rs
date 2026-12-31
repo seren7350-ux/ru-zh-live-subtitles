@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
 const GPU_HASH: &str = "4df64a5f260cf98879faacd521078a29e834537048e01784d6a91fbfc101a741";
 pub const MODEL: &str = "Hy-MT3-1.8B-Q8_0.gguf";
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -29,7 +30,7 @@ pub struct Runtime {
 }
 impl Runtime {
     pub fn gpu(&self) -> bool {
-        self.device.starts_with("Vulkan")
+        (self.device.starts_with("Vulkan") || self.device.starts_with("MTL"))
             && self.gpu_layers > 0
             && self.gpu_layers <= self.total_layers
     }
@@ -50,7 +51,8 @@ struct Adapter {
 }
 fn adapters(stdout: &str, stderr: &str, mode: &str) -> Result<Adapter, &'static str> {
     static DEVICE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^\s*(Vulkan[0-9]+):\s+(.+?) \(([0-9]+) MiB, ([0-9]+) MiB free\)\s*$").unwrap()
+        Regex::new(r"^\s*((?:Vulkan|MTL)[0-9]+):\s+(.+?) \(([0-9]+) MiB, ([0-9]+) MiB free\)\s*$")
+            .unwrap()
     });
     static MEM: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"ggml_vulkan:\s+([0-9]+) = (.+?) \| uma: ([01])\b").unwrap());
@@ -60,13 +62,16 @@ fn adapters(stdout: &str, stderr: &str, mode: &str) -> Result<Adapter, &'static 
             continue;
         };
         let name = c[2].to_owned();
-        let shared = MEM
-            .captures_iter(stderr)
-            .find(|s| {
-                format!("Vulkan{}", &s[1]) == c[1]
-                    && (s[2] == name || s[2].starts_with(&format!("{name} (")))
-            })
-            .map(|s| &s[3] == "1");
+        let shared = if c[1].starts_with("MTL") {
+            Some(true)
+        } else {
+            MEM.captures_iter(stderr)
+                .find(|s| {
+                    format!("Vulkan{}", &s[1]) == c[1]
+                        && (s[2] == name || s[2].starts_with(&format!("{name} (")))
+                })
+                .map(|s| &s[3] == "1")
+        };
         let free = c[4]
             .parse::<usize>()
             .unwrap_or_default()
@@ -86,7 +91,9 @@ fn adapters(stdout: &str, stderr: &str, mode: &str) -> Result<Adapter, &'static 
     let best = list
         .into_iter()
         .filter(|a| {
-            if mode.starts_with("Vulkan") {
+            if a.device.starts_with("MTL") {
+                cfg!(target_os = "macos") && matches!(mode, "shared" | "auto")
+            } else if mode.starts_with("Vulkan") {
                 a.device == mode
             } else {
                 a.shared == Some(mode == "shared")
@@ -101,12 +108,15 @@ fn adapters(stdout: &str, stderr: &str, mode: &str) -> Result<Adapter, &'static 
     }
 }
 fn command(gpu: bool) -> Command {
-    let root = assets::home();
-    let mut cmd = process::hidden(root.join("assets/llama/llama-server.exe"));
+    let exe = assets::llama_exe();
+    let mut cmd = process::hidden(&exe);
     cmd.stdin(Stdio::null())
-        .current_dir(root.join("assets/llama"));
+        .current_dir(exe.parent().expect("llama server parent"));
+    #[cfg(windows)]
+    let root = assets::home();
     // The packaged MSVC runtime is next to the GUI. llama-server lives two
     // directories below it and must also start on a clean offline machine.
+    #[cfg(windows)]
     if let Ok(path) = env::join_paths(
         std::iter::once(root.clone())
             .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
@@ -124,6 +134,9 @@ fn command(gpu: bool) -> Command {
             cmd.env_remove(k);
         }
     }
+    #[cfg(target_os = "macos")]
+    let _ = gpu;
+    #[cfg(windows)]
     if gpu {
         cmd.env(
             "GGML_BACKEND_PATH",
@@ -136,12 +149,15 @@ fn probe(mode: &str) -> Result<Adapter, &'static str> {
     if mode == "cpu" {
         return Err("cpu");
     }
-    let dll = assets::home().join("accelerators/ggml-vulkan.dll");
-    if !dll.is_file() {
-        return Err("no_plugin");
-    }
-    if assets::sha256(&dll, || false).as_deref().ok() != Some(GPU_HASH) {
-        return Err("invalid_plugin");
+    #[cfg(windows)]
+    {
+        let dll = assets::home().join("accelerators/ggml-vulkan.dll");
+        if !dll.is_file() {
+            return Err("no_plugin");
+        }
+        if assets::sha256(&dll, || false).as_deref().ok() != Some(GPU_HASH) {
+            return Err("invalid_plugin");
+        }
     }
     let mut p = command(true)
         .args(["--verbose", "--list-devices"])
@@ -183,7 +199,7 @@ fn placement(stderr: impl Read + Send + 'static, adapter: Adapter) -> mpsc::Rece
     thread::spawn(move || {
         let layers = Regex::new(r"load_tensors:\s+offloaded (\d+)/(\d+) layers to GPU\b").unwrap();
         let buffer =
-            Regex::new(r"load_tensors:\s+(Vulkan\d+) model buffer size\s*=\s*([\d.]+) MiB")
+            Regex::new(r"load_tensors:\s+((?:Vulkan|MTL)\d+)(?:_Private|_Mapped)? model buffer size\s*=\s*([\d.]+) MiB")
                 .unwrap();
         let (mut n, mut total, mut matched) = (0, 0, false);
         let mut stream = BufReader::new(stderr);
@@ -408,6 +424,19 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn metal_needs_confirmed_offload_and_a_matching_buffer() {
+        let list = "Available devices:\n  MTL0: Apple M2 (8192 MiB, 6144 MiB free)";
+        let a = adapters(list, "", "auto").unwrap();
+        let sample = b"load_tensors: offloaded 25/25 layers to GPU\nload_tensors: MTL0 model buffer size = 1734.18 MiB\n";
+        assert!(placement(&sample[..], a).recv().unwrap().gpu());
+        assert!(
+            placement(&sample[..45], adapters(list, "", "auto").unwrap())
+                .recv()
+                .is_err()
+        );
+    }
     #[test]
     fn adapter_guards() {
         let out = "Vulkan0: Discrete (6000 MiB, 4020 MiB free)\nVulkan1: Shared (8100 MiB, 8040 MiB free)";

@@ -1,4 +1,4 @@
-//! PortAudio v19, Windows x64 ABI. A single owner initializes and terminates
+//! PortAudio v19. C unsigned long is 32 bits on Win64 and 64 on Darwin. A single owner initializes and terminates
 //! the library. Device enumeration in the GUI never shares a live stream.
 use crate::assets;
 use anyhow::{Context, Result, bail, ensure};
@@ -6,7 +6,7 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use libloading::Library;
 use serde::{Deserialize, Serialize};
 use std::{
-    ffi::{CStr, c_char, c_void},
+    ffi::{CStr, c_char, c_ulong, c_void},
     ptr::{null, null_mut},
     sync::atomic::{AtomicU8, Ordering},
 };
@@ -46,10 +46,11 @@ struct Host {
 struct Params {
     device: i32,
     channels: i32,
-    format: u32,
+    format: c_ulong,
     latency: f64,
     extra: *const c_void,
 }
+#[cfg(windows)]
 #[repr(C)]
 struct Wasapi {
     size: u32,
@@ -63,6 +64,9 @@ struct Wasapi {
     category: i32,
     option: i32,
 }
+#[cfg(target_os = "macos")]
+const _: () = assert!(size_of::<DeviceInfo>() == 72 && size_of::<Params>() == 32);
+#[cfg(windows)]
 const _: () = assert!(
     size_of::<DeviceInfo>() == 72 && size_of::<Params>() == 32 && size_of::<Wasapi>() == 56
 );
@@ -75,22 +79,28 @@ type GetDevice = unsafe extern "C" fn(i32) -> *const DeviceInfo;
 type GetHost = unsafe extern "C" fn(i32) -> *const Host;
 type Format = unsafe extern "C" fn(*const Params, *const Params, f64) -> i32;
 type Operation = unsafe extern "C" fn(*mut c_void) -> i32;
-type Callback =
-    unsafe extern "C" fn(*const f32, *mut c_void, u32, *const c_void, u32, *mut State) -> i32;
+type Callback = unsafe extern "C" fn(
+    *const f32,
+    *mut c_void,
+    c_ulong,
+    *const c_void,
+    c_ulong,
+    *mut State,
+) -> i32;
 type Open = unsafe extern "C" fn(
     *mut *mut c_void,
     *const Params,
     *const Params,
     f64,
-    u32,
-    u32,
+    c_ulong,
+    c_ulong,
     Callback,
     *mut State,
 ) -> i32;
 
 impl Port {
     pub fn new() -> Result<Self> {
-        // SAFETY: use only the staged x64 DLL at an absolute path and resolve
+        // SAFETY: use only the packaged native library at an absolute path and resolve
         // the stable C API. Keep Library alive for every borrowed function.
         unsafe {
             let lib = Library::new(assets::audio_dll().canonicalize()?)?;
@@ -142,6 +152,7 @@ impl Port {
         select(&devices, expected)
     }
     pub fn prepare(&self, device: &Device) -> Result<Input<'_>> {
+        #[cfg(windows)]
         let extra = Box::new(Wasapi {
             size: size_of::<Wasapi>() as u32,
             host: 13,
@@ -158,7 +169,7 @@ impl Port {
             let d = self.lib.get::<GetDevice>(b"Pa_GetDeviceInfo")?(device.index)
                 .as_ref()
                 .context("microphone unavailable")?;
-            let mut params = Params {
+            let params = Params {
                 device: device.index,
                 channels: 1,
                 format: 1,
@@ -166,6 +177,9 @@ impl Port {
                 extra: null(),
             };
             let check = self.lib.get::<Format>(b"Pa_IsFormatSupported")?;
+            #[cfg(windows)]
+            let mut params = params;
+            #[cfg(windows)]
             if check(&params, null(), 16000.) != 0 {
                 ensure!(
                     device.host == "Windows WASAPI",
@@ -177,9 +191,15 @@ impl Port {
                     "WASAPI conversion unavailable"
                 );
             }
+            #[cfg(target_os = "macos")]
+            ensure!(
+                check(&params, null(), 16000.) == 0,
+                "Core Audio cannot deliver a 16 kHz mono stream"
+            );
             Ok(Input {
                 port: self,
                 params,
+                #[cfg(windows)]
                 _extra: extra,
             })
         }
@@ -222,6 +242,7 @@ impl Drop for Port {
 pub struct Input<'a> {
     port: &'a Port,
     params: Params,
+    #[cfg(windows)]
     _extra: Box<Wasapi>,
 }
 struct State {
@@ -231,9 +252,9 @@ struct State {
 unsafe extern "C" fn callback(
     input: *const f32,
     _: *mut c_void,
-    frames: u32,
+    frames: c_ulong,
     _: *const c_void,
-    status: u32,
+    status: c_ulong,
     data: *mut State,
 ) -> i32 {
     // SAFETY: Pa_CloseStream synchronously releases the callback before its
@@ -366,7 +387,7 @@ mod tests {
 }
 
 #[test]
-#[ignore = "requires installed PortAudio and a default Windows microphone, no stream is opened"]
+#[ignore = "requires installed PortAudio and a default microphone, no stream is opened"]
 fn default_input_accepts_live_format() {
     let p = Port::new().unwrap();
     let list = p.devices().unwrap();

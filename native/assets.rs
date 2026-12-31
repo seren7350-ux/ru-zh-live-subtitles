@@ -1,4 +1,4 @@
-//! Files shared with the existing five offline model packs.
+//! Portable model data and platform-specific native runtime paths.
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -14,29 +14,68 @@ pub fn home() -> PathBuf {
     env::var_os("RU_ZH_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            env::current_exe()
-                .expect("executable path")
-                .parent()
-                .unwrap()
-                .to_owned()
+            let exe = env::current_exe().expect("executable path");
+            let dir = exe.parent().unwrap();
+            #[cfg(target_os = "macos")]
+            if dir.ends_with("Contents/MacOS") {
+                return dir.parent().unwrap().join("Resources");
+            }
+            dir.to_owned()
         })
+}
+#[cfg(target_os = "macos")]
+pub fn user_home() -> PathBuf {
+    env::home_dir().expect("macOS user home")
 }
 pub fn data() -> PathBuf {
     env::var_os("RU_ZH_DATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-                .join("ru-zh-live-subtitles")
+            #[cfg(windows)]
+            let base = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default());
+            #[cfg(target_os = "macos")]
+            let base = user_home().join("Library/Application Support");
+            base.join("ru-zh-live-subtitles")
         })
 }
 pub fn subtitles() -> PathBuf {
     env::var_os("RU_ZH_SUBTITLES")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
-                .join("ru-zh-live-subtitles/subtitles")
+            #[cfg(windows)]
+            let base = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
+            #[cfg(target_os = "macos")]
+            let base = user_home();
+            base.join("ru-zh-live-subtitles/subtitles")
         })
 }
+#[cfg(target_os = "macos")]
+fn bundle_dir(folder: &str) -> PathBuf {
+    let base = home();
+    if base.ends_with("Contents/Resources") {
+        base.parent().unwrap().join(folder)
+    } else {
+        base.join(folder)
+    }
+}
+#[cfg(target_os = "macos")]
+pub fn ort_dll() -> PathBuf {
+    bundle_dir("Frameworks").join("libonnxruntime.dylib")
+}
+#[cfg(target_os = "macos")]
+pub fn audio_dll() -> PathBuf {
+    bundle_dir("Frameworks").join("libportaudio.dylib")
+}
+#[cfg(target_os = "macos")]
+pub fn llama_exe() -> PathBuf {
+    bundle_dir("Frameworks").join("llama-server")
+}
+#[cfg(windows)]
+pub fn llama_exe() -> PathBuf {
+    home().join("assets/llama/llama-server.exe")
+}
+
+#[cfg(windows)]
 pub fn ort_dll() -> PathBuf {
     let root = home();
     let bundled = root.join("runtime/onnxruntime.dll");
@@ -46,6 +85,7 @@ pub fn ort_dll() -> PathBuf {
         root.join("runtime/onnxruntime/capi/onnxruntime.dll")
     }
 }
+#[cfg(windows)]
 pub fn audio_dll() -> PathBuf {
     let root = home();
     let bundled = root.join("runtime/libportaudio64bit.dll");
@@ -116,19 +156,29 @@ pub fn verify(cancelled: impl Fn() -> bool) -> Result<()> {
         "asr/v4_rnnt_640ms_e2e_tokenizer.model",
         "vad/silero_vad.onnx",
         "mt/Hy-MT3-1.8B-Q8_0.gguf",
+        #[cfg(windows)]
         "llama/llama-server.exe",
+        #[cfg(windows)]
         "llama/llama-server-impl.dll",
+        #[cfg(windows)]
         "llama/ggml-cpu-x64.dll",
+        #[cfg(windows)]
         "llama/llama-common.dll",
+        #[cfg(windows)]
         "llama/llama.dll",
+        #[cfg(windows)]
         "llama/mtmd.dll",
+        #[cfg(windows)]
         "llama/ggml.dll",
+        #[cfg(windows)]
         "llama/ggml-base.dll",
+        #[cfg(windows)]
         "llama/libomp.dll",
         "terminology.json",
     ] {
         ensure!(seen.contains(&name.to_lowercase()), "missing {name}");
     }
+    ensure!(llama_exe().is_file(), "missing llama.cpp server");
     ensure!(
         ort_dll().is_file() && audio_dll().is_file(),
         "missing ONNX Runtime or PortAudio"

@@ -1,9 +1,13 @@
+#[cfg_attr(target_os = "macos", path = "app/appearance.rs")]
 mod appearance;
+#[cfg_attr(target_os = "macos", path = "app/interaction.rs")]
 mod interaction;
+#[cfg(target_os = "macos")]
+use super::{Window, input::*};
 use super::{
     model::{Action as A, Hit, Model, Notice, Page, Phase},
     overlay::{self, Overlay},
-    paint::{Surface, bgr, wide},
+    paint::Surface,
     view::{self, View},
 };
 use crate::{
@@ -19,14 +23,12 @@ use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use interaction::SwitchMotion;
 use std::{
-    fs,
-    path::PathBuf,
-    ptr::null,
-    thread,
+    fs, thread,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::{HWND, RECT},
+    Foundation::{HWND as Window, RECT},
     Graphics::Gdi::*,
     UI::{
         Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW},
@@ -34,6 +36,11 @@ use windows_sys::Win32::{
         Shell::ShellExecuteW,
         WindowsAndMessaging::*,
     },
+};
+#[cfg(windows)]
+use {
+    super::paint::{bgr, wide},
+    std::{path::PathBuf, ptr::null},
 };
 
 enum Reply {
@@ -48,10 +55,11 @@ pub enum Dialog {
     Reset,
 }
 pub struct App {
-    hwnd: HWND,
+    hwnd: Window,
     opts: Options,
     pub m: Model,
     surface: Option<Surface>,
+    #[cfg(windows)]
     shell_icons: Option<super::WindowIcons>,
     overlay: Overlay,
     reading: Reading,
@@ -80,7 +88,7 @@ pub struct App {
     input_ready: bool,
 }
 impl App {
-    pub fn create(hwnd: HWND, caption: HWND, opts: Options) -> Result<Self> {
+    pub fn create(hwnd: Window, caption: Window, opts: Options) -> Result<Self> {
         let mut m = Model::new(
             opts.prefs.clone(),
             opts.folder.to_string_lossy().into_owned(),
@@ -95,6 +103,7 @@ impl App {
             opts,
             m,
             surface: None,
+            #[cfg(windows)]
             shell_icons: None,
             overlay,
             reading: Reading::default(),
@@ -153,9 +162,31 @@ impl App {
         }
         self.m.no_prefs = self.m.p.save().is_err();
     }
+    #[cfg(target_os = "macos")]
+    pub(super) fn permission_result(&mut self, granted: bool) {
+        if self.closing || self.m.phase != Phase::Checking {
+            return;
+        }
+        if granted {
+            self.devices();
+        } else {
+            self.m.phase = Phase::Idle;
+            self.m.error = Some("mic_permission".into());
+        }
+        self.dirty = true;
+    }
     fn devices(&mut self) {
         if self.m.querying || self.worker.is_some() {
             return;
+        }
+        #[cfg(target_os = "macos")]
+        match super::microphone_access(self.m.phase == Phase::Checking) {
+            0 => return, // Asynchronous consent, or idle with no authorization yet.
+            1 => {}
+            _ => {
+                self.permission_result(false);
+                return;
+            }
         }
         self.m.querying = true;
         self.dirty = true;
@@ -216,6 +247,11 @@ impl App {
                         } else {
                             Notice::NoCaptions
                         });
+                        #[cfg(target_os = "macos")]
+                        if std::env::var_os("RU_ZH_DOWNLOADS").is_none() {
+                            super::open_path(&bundle.path, true);
+                        }
+                        #[cfg(windows)]
                         if std::env::var_os("RU_ZH_DOWNLOADS").is_none()
                             && let Some(root) = std::env::var_os("SystemRoot")
                         {
@@ -318,6 +354,9 @@ impl App {
         self.stop();
         self.overlay.hide();
         self.remember();
+        #[cfg(target_os = "macos")]
+        super::hide_window(self.hwnd);
+        #[cfg(windows)]
         unsafe {
             ShowWindow(self.hwnd, SW_HIDE);
         }
@@ -519,6 +558,15 @@ impl App {
             self.dirty = true;
         }
     }
+    #[cfg(target_os = "macos")]
+    pub(super) fn resize(&mut self) {
+        if let Some(area) = super::main_frame(self.hwnd) {
+            self.last_rect = Some(area);
+            self.save_at = Some(Instant::now() + Duration::from_millis(500));
+        }
+        self.dirty = true;
+    }
+    #[cfg(windows)]
     pub fn resize(&mut self) {
         if self.closing || unsafe { IsIconic(self.hwnd) != 0 } {
             return;
@@ -540,34 +588,45 @@ impl App {
         self.dirty = true;
     }
     pub fn paint(&mut self) {
-        if !self.dirty || self.closing || unsafe { IsIconic(self.hwnd) != 0 } {
+        if !self.dirty || self.closing {
             return;
         }
-        let mut rc = RECT::default();
-        unsafe {
-            GetClientRect(self.hwnd, &mut rc);
-        }
-        let dpi = super::window_dpi(self.hwnd);
-        if self.shell_icons.as_ref().is_none_or(|v| v.dpi != dpi)
-            && let Some(icons) = super::WindowIcons::install(self.hwnd, dpi)
-        {
-            self.shell_icons = Some(icons);
-        }
-        let scale = dpi as f32 / 96.;
-        if rc.right <= 0 || rc.bottom <= 0 {
+        #[cfg(windows)]
+        let (width, height, scale) = {
+            if unsafe { IsIconic(self.hwnd) != 0 } {
+                return;
+            }
+            let mut rc = RECT::default();
+            unsafe {
+                GetClientRect(self.hwnd, &mut rc);
+            }
+            let dpi = super::window_dpi(self.hwnd);
+            if self.shell_icons.as_ref().is_none_or(|v| v.dpi != dpi)
+                && let Some(icons) = super::WindowIcons::install(self.hwnd, dpi)
+            {
+                self.shell_icons = Some(icons);
+            }
+            (rc.right, rc.bottom, dpi as f32 / 96.)
+        };
+        #[cfg(target_os = "macos")]
+        let Some((width, height, scale)) = super::client_size(self.hwnd) else {
+            return;
+        };
+        if width <= 0 || height <= 0 {
             return;
         }
         if self
             .surface
             .as_ref()
-            .is_none_or(|s| s.width != rc.right || s.height != rc.bottom || s.scale != scale)
+            .is_none_or(|s| s.width != width || s.height != height || s.scale != scale)
         {
-            let Ok(s) = Surface::new(rc.right, rc.bottom, scale) else {
+            let Ok(s) = Surface::new(width, height, scale) else {
                 return;
             };
             self.surface = Some(s);
         }
         let s = self.surface.as_ref().unwrap();
+        #[cfg(windows)]
         s.sync_monitor(self.hwnd);
         for _ in 0..2 {
             let mut v = View::new(
@@ -601,6 +660,7 @@ impl App {
         }
         self.dirty = false;
     }
+    #[cfg(windows)]
     pub fn blit(&self, dc: HDC) {
         if let Some(s) = &self.surface {
             s.blit(dc);
@@ -659,6 +719,7 @@ impl App {
                 self.press = hit.map(|h| self.grab(h, x, y));
                 self.dirty = true;
                 if let Some(h) = self.press {
+                    #[cfg(windows)]
                     unsafe {
                         SetCapture(self.hwnd);
                     }
@@ -679,6 +740,7 @@ impl App {
             }
             WM_LBUTTONUP => {
                 let down = self.press.take();
+                #[cfg(windows)]
                 unsafe {
                     ReleaseCapture();
                 }
@@ -727,9 +789,15 @@ impl App {
         let start = a.toggle_value(&self.m.p);
         let current = self.m.window();
         match a {
+            #[cfg(target_os = "macos")]
+            A::Minimize => super::minimize(self.hwnd),
+            #[cfg(target_os = "macos")]
+            A::CloseWindow => self.close(),
+            #[cfg(windows)]
             A::Minimize => unsafe {
                 PostMessageW(self.hwnd, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
             },
+            #[cfg(windows)]
             A::CloseWindow => unsafe {
                 PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
             },
@@ -769,8 +837,11 @@ impl App {
                 if matches!(a, A::OpenLog | A::OpenSrt) {
                     let _ = fs::create_dir_all(&path);
                 }
-                if !path.exists()
-                    || unsafe {
+                #[cfg(target_os = "macos")]
+                let opened = path.exists() && super::open_path(&path, false);
+                #[cfg(windows)]
+                let opened = path.exists()
+                    && unsafe {
                         ShellExecuteW(
                             self.hwnd,
                             null(),
@@ -780,8 +851,8 @@ impl App {
                             SW_SHOWNORMAL,
                         )
                     } as usize
-                        <= 32
-                {
+                        > 32;
+                if !opened {
                     self.notify(Notice::Problem("folder".into()));
                 }
             }
@@ -844,6 +915,9 @@ impl App {
                     A::Language(code) => {
                         p.ui_language = code.into();
                         let title = self.m.lang().title();
+                        #[cfg(target_os = "macos")]
+                        super::title(self.hwnd, title);
+                        #[cfg(windows)]
                         unsafe {
                             SetWindowTextW(self.hwnd, wide(title).as_ptr());
                         }
@@ -879,6 +953,9 @@ impl App {
         }
         match (key, ctrl) {
             (VK_F8, _) | (VK_SPACE, true) => self.act(A::Start),
+            #[cfg(target_os = "macos")]
+            (VK_ESCAPE, _) => super::minimize(self.hwnd),
+            #[cfg(windows)]
             (VK_ESCAPE, _) => unsafe {
                 ShowWindow(self.hwnd, SW_MINIMIZE);
             },
@@ -990,7 +1067,8 @@ impl App {
         self.mark();
     }
 }
-pub fn dialog(hwnd: HWND, action: Dialog, lang: super::model::Lang) -> Option<u32> {
+#[cfg(windows)]
+pub fn dialog(hwnd: Window, action: Dialog, lang: super::model::Lang) -> Option<u32> {
     match action {
         Dialog::Reset => {
             let text = lang.t(

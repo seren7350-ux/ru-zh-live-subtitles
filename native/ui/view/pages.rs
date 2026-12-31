@@ -137,12 +137,14 @@ impl View<'_> {
         let device_y = 72.;
         let mode = match p.translation_mode.as_str() {
             "cpu" => "cpu",
+            #[cfg(windows)]
             "shared" => "shared",
             _ => "auto",
         };
         let inner = b.inset(vinyl::INNER);
         self.tabs(
             r(inner.x, inner.y, inner.w, vinyl::HEADER_HEIGHT),
+            #[cfg(windows)]
             &[
                 (
                     A::Mode("auto"),
@@ -155,6 +157,14 @@ impl View<'_> {
                 (
                     A::Mode("shared"),
                     l.t("共享显存 GPU", "Shared GPU", "Общая память"),
+                ),
+                (A::Mode("cpu"), l.t("仅 CPU", "CPU only", "Только ЦП")),
+            ],
+            #[cfg(target_os = "macos")]
+            &[
+                (
+                    A::Mode("auto"),
+                    l.t("自动 · 优先 Metal", "Auto · prefer Metal", "Авто · Metal"),
                 ),
                 (A::Mode("cpu"), l.t("仅 CPU", "CPU only", "Только ЦП")),
             ],
@@ -186,6 +196,13 @@ impl View<'_> {
                 "Для смены устройства остановите запись.",
             ));
         } else {
+            #[cfg(target_os = "macos")]
+            self.note(l.t(
+                "自动模式优先使用 Metal，无法加速时切换至 CPU。",
+                "Auto uses Metal when available and falls back to CPU.",
+                "Автоматически используется Metal, при недоступности — ЦП.",
+            ));
+            #[cfg(windows)]
             self.note(l.t(
                 "自动模式优先选择可用显存 ≥ 3 GiB 的独显，不可用时切换至 CPU。",
                 "Auto uses a discrete GPU with 3 GiB free, falling back to CPU.",
@@ -428,6 +445,15 @@ impl View<'_> {
         for (i, (title, k)) in rows.iter().enumerate() {
             let row = self.row(b, i as f32 * step, step, title, 174., true);
             let key_font = Font::ui(14, true);
+            #[cfg(target_os = "macos")]
+            let mac_key = match *k {
+                "F8 / Ctrl + Space" => "F8 / ⌘ ↩".to_owned(),
+                "Ctrl + H" => "⌘ ⇧ H".to_owned(),
+                "Ctrl + Tab" => "⌃ Tab".to_owned(),
+                _ => k.replace("Ctrl + ", "⌘ "),
+            };
+            #[cfg(target_os = "macos")]
+            let k = mac_key.as_str();
             let key_width = self.s.measure(key_font, k).ceil() + 20.;
             let (pad, height, radius) = (vinyl::INNER, step - 2. * vinyl::INNER, vinyl::CONTROL);
             let key = r(

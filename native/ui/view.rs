@@ -1,9 +1,14 @@
 //! Logical-pixel layout shared by the Direct2D canvas, pointer handling and
 //! keyboard focus. Vinyl geometry is shared with the caption renderer.
+#[cfg_attr(target_os = "macos", path = "view/appearance.rs")]
 mod appearance;
+#[cfg_attr(target_os = "macos", path = "view/chrome.rs")]
 mod chrome;
+#[cfg_attr(target_os = "macos", path = "view/controls.rs")]
 mod controls;
+#[cfg_attr(target_os = "macos", path = "view/pages.rs")]
 mod pages;
+#[cfg_attr(target_os = "macos", path = "view/theme_menu.rs")]
 mod theme_menu;
 pub(super) use theme_menu::theme_bounds;
 
@@ -159,7 +164,9 @@ impl<'a> View<'a> {
                 r(track.x, track.y + th / 2., track.w, track.h - th),
             );
         }
-        self.window_buttons();
+        if cfg!(windows) {
+            self.window_buttons();
+        }
         self.footer();
         if self.m.theme_open {
             // Never pass clicks on the popover to settings underneath it.
