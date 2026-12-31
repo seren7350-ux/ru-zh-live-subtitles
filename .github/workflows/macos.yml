@@ -3,7 +3,7 @@ on:
   push:
     branches: [codex/macos-152]
   pull_request:
-    paths: ['native/**', 'packaging/macos/**', 'Cargo.*', 'build.rs', '.github/workflows/macos.yml']
+    paths: ['native/**', 'packaging/macos/**', 'src/live_subtitles/gui/word_breaks.py', 'Cargo.*', 'build.rs', '.github/workflows/macos.yml']
   workflow_dispatch:
 
 permissions:
@@ -62,6 +62,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify first launch, saved frames, and reference pagination
+        run: |
+          python3 -B packaging/macos/check_frames.py target/debug/ru-zh-subtitles "$RUNNER_TEMP/frames"
+          PYTHONPATH=src python3 -B -c 'from live_subtitles.gui.word_breaks import word_boundaries; assert word_boundaries("中文分词")'
+          REFERENCE_PYTHON="$(command -v python3)" cargo test --locked reference::parity -- --ignored --nocapture
       - name: Build the standalone offline app
         if: github.event_name == 'push'
         env:
@@ -78,16 +83,13 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           python3 -B packaging/macos/verify.py --app "$RUNNER_TEMP/package/RuZhSubtitles.app" \
-            --work "$RUNNER_TEMP/native-check"
-      - name: Prepare the offline disk image
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-trial]')
+            --work "$RUNNER_TEMP/native-check" --check-reuse
+      - name: Check that the local signature cannot pass the distribution gate
+        if: github.event_name == 'push'
         run: |
-          python3 -B packaging/macos/disk_image.py "$RUNNER_TEMP/package" "$RUNNER_TEMP/download"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mac-trial]')
-        with:
-          name: RuZhSubtitles-macOS-Apple-Silicon
-          path: ${{ runner.temp }}/download/*
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 5
+          app="$RUNNER_TEMP/package/RuZhSubtitles.app"
+          code=0
+          python3 -B packaging/macos/signing.py --require-distribution "$app" || code=$?
+          test "$code" -eq 3
+      # Keep signed local builds in the runner. No public .app or DMG until
+      # a separate Developer ID and notarization workflow is available.

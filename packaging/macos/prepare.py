@@ -52,9 +52,7 @@ def fetch_models(directory: Path) -> dict[str, Path]:
             for name in PACKS}
 
 
-def stage_models(inputs: dict[str, Path], assets: Path) -> None:
-    pins = load("assets-lock.json")["files"]
-    assets.mkdir(parents=True)
+def unpack_models(inputs: dict[str, Path], assets: Path, pins: dict) -> None:
     for name in PACKS:
         with ZipFile(inputs[name]) as archive:
             for member in archive.infolist():
@@ -68,6 +66,57 @@ def stage_models(inputs: dict[str, Path], assets: Path) -> None:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, destination.open("xb") as output:
                     shutil.copyfileobj(source, output, length=1024 * 1024)
+
+
+def model_groups(pins: dict) -> dict[str, list[str]]:
+    groups = {
+        "gigaam-v4-fp32": ["licenses/GigaAM-model.txt", "licenses/GigaAM-export-Apache.txt",
+                          "licenses/GigaAM-NOTICE.txt"],
+        "silero-vad": ["licenses/Silero.txt"],
+        "hy-mt3-q8_0": ["licenses/Hy-MT3.txt"],
+    }
+    packs = {"asr": "gigaam-v4-fp32", "vad": "silero-vad", "mt": "hy-mt3-q8_0"}
+    for key in pins:
+        path = PurePosixPath(key)
+        if path.suffix in {".onnx", ".model", ".gguf"}:
+            groups[packs[path.parts[0]]].append(key)
+    return groups
+
+
+def reuse_models(app: Path, assets: Path, groups: dict[str, list[str]]) -> None:
+    # Only static data named by this checkout. Ignore the input app's
+    # executable, libraries, links, preferences and its manifest.
+    source = app.resolve(strict=True) / "Contents/Resources/assets"
+    for names in groups.values():
+        for key in names:
+            path = source / key
+            if path.resolve(strict=True) != path or not path.is_file():
+                raise ValueError(f"Expected a regular model or license file: {key}")
+            dest = assets / key
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("rb") as src, dest.open("xb") as dst:
+                shutil.copyfileobj(src, dst, length=1024 * 1024)
+
+
+def verify_groups(entries: list[dict], groups: dict[str, list[str]]) -> None:
+    # Validate the same sorted member list as build_offline.file_manifest,
+    # including license texts, without rereading gigabytes of data.
+    deps = load("native-deps.json")
+    digests = {item["path"]: item["sha256"] for item in entries}
+    for pack, keys in groups.items():
+        rows = "".join(f"{digests[key]}|assets/{key}\n" for key in sorted(keys))
+        if hashlib.sha256(rows.encode("utf8")).hexdigest() != deps[pack]["files_sha256"]:
+            raise ValueError(f"Unexpected model or license data in {pack}")
+
+
+def stage_models(inputs: dict[str, Path], assets: Path, reuse: Path | None = None) -> None:
+    pins = load("assets-lock.json")["files"]
+    groups = model_groups(pins)
+    assets.mkdir(parents=True)
+    if reuse is not None:
+        reuse_models(reuse, assets, groups)
+    else:
+        unpack_models(inputs, assets, pins)
     shutil.copyfile(ROOT / "native/macos/streaming.json", assets / "asr/streaming.json")
     shutil.copyfile(ROOT / "src/live_subtitles/vendor/gigaam-v4-features.npz", assets / "asr/features.npz")
     shutil.copyfile(ROOT / "resources/terminology.json", assets / "terminology.json")
@@ -81,5 +130,6 @@ def stage_models(inputs: dict[str, Path], assets: Path) -> None:
     missing = set(pins).difference(e["path"] for e in entries)
     if missing:
         raise ValueError(f"Missing model data: {missing}")
+    verify_groups(entries, groups)
     (assets / "manifest.json").write_text(json.dumps({"format": 1, "files": entries}, indent=2) + "\n",
                                            encoding="utf8")

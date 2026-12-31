@@ -211,6 +211,7 @@ pub struct Model {
     pub selected_index: Option<i32>,
     pub stats: Stats,
     pub stage: String,
+    pub verified_percent: u8,
     pub elapsed: u64,
     pub hidden: bool,
     pub demo: bool,
@@ -240,6 +241,7 @@ impl Model {
             selected_index: None,
             stats: Stats::default(),
             stage: String::new(),
+            verified_percent: 0,
             elapsed: 0,
             hidden: false,
             demo,
@@ -305,6 +307,17 @@ impl Model {
             .into_iter()
             .chain(found)
             .find(|d| Some(d.index) == self.selected_index)
+    }
+    pub fn preparation_label(&self) -> Option<String> {
+        if self.phase != Phase::Loading || self.demo {
+            return None;
+        }
+        let label = self.status();
+        Some(match self.stage.as_str() {
+            "mt" => format!("2/3  {label}"),
+            "asr" => format!("3/3  {label}"),
+            _ => format!("1/3  {label}  {}%", self.verified_percent),
+        })
     }
     pub fn status(&self) -> &'static str {
         let l = self.lang();

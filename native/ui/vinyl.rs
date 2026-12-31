@@ -149,10 +149,31 @@ impl Bar {
     }
 }
 
+/// A previous Mac build could save the paired caption but omit the main
+/// frame. Recover only an exact match to the computed first-run defaults.
+/// In particular, do not move or resize a customised caption.
+#[cfg(target_os = "macos")]
+fn missing_main_frame(s: Screen, prefs: &Prefs) -> Option<[i32; 4]> {
+    let saved = prefs.window_rect?;
+    if prefs.main_rect.is_some() || saved[3] != 0 {
+        return None;
+    }
+    let mut fresh = Prefs {
+        window_rect: None,
+        ..prefs.clone()
+    };
+    let initial = initial_pair(s, &mut fresh)?;
+    (fresh.window_rect == Some(saved)).then_some(initial)
+}
+
 pub(super) fn placement(opts: &mut crate::config::Options) -> [i32; 4] {
     use super::overlay::*;
     let list = screens();
     let s = list[nearest(&list, opts.prefs.main_rect.or(opts.prefs.window_rect))];
+    #[cfg(target_os = "macos")]
+    if let Some(area) = missing_main_frame(s, &opts.prefs) {
+        return area;
+    }
     if let Some(area) = initial_pair(s, &mut opts.prefs) {
         return area;
     }
@@ -186,6 +207,34 @@ pub(super) fn placement(opts: &mut crate::config::Options) -> [i32; 4] {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    #[test]
+    fn migration_recovers_the_first_pair_without_overwriting_a_custom_layout() {
+        let screen = Screen {
+            x: 0,
+            y: 33,
+            w: 1512,
+            h: 885,
+            dpi: 96,
+        };
+        let mut p = Prefs::default();
+        let expected = [210, 49, 1092, 681];
+        assert_eq!(initial_pair(screen, &mut p), Some(expected));
+        let original = p.window_rect.unwrap();
+        assert_eq!(original, [210, 746, 1092, 0]);
+        assert_eq!(missing_main_frame(screen, &p), Some(expected));
+        assert_eq!(p.window_rect, Some(original));
+        p.main_rect = Some([30, 110, 811, 480]);
+        assert!(missing_main_frame(screen, &p).is_none());
+        p.main_rect = None;
+        for index in 0..4 {
+            let mut custom = original;
+            custom[index] += if index == 3 { 150 } else { 1 };
+            p.window_rect = Some(custom);
+            assert!(missing_main_frame(screen, &p).is_none());
+            assert_eq!(p.window_rect, Some(custom));
+        }
+    }
+
     #[test]
     fn the_first_caption_clears_the_controls_on_small_macs() {
         for (width, height) in [(1024, 680), (1280, 720), (1440, 825), (1728, 1050)] {

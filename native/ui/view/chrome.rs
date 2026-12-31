@@ -278,7 +278,8 @@ impl View<'_> {
     fn status(&self, left: f32, right: f32, y: f32) {
         let (s, m, l, p) = (self.s, self.m, self.l, self.p);
         let available = right - left;
-        let label = m.status();
+        let preparing = m.preparation_label();
+        let label = preparing.as_deref().unwrap_or_else(|| m.status());
         let font = self.font(15, true);
         let w = s.measure(font, label).ceil() + 5.;
         self.fit(
@@ -288,7 +289,7 @@ impl View<'_> {
             p.text,
             0,
         );
-        if m.active() && w + 70. <= available {
+        if preparing.is_none() && m.active() && w + 70. <= available {
             s.text(
                 r(left + w + 6., y + 16., 74., 25.),
                 &duration(m.elapsed),

@@ -1,4 +1,4 @@
-"""Optional Chinese word boundaries from the Windows copy of ICU."""
+"""Use the same system ICU word boundaries as the native caption engine."""
 from __future__ import annotations
 
 import ctypes as c
@@ -8,12 +8,15 @@ import sys
 
 @lru_cache(maxsize=1)
 def _word_api() -> c.CDLL | None:
-    if sys.platform != "win32":
-        return None
     try:
-        # LOAD_LIBRARY_SEARCH_SYSTEM32. Do not load a library from the
-        # working directory or require the user to install a tokenizer.
-        icu = c.CDLL("icu.dll", winmode=0x800)
+        if sys.platform == "win32":
+            # LOAD_LIBRARY_SEARCH_SYSTEM32. Never search the current directory.
+            icu = c.CDLL("icu.dll", winmode=0x800)
+        elif sys.platform == "darwin":
+            # macOS ships libicucore in the dyld shared cache.
+            icu = c.CDLL("/usr/lib/libicucore.A.dylib")
+        else:
+            return None
         icu.ubrk_open.argtypes = [c.c_int, c.c_char_p, c.POINTER(c.c_uint16),
                                   c.c_int32, c.POINTER(c.c_int32)]
         icu.ubrk_open.restype = c.c_void_p

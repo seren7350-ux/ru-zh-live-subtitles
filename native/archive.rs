@@ -115,48 +115,91 @@ impl Track {
         Ok(())
     }
 }
-pub struct Archive {
-    ru: Option<Track>,
-    both: Option<Track>,
-    pub name: String,
+/// Do not touch the filesystem until a real cue is ready for this track.
+/// A failed track stays failed. Reopening it would risk overwriting an edit.
+enum Writer {
+    Pending(PathBuf),
+    Open(Track),
+    Failed,
 }
-impl Archive {
-    pub fn create(dir: &Path, session: &str) -> Self {
-        let name = format!(
-            "subtitles-{}-{}.srt",
-            Local::now().format("%Y%m%d-%H%M%S"),
-            session
-        );
-        let both = Track::create(dir.join(&name)).ok();
-        let ru = Track::create(dir.join("russian").join(&name)).ok();
-        Self { ru, both, name }
-    }
-    pub fn healthy(&self) -> bool {
-        self.ru.is_some() && self.both.is_some()
-    }
-    pub fn save(&mut self, index: usize, cue: &Speech, zh: Option<&str>) -> bool {
-        let track = if zh.is_some() {
-            &mut self.both
-        } else {
-            &mut self.ru
-        };
-        let Some(t) = track.as_mut() else {
-            return false;
-        };
-        if (cue.end + 8) / 16 <= (cue.start + 8) / 16 || cue.ru.trim().is_empty() {
-            return false;
+impl Writer {
+    fn save(&mut self, index: usize, cue: &Speech, zh: &str) -> bool {
+        if let Self::Pending(path) = self {
+            *self = match Track::create(path.clone()) {
+                Ok(track) => Self::Open(track),
+                Err(_) => Self::Failed,
+            };
         }
-        if t.append(index, cue, zh.unwrap_or("")).is_err() {
-            *track = None;
+        let Self::Open(track) = self else {
+            return false;
+        };
+        if track.append(index, cue, zh).is_err() {
+            *self = Self::Failed;
             return false;
         }
         true
     }
 }
 
+pub struct Archive {
+    ru: Writer,
+    both: Writer,
+    name: String,
+}
+impl Archive {
+    pub fn new(dir: &Path, session: &str) -> Self {
+        let name = format!(
+            "subtitles-{}-{}.srt",
+            Local::now().format("%Y%m%d-%H%M%S"),
+            session
+        );
+        Self {
+            both: Writer::Pending(dir.join(&name)),
+            ru: Writer::Pending(dir.join("russian").join(&name)),
+            name,
+        }
+    }
+    pub fn saved_name(&self) -> Option<&str> {
+        (matches!(self.ru, Writer::Open(_)) || matches!(self.both, Writer::Open(_)))
+            .then_some(self.name.as_str())
+    }
+    pub fn save(&mut self, index: usize, cue: &Speech, zh: Option<&str>) -> bool {
+        if index == 0 || (cue.end + 8) / 16 <= (cue.start + 8) / 16 || cue.ru.trim().is_empty() {
+            return false;
+        }
+        match zh {
+            None => self.ru.save(index, cue, ""),
+            Some(text) if !text.trim().is_empty() => self.both.save(index, cue, text),
+            Some(_) => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn silence_and_invalid_cues_create_nothing() {
+        let root = std::env::temp_dir().join(crate::process::nonce().unwrap());
+        let mut srt = Archive::new(&root, "empty");
+        assert!(srt.saved_name().is_none() && !root.exists());
+        let speech = Speech {
+            start: 0,
+            end: 16000,
+            ru: " ".into(),
+            forced: false,
+            preview: String::new(),
+            joins_next: false,
+        };
+        assert!(!srt.save(1, &speech, None));
+        let cue = Speech {
+            ru: "Один".into(),
+            ..speech
+        };
+        assert!(!srt.save(1, &cue, Some(" ")));
+        assert!(!srt.save(0, &cue, None));
+        assert!(srt.saved_name().is_none() && !root.exists());
+    }
     #[test]
     fn precise_rollovers() {
         assert_eq!(stamp(7), "00:00:00,000");

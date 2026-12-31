@@ -106,7 +106,16 @@ struct Entry {
     bytes: u64,
     sha256: String,
 }
+#[cfg(windows)]
 pub fn sha256(path: &Path, cancelled: impl Fn() -> bool) -> Result<String> {
+    hash_file(path, cancelled, |_| {})
+}
+
+fn hash_file(
+    path: &Path,
+    cancelled: impl Fn() -> bool,
+    mut on_bytes: impl FnMut(usize),
+) -> Result<String> {
     let mut f = File::open(path)?;
     let mut buf = vec![0u8; 1024 * 1024];
     let mut hash = Sha256::new();
@@ -117,13 +126,35 @@ pub fn sha256(path: &Path, cancelled: impl Fn() -> bool) -> Result<String> {
             break;
         }
         hash.update(&buf[..n]);
+        on_bytes(n);
     }
     Ok(format!("{:x}", hash.finalize()))
 }
 pub fn verify(cancelled: impl Fn() -> bool) -> Result<()> {
+    verify_progress(cancelled, |_| {})
+}
+
+/// Only advertise 100% once every digest and required runtime check passed.
+/// Progress is measured in bytes so that large GGUF/ONNX files advance visibly.
+pub fn verify_progress(cancelled: impl Fn() -> bool, mut report: impl FnMut(u8)) -> Result<()> {
     let root = home().join("assets").canonicalize().context("assets/")?;
     let manifest: Manifest = serde_json::from_slice(&fs::read(root.join("manifest.json"))?)?;
     ensure!(manifest.format == 1, "unsupported asset manifest");
+    let total: u128 = manifest
+        .files
+        .iter()
+        .map(|entry| u128::from(entry.bytes))
+        .sum();
+    ensure!(total > 0, "empty asset manifest");
+    let (mut bytes, mut last) = (0u128, 0u8);
+    let mut advance = |n: usize| {
+        bytes += n as u128;
+        let pct = (bytes * 100 / total).min(99) as u8;
+        if pct > last {
+            last = pct;
+            report(pct);
+        }
+    };
     let mut seen = HashSet::new();
     for entry in manifest.files {
         let name = entry.path;
@@ -142,7 +173,7 @@ pub fn verify(cancelled: impl Fn() -> bool) -> Result<()> {
             p.starts_with(&root)
                 && p.is_file()
                 && p.metadata()?.len() == entry.bytes
-                && sha256(&p, &cancelled)? == entry.sha256,
+                && hash_file(&p, &cancelled, &mut advance)? == entry.sha256,
             "damaged asset: {name}"
         );
     }
@@ -183,5 +214,6 @@ pub fn verify(cancelled: impl Fn() -> bool) -> Result<()> {
         ort_dll().is_file() && audio_dll().is_file(),
         "missing ONNX Runtime or PortAudio"
     );
+    report(100);
     Ok(())
 }

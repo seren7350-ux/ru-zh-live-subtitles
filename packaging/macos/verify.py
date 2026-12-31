@@ -14,6 +14,7 @@ import time
 import wave
 
 from build_app import EXECUTABLE, VERSION, run
+from prepare import stage_models
 
 
 def make_recording(work: Path) -> Path:
@@ -38,7 +39,7 @@ def make_recording(work: Path) -> Path:
     return wav
 
 
-def replay(exe: Path, wav: Path, work: Path) -> None:
+def replay(exe: Path, wav: Path, work: Path, *, silent: bool = False) -> None:
     """Run the actual GUI, session worker, llama-server and both SRT writers."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("RU_ZH_")}
     profile = work / "isolated user"
@@ -59,15 +60,28 @@ def replay(exe: Path, wav: Path, work: Path) -> None:
                 time.sleep(.3)
             else:
                 raise TimeoutError("Waiting for replay to finish")
-            assert "Translation finished" in text and "failed: 0, skipped: 0" in text
-            files = list(subtitles.glob("*.srt"))
-            assert len(files) == 1
-            translated = files[0].read_text("utf8")
-            source = (subtitles / "russian" / files[0].name).read_text("utf8")
-            assert re.search("[А-Яа-яЁё]", source) and re.search("[一-鿿]", translated)
-            assert translated.count(" --> ") == source.count(" --> ") > 0
+            assert "failed: 0, skipped: 0" in text and "Worker error" not in text
             assert not (profile / "preferences.json").exists()
-            print(f"Desktop wrote {source.count(' --> ')} aligned cues", flush=True)
+            if silent:
+                assert "confirmed: 0, translated: 0" in text
+                assert not list(subtitles.rglob("*.srt")), "Silent session created an empty SRT"
+                print("Silent replay produced no archives", flush=True)
+            else:
+                assert "Translation finished" in text
+                files = list(subtitles.glob("*.srt"))
+                assert len(files) == 1
+                translated = files[0].read_text("utf8").strip().split("\n\n")
+                source = (subtitles / "russian" / files[0].name).read_text("utf8").strip().split("\n\n")
+                assert len(translated) == len(source) > 0
+                last = "00:00:00,000"
+                for i, (pair, original) in enumerate(zip(translated, source, strict=True), start=1):
+                    row = pair.splitlines()
+                    assert len(row) == 4 and row[:3] == original.splitlines() and row[0] == str(i)
+                    start, end_time = row[1].split(" --> ")
+                    assert last <= start < end_time
+                    last = end_time
+                    assert re.search("[А-Яа-яЁё]", row[2]) and re.search("[一-鿿]", row[3])
+                print(f"Desktop wrote {len(source)} aligned cues", flush=True)
         finally:
             desktop.terminate()
             try:
@@ -79,13 +93,19 @@ def replay(exe: Path, wav: Path, work: Path) -> None:
     assert "Rust desktop exited" in log.read_text("utf8")
 
 
-def verify(app: Path, work: Path) -> None:
+def verify(app: Path, work: Path, *, check_reuse: bool = False) -> None:
     work.mkdir(parents=True)
     contents = app / "Contents"
     exe = contents / "MacOS" / EXECUTABLE
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     assert info["CFBundleShortVersionString"] == VERSION and info["NSMicrophoneUsageDescription"]
     run("codesign", "--verify", "--strict", "--deep", app)
+    if check_reuse:
+        reused = work / "reused-assets"
+        stage_models({}, reused, reuse=app)
+        assert ((reused / "manifest.json").read_bytes()
+                == (contents / "Resources/assets/manifest.json").read_bytes())
+        print("Reused models and licenses match the signed build", flush=True)
     port = ctypes.CDLL(str(contents / "Frameworks/libportaudio.dylib"))
     assert port.Pa_Initialize() == 0
     try:
@@ -112,11 +132,21 @@ def verify(app: Path, work: Path) -> None:
         if mode == "cpu":
             assert report["translation"]["device"] == "cpu"
     replay(exe, wav, work)
+    silent = work / "silent"
+    silent.mkdir()
+    silence = silent / "silence.wav"
+    with wave.open(str(silence), "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(16000)
+        output.writeframes(bytes(4 * 16000 * 2))
+    replay(exe, silence, silent, silent=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--check-reuse", action="store_true", help="Re-stage and compare the model manifest")
     args = parser.parse_args()
-    verify(args.app.resolve(), args.work.resolve())
+    verify(args.app.resolve(), args.work.resolve(), check_reuse=args.check_reuse)

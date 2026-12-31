@@ -16,6 +16,7 @@ import tomllib
 from zipfile import ZipFile
 
 from prepare import HERE, ROOT, fetch_models, fetch_runtime, stage_models
+from signing import assess
 
 BUNDLE = "RuZhSubtitles.app"
 EXECUTABLE = "ru-zh-subtitles"
@@ -152,7 +153,7 @@ def metadata(contents: Path, resources: Path) -> None:
             encoding="utf-8")
 
 
-def build(exe: Path, stage: Path, cache: Path, work: Path) -> Path:
+def build(exe: Path, stage: Path, cache: Path, work: Path, models_from: Path | None = None) -> Path:
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise RuntimeError("Build on an Apple Silicon Mac")
     if run(exe, "--version") != VERSION:
@@ -184,12 +185,12 @@ def build(exe: Path, stage: Path, cache: Path, work: Path) -> Path:
                  *(ROOT / "src/live_subtitles/vendor").glob("*-LICENSE.txt")]:
         shutil.copyfile(file, licenses / file.name)
     shutil.copyfile(HERE / "help.txt", resources / "model-assets-setup.txt")
-    stage_models(fetch_models(cache), resources / "assets")
+    stage_models({} if models_from is not None else fetch_models(cache), resources / "assets", models_from)
     entitlements = work / "audio.plist"
     entitlements.write_bytes(plistlib.dumps({"com.apple.security.device.audio-input": True}))
     run("codesign", "--force", "--sign", "-", "--timestamp=none", "--entitlements", entitlements, app)
-    run("codesign", "--verify", "--strict", "--deep", "--verbose=2", app)
-    print(f"Verified application at {app}")
+    assess(app)
+    print(f"Local application: {app}")
     return app
 
 
@@ -197,4 +198,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for opt in ("exe", "stage", "cache", "work"):
         parser.add_argument("--" + opt, required=True, type=lambda s: Path(s).resolve())
+    parser.add_argument("--models-from", type=Path, help="Copy verified static models from a previous .app")
     build(**vars(parser.parse_args()))

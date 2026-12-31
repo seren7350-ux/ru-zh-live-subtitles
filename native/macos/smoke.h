@@ -20,6 +20,19 @@ static void later(double delay,dispatch_block_t block) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay*NSEC_PER_SEC)),dispatch_get_main_queue(),block);
 }
 static void runSmoke(void) {
+    if (NSProcessInfo.processInfo.environment[@"RU_ZH_FRAME_CHECK"]) {
+        check(NSProcessInfo.processInfo.environment[@"RU_ZH_DATA"]!=nil,"use a test profile");
+        check([NSProcessInfo.processInfo.arguments containsObject:@"--no-auto-start"],"no audio input");
+        // Read the actual AppKit frame, without triggering a move or resize.
+        later(.6,^{
+            int32_t f[4];
+            store(controller.frame,f);
+            printf("frame=[%d,%d,%d,%d]\n",f[0],f[1],f[2],f[3]);
+            fflush(stdout);
+            [controller performClose:nil];
+        });
+        return;
+    }
     if (!NSProcessInfo.processInfo.environment[@"RU_ZH_MAC_SMOKE"]) return;
     check([NSProcessInfo.processInfo.arguments containsObject:@"overlay-demo"],"use the demo");
     later(1.6,^{

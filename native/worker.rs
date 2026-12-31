@@ -47,6 +47,7 @@ pub struct Stats {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Message {
     Stage(String),
+    AssetProgress(u8),
     Device(Runtime),
     Listening,
     Preview(String),
@@ -420,7 +421,8 @@ fn capture(s: &Session, stop: &AtomicBool, shared: &Shared) -> Result<()> {
         .transpose()
         .context("microphone")?;
     emit(Message::Stage("assets".into()));
-    assets::verify(cancelled).context("assets")?;
+    assets::verify_progress(cancelled, |pct| emit(Message::AssetProgress(pct)))
+        .context("assets")?;
     emit(Message::Stage("mt".into()));
     let smart = s.captions.smart_segments;
     let mt = Translator::open(

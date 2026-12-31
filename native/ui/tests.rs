@@ -285,6 +285,25 @@ fn scaled_windows_have_disjoint_controls_and_working_scroll() {
 }
 
 #[test]
+fn progress_names_the_current_stage_and_disappears_while_listening() {
+    let mut m = Model::new(Prefs::default(), "subtitles".into(), false);
+    assert_eq!(m.preparation_label(), None);
+    m.phase = super::model::Phase::Loading;
+    m.verified_percent = 37;
+    for lang in ["zh", "ru", "en"] {
+        m.p.ui_language = lang.into();
+        for (stage, step) in [("assets", "1/3"), ("mt", "2/3"), ("asr", "3/3")] {
+            m.stage = stage.into();
+            let text = m.preparation_label().unwrap();
+            assert!(text.starts_with(step));
+            assert_eq!(text.contains("37%"), stage == "assets");
+        }
+    }
+    m.phase = super::model::Phase::Listening;
+    assert_eq!(m.preparation_label(), None);
+}
+
+#[test]
 fn theme_controls_are_on_screen_and_isolate_all_underlying_settings() {
     let mut m = Model::new(Prefs::default(), "subtitles".into(), false);
     for (w, h, scale) in [

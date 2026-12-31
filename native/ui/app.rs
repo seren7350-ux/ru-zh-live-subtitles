@@ -328,6 +328,7 @@ impl App {
                 self.worker = Some(worker);
                 self.m.phase = Phase::Loading;
                 self.m.stage.clear();
+                self.m.verified_percent = 0;
             }
             Err(_) => {
                 self.m.phase = Phase::Idle;
@@ -371,6 +372,7 @@ impl App {
                 self.m.stage = stage;
                 logs::log(&self.session, &format!("Preparing {}", self.m.stage));
             }
+            Message::AssetProgress(percent) => self.m.verified_percent = percent,
             Message::Device(d) => {
                 logs::log(
                     &self.session,
@@ -387,9 +389,7 @@ impl App {
                     self.m.phase = Phase::Listening;
                 }
                 if !self.m.demo {
-                    let a = Archive::create(&self.opts.folder, &self.session);
-                    self.m.save_error = !a.healthy();
-                    self.archive = Some(a);
+                    self.archive = Some(Archive::new(&self.opts.folder, &self.session));
                 }
                 logs::log(&self.session, "Listening");
             }
@@ -867,7 +867,11 @@ impl App {
                 self.m.export = true;
                 let tx = self.tx.clone();
                 let folder = self.opts.folder.clone();
-                let latest = self.archive.as_ref().map(|a| a.name.clone());
+                let latest = self
+                    .archive
+                    .as_ref()
+                    .and_then(Archive::saved_name)
+                    .map(str::to_owned);
                 let metrics = serde_json::json!({"session":self.m.stats,"display_skipped":self.m.skip,"translation":self.m.device,"active":self.m.active()});
                 logs::log(&self.session, "Daily diagnostics requested");
                 let stack = std::backtrace::Backtrace::force_capture();

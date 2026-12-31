@@ -318,6 +318,10 @@ pub fn run(mut opts: Options) -> Result<()> {
         !main.is_null() && !cap.is_null(),
         "AppKit window creation failed"
     );
+    // The frame is established before event delivery. AppKit need not emit
+    // a move/resize notification if the user never touches the window.
+    // Retain a normal frame even if the initial window is already zoomed.
+    opts.prefs.main_rect = Some(main_frame(main).unwrap_or(rect));
     let interval = opts.interval;
     title(main, Lang::new(&opts.prefs.ui_language).title());
     frame_colors(main, &opts.prefs);
