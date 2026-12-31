@@ -1,6 +1,10 @@
 # Субтитры с русского на китайский | 俄中实时字幕
 
-[中文](#中文) · [Русский](#русский) · [开发与验证](#开发与验证)
+[Mac 试用版 · Версия для Mac](docs/macos.md) · [中文](#中文) · [Русский](#русский) · [开发与验证](#开发与验证)
+
+**macOS 14+ · Apple Silicon**　此分支将 v1.5.2 移植到 M 系列 Mac。打开 [Mac 构建记录](https://github.com/seren7350-ux/ru-zh-live-subtitles/actions/workflows/macos.yml?query=branch%3Acodex%2Fmacos-152)，选择带 `[mac-trial]` 的成功运行，下载 `RuZhSubtitles-macOS-Apple-Silicon`。DMG 内含模型和运行库，下面的 EXE 和依赖包仅供 Windows 用户使用。
+
+**Для Mac с Apple Silicon**　[Инструкция для macOS](docs/macos.md) · [Сборки для Mac](https://github.com/seren7350-ux/ru-zh-live-subtitles/actions/workflows/macos.yml?query=branch%3Acodex%2Fmacos-152). Образ DMG содержит модели. Установщик EXE ниже предназначен для Windows.
 
 ![浅色界面、主题色选择和独立双语字幕窗 · Светлая тема, цвет акцента и окно субтитров](docs/design/vinyl-152.png)
 

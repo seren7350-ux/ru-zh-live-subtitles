@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import re
 import subprocess
+import time
 import wave
 
 from build_app import EXECUTABLE, VERSION, run
@@ -35,6 +36,47 @@ def make_recording(work: Path) -> Path:
         assert audio.getnchannels() == 1 and audio.getframerate() == 16_000
         assert audio.getsampwidth() == 2 and audio.getnframes() > 32_000
     return wav
+
+
+def replay(exe: Path, wav: Path, work: Path) -> None:
+    """Run the actual GUI, session worker, llama-server and both SRT writers."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RU_ZH_")}
+    profile = work / "isolated user"
+    subtitles = work / "课堂字幕"
+    env.update(RU_ZH_DATA=str(profile), RU_ZH_SUBTITLES=str(subtitles))
+    log = profile / "logs/application.log"
+    args = [exe, "live-overlay", "--auto-start", "--replay", wav, "--show-russian",
+            "--text-outline", "--language", "ru", "--translation-device", "cpu"]
+    with subprocess.Popen(args, cwd=work, env=env) as desktop:
+        try:
+            end = time.monotonic() + 180
+            while time.monotonic() < end:
+                text = log.read_text("utf8") if log.exists() else ""
+                if "Subtitle session stopped" in text:
+                    break
+                if desktop.poll() is not None or "Worker error" in text:
+                    raise RuntimeError(f"Desktop replay failed: {text[-1200:]}")
+                time.sleep(.3)
+            else:
+                raise TimeoutError("Waiting for replay to finish")
+            assert "Translation finished" in text and "failed: 0, skipped: 0" in text
+            files = list(subtitles.glob("*.srt"))
+            assert len(files) == 1
+            translated = files[0].read_text("utf8")
+            source = (subtitles / "russian" / files[0].name).read_text("utf8")
+            assert re.search("[А-Яа-яЁё]", source) and re.search("[一-鿿]", translated)
+            assert translated.count(" --> ") == source.count(" --> ") > 0
+            assert not (profile / "preferences.json").exists()
+            print(f"Desktop wrote {source.count(' --> ')} aligned cues", flush=True)
+        finally:
+            desktop.terminate()
+            try:
+                desktop.wait(timeout=18)
+            except subprocess.TimeoutExpired:
+                desktop.kill()
+                raise
+    assert desktop.returncode == 0
+    assert "Rust desktop exited" in log.read_text("utf8")
 
 
 def verify(app: Path, work: Path) -> None:
@@ -69,6 +111,7 @@ def verify(app: Path, work: Path) -> None:
                    for row in report["subtitles"])
         if mode == "cpu":
             assert report["translation"]["device"] == "cpu"
+    replay(exe, wav, work)
 
 
 if __name__ == "__main__":

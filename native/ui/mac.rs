@@ -324,10 +324,12 @@ pub fn run(mut opts: Options) -> Result<()> {
     let mut app = App::create(main, cap, opts)?;
     app.paint();
     APP.with(|s| *s.borrow_mut() = Some(app));
+    crate::logs::log("", "Rust desktop started");
     unsafe {
         rz_run(interval);
     }
     APP.with(|s| s.borrow_mut().take());
+    crate::logs::log("", "Rust desktop exited");
     drop(lock);
     Ok(())
 }

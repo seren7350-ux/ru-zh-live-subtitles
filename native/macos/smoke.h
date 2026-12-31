@@ -45,6 +45,14 @@ static void runSmoke(void) {
         rz_key(53,0,0);
         check(!controller.miniaturized,"Escape closes the menu first");
         snapshot(controller,@"light.png");
+        clickControl(143,bottom-108);
+        check([controller.title isEqualToString:@"Живые субтитры"],"Russian title");
+        snapshot(controller,@"russian.png");
+        clickControl(120,bottom-108);
+        check([controller.title isEqualToString:@"Live Subtitles"],"English title");
+        snapshot(controller,@"english.png");
+        clickControl(40,bottom-108);
+        check([controller.title isEqualToString:@"俄中实时字幕"],"Chinese title");
         check(![imageOf(controller) isEqualToData:dark],"mode change");
         check(NSEqualRects(initial,captions.frame),"theme must not move the caption");
         rz_key(4,1,1); rz_tick();
@@ -79,6 +87,7 @@ static void runSmoke(void) {
                     snapshot(controller,@"translation.png");
                     rz_key(48,1,0);
                     snapshot(controller,@"files.png");
+                    clickControl(460,357); // Export using an isolated Downloads directory.
                     rz_key(44,1,0);
                     snapshot(controller,@"shortcuts.png");
                     [controller performClose:nil];

@@ -45,9 +45,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
           export RU_ZH_DATA="$RUNNER_TEMP/smoke"
+          export RU_ZH_DOWNLOADS="$RUNNER_TEMP/exports"
+          export RU_ZH_SUBTITLES="$RUNNER_TEMP/subtitles"
           export RU_ZH_MAC_SMOKE="$RUNNER_TEMP/shots"
           target/debug/ru-zh-subtitles overlay-demo --language zh --show-russian --text-outline --duration 0
           test -s "$RUNNER_TEMP/shots/shortcuts.png"
+          unzip -t "$RUNNER_TEMP"/exports/LiveSubtitles-*.zip
+          unzip -p "$RUNNER_TEMP"/exports/LiveSubtitles-*.zip summary.json | grep -q '"threads_saved":[[:space:]]*true'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,7 +65,7 @@ jobs:
       - name: Build the standalone offline app
         if: github.event_name == 'push'
         env:
-          RU_ZH_TEST_HOST: ''
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
           df -h .
           cargo build --release --locked

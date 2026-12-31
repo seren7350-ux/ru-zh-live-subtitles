@@ -26,6 +26,9 @@ RZCanvas *rz_canvas_new(int32_t w,int32_t h) {
     CGFloat scale=1;
     for (NSScreen *screen in NSScreen.screens) scale=MAX(scale,screen.backingScaleFactor);
     scale=MIN(scale,2.);
+#ifdef RZ_UI_TEST
+    if (NSProcessInfo.processInfo.environment[@"RU_ZH_MAC_SMOKE"]) scale=2;
+#endif
     if (w<=0 || h<=0 || (double)w*h*scale*scale>64000000) return NULL;
     RZCanvas *c=calloc(1,sizeof(*c));
     if (!c) return NULL;

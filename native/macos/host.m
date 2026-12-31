@@ -3,6 +3,7 @@
 #import "bridge.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
+#include <signal.h>
 
 static NSWindow *controller;
 static NSPanel *captions;
@@ -10,6 +11,11 @@ static BOOL requestingMicrophone;
 static BOOL terminating;
 static BOOL finished;
 static NSTimer *timer;
+static volatile sig_atomic_t quitRequested;
+
+// Signal handlers cannot enter Rust, AppKit, libdispatch or the allocator.
+// The main-thread timer services the request and drains the normal close path.
+static void requestQuit(int unused) { quitRequested=1; }
 
 static NSString *string(const char *s) { return [NSString stringWithUTF8String:s] ?: @""; }
 static NSColor *color(uint32_t c) {
@@ -231,9 +237,12 @@ void rz_create(const int32_t *area,void **mainHandle,void **captionHandle) {
 #endif
 void rz_run(uint32_t interval) {
     @autoreleasepool {
+        signal(SIGINT,requestQuit);
+        signal(SIGTERM,requestQuit);
         [controller makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
         timer=[NSTimer timerWithTimeInterval:interval/1000. repeats:YES block:^(NSTimer *t) {
+            if (quitRequested) { quitRequested=0; rz_quit(); }
             if (rz_tick()) {
                 [t invalidate]; finished=YES;
                 if (terminating) [NSApp replyToApplicationShouldTerminate:YES];
@@ -249,6 +258,8 @@ void rz_run(uint32_t interval) {
 #endif
         [NSApp run];
         [timer invalidate];timer=nil;
+        signal(SIGINT,SIG_DFL);
+        signal(SIGTERM,SIG_DFL);
     }
 }
 

@@ -12,9 +12,12 @@ Rust 桌面版保留以下 GigaAM、Silero、Whisper-Streaming、WhisperLiveKit 
 | 最长段切分 | [LiveTranslate vad_processor.py](https://github.com/TheDeathDragon/LiveTranslate/blob/190ef027f38e577b0d2ecd06058ff6cbd236496b/vad_processor.py)，MIT。保留置信度平滑、谷点搜索、回切和剩余音频续接。 |
 | 增量字幕断句 | WhisperLiveKit，Apache-2.0。将已发布词中最后一个含标点的边界适配为当前俄文行，保留声学确认原文。[固定版 audio_processor.py](https://github.com/QuentinFuxa/WhisperLiveKit/blob/474284dedb3f068e33ecf3245abf1fd2cefe9923/whisperlivekit/audio_processor.py) · [许可](src/live_subtitles/vendor/WhisperLiveKit-LICENSE.txt) |
 | Hy-MT3-1.8B GGUF Q8_0 | [腾讯官方权重及许可证](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/02969629feae5b30a9c084179517a5de188f8862)，Apache-2.0。 |
+| macOS arm64 CPU 与 Metal 后端 | [llama.cpp b13007](https://github.com/ggml-org/llama.cpp/releases/tag/b13007)，MIT。 |
+| macOS 识别运行库 | [ONNX Runtime v1.28.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.28.0)，随附 LICENSE 和 ThirdPartyNotices。 |
+| macOS 音频输入 | [sounddevice 0.5.5](https://pypi.org/project/sounddevice/0.5.5/) 的 universal2 包提供 PortAudio 动态库，取 arm64 部分使用，保留 PortAudio 来源及许可。 |
 | llama.cpp Windows x64 CPU 和可选 Vulkan 后端 | [b13007](https://github.com/ggml-org/llama.cpp/releases/tag/b13007)，MIT。保留 LLVM OpenMP 许可证。 |
 
-模型和本地推理服务的完整许可随安装保存在 assets/licenses 及 assets/llama。移植代码及 Python 依赖的许可随运行时交付。评测使用的讲课录音及 FLEURS 录音独立于安装包。历史版本的许可记录可在对应的 Git 提交中核对。
+Mac 应用的模型和运行库许可位于包内的 `Contents/Resources/assets/licenses` 与 `Contents/Resources/licenses`。Windows 模型和本地推理服务的完整许可随安装保存在 assets/licenses 及 assets/llama。移植代码及 Python 依赖的许可随运行时交付。评测使用的讲课录音及 FLEURS 录音独立于安装包。历史版本的许可记录可在对应的 Git 提交中核对。
 
 0.6.1 的中文显示队列沿用 LiveTranslate 的单调时钟插入间隔和 1.5 秒下限，适配为 Tk 主循环中的顺序调度。上游作者为 Shiro，许可证为 MIT。[固定版本的显示逻辑](https://github.com/TheDeathDragon/LiveTranslate/blob/190ef027f38e577b0d2ecd06058ff6cbd236496b/subtitle_window.py#L820-L911) · [随包许可](src/live_subtitles/vendor/LiveTranslate-LICENSE.txt)
 
