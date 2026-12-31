@@ -1,8 +1,7 @@
 //! Adapter between Cocoa key codes and the controller's logical keys.
 // These numbers stay inside the app. No Windows framework is linked on macOS.
-pub const VK_BACKTAB: u16 = 48;
 pub const VK_F8: u16 = 100;
-pub const VK_TAB: u16 = VK_BACKTAB;
+pub const VK_TAB: u16 = 48;
 pub const VK_ESCAPE: u16 = 53;
 pub const VK_RETURN: u16 = 36;
 pub const VK_SPACE: u16 = 49;

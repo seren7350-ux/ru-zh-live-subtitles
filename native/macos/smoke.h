@@ -27,6 +27,13 @@ static void runSmoke(void) {
         check(!captions.canBecomeKeyWindow && captions.level>controller.level,"non-activating overlay");
         check(!captions.parentWindow && !captions.contentView.subviews.count,"independent display");
         NSRect initial=captions.frame;
+        if (NSHeight(NSScreen.screens.firstObject.visibleFrame)>=680) {
+            check(!NSIntersectsRect(controller.frame,initial),"first-run windows overlap");
+        }
+        // Also exercise normal desktop widths even on a small CI display.
+        NSRect large=[controller frameRectForContentRect:NSMakeRect(0,0,1092,742)];
+        [controller setFrame:large display:YES];
+        rz_resize(0);
         snapshot(controller,@"dark.png");
         snapshot(captions,@"bilingual.png");
         NSData *dark=imageOf(controller);

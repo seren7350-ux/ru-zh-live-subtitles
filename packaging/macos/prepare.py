@@ -40,13 +40,16 @@ def download(url: str, expected: str, directory: Path) -> Path:
     return target
 
 
-def fetch_inputs(directory: Path) -> dict[str, Path]:
-    deps = load("native-deps.json")
+def fetch_runtime(directory: Path) -> dict[str, Path]:
     urls = load("macos/runtime.json")
-    for name in PACKS:
-        urls[name] = {"url": RELEASE + deps[name]["name"], "sha256": deps[name]["sha256"]}
     return {key: download(record["url"], record["sha256"], directory)
             for key, record in urls.items()}
+
+
+def fetch_models(directory: Path) -> dict[str, Path]:
+    deps = load("native-deps.json")
+    return {name: download(RELEASE + deps[name]["name"], deps[name]["sha256"], directory)
+            for name in PACKS}
 
 
 def stage_models(inputs: dict[str, Path], assets: Path) -> None:

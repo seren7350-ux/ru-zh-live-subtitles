@@ -15,7 +15,7 @@ import tarfile
 import tomllib
 from zipfile import ZipFile
 
-from prepare import HERE, ROOT, fetch_inputs, stage_models
+from prepare import HERE, ROOT, fetch_models, fetch_runtime, stage_models
 
 BUNDLE = "RuZhSubtitles.app"
 EXECUTABLE = "ru-zh-subtitles"
@@ -106,12 +106,14 @@ def native_files(inputs: dict[str, Path], folder: Path, licenses: Path, work: Pa
 def link_and_sign(path: Path) -> None:
     """Resolve all non-system dependencies from this one Frameworks directory."""
     path.chmod(0o755)
-    run("lipo", "-verify_arch", "arm64", path)
+    run("lipo", path, "-verify_arch", "arm64")
     info = run("otool", "-l", path)
     minimum = re.search(r"^\s*minos\s+(\d+\.\d+)", info, re.M)
     if minimum and tuple(map(int, minimum[1].split("."))) > tuple(map(int, MIN_OS.split("."))):
         raise RuntimeError(f"{path.name} needs macOS {minimum[1]} or newer")
-    changes = []
+    # The locked llama.cpp binaries use @rpath with a sibling-relative search
+    # directory. Validate it rather than rewriting the Mach-O load commands.
+    use_siblings = "path @loader_path (offset" in info
     own_ids = run("otool", "-D", path).splitlines()[1:] if path.suffix == ".dylib" else []
     for row in run("otool", "-L", path).splitlines()[1:]:
         dependency = row.strip().split(" (compatibility")[0]
@@ -120,11 +122,8 @@ def link_and_sign(path: Path) -> None:
         leaf = Path(dependency).name
         if not (path.parent / leaf).is_file():
             raise ValueError(f"{path.name} needs an unbundled library: {dependency}")
-        local = "@loader_path/" + leaf
-        if dependency != local:
-            changes.extend(["-change", dependency, local])
-    if changes:
-        run("install_name_tool", *changes, path)
+        if dependency != "@loader_path/" + leaf and not (use_siblings and dependency == "@rpath/" + leaf):
+            raise ValueError(f"Unexpected load path for {path.name}: {dependency}")
     run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
 
 
@@ -158,7 +157,7 @@ def build(exe: Path, stage: Path, cache: Path, work: Path) -> Path:
         raise RuntimeError("Build on an Apple Silicon Mac")
     if run(exe, "--version") != VERSION:
         raise ValueError("Version mismatch")
-    inputs = fetch_inputs(cache)
+    inputs = fetch_runtime(cache)
     work.mkdir(parents=True)
     app = stage / BUNDLE
     contents = app / "Contents"
@@ -169,7 +168,7 @@ def build(exe: Path, stage: Path, cache: Path, work: Path) -> Path:
         folder.mkdir(parents=True)
     main = contents / "MacOS" / EXECUTABLE
     shutil.copy2(exe, main)
-    run("lipo", "-verify_arch", "arm64", main)
+    run("lipo", main, "-verify_arch", "arm64")
     metadata(contents, resources)
     build_icon(resources / "Subtitles.icns", work)
     native_files(inputs, libs, licenses, work)
@@ -185,7 +184,7 @@ def build(exe: Path, stage: Path, cache: Path, work: Path) -> Path:
                  *(ROOT / "src/live_subtitles/vendor").glob("*-LICENSE.txt")]:
         shutil.copyfile(file, licenses / file.name)
     shutil.copyfile(HERE / "help.txt", resources / "model-assets-setup.txt")
-    stage_models(inputs, resources / "assets")
+    stage_models(fetch_models(cache), resources / "assets")
     entitlements = work / "audio.plist"
     entitlements.write_bytes(plistlib.dumps({"com.apple.security.device.audio-input": True}))
     run("codesign", "--force", "--sign", "-", "--timestamp=none", "--entitlements", entitlements, app)

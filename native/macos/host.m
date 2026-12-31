@@ -196,7 +196,7 @@ void rz_create(const int32_t *area,void **mainHandle,void **captionHandle) {
         controller=[[NSWindow alloc] initWithContentRect:content styleMask:style backing:NSBackingStoreBuffered defer:NO];
         controller.releasedWhenClosed=NO;
         controller.titlebarAppearsTransparent=YES;
-        controller.contentMinSize=NSMakeSize(MIN(675,content.size.width),MIN(438,content.size.height));
+        controller.minSize=NSMakeSize(MIN(675,frame.size.width),MIN(444,frame.size.height));
         controller.restorable=NO;
         controller.acceptsMouseMovedEvents=YES;
         RZView *controls=[[RZView alloc] initWithFrame:NSMakeRect(0,0,content.size.width,content.size.height)];
@@ -287,12 +287,16 @@ int32_t rz_mic(int32_t request) {
         case AVAuthorizationStatusNotDetermined:
             if (request && !requestingMicrophone) {
                 requestingMicrophone=YES;
-                [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted){
-                    dispatch_async(dispatch_get_main_queue(),^{
-                        requestingMicrophone=NO;
-                        rz_permission(granted);
-                    });
-                }];
+                // Prompt only for an actual listening session and after the
+                // controller is on screen. Enumeration and replay stay silent.
+                dispatch_async(dispatch_get_main_queue(),^{
+                    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted){
+                        dispatch_async(dispatch_get_main_queue(),^{
+                            requestingMicrophone=NO;
+                            rz_permission(granted);
+                        });
+                    }];
+                });
             }
             return 0;
         default:return -1;
@@ -346,6 +350,7 @@ int32_t rz_open(const char *path,int32_t reveal) {
 
 void rz_prompt(int32_t reset,uint32_t rgb,const char *title,const char *question,const char *ok,const char *cancel) {
     NSAlert *alert=[NSAlert new];
+    alert.window.title=string(title);
     alert.messageText=string(question);
     [alert addButtonWithTitle:string(ok)];
     [alert addButtonWithTitle:string(cancel)];

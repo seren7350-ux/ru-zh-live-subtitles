@@ -21,6 +21,9 @@ pub const PAD: f32 = 20.;
 pub const HEADING: f32 = 36.;
 pub const COL_GAP: f32 = INSET;
 pub const FULL_RAIL: f32 = 770.;
+// On macOS the available frame excludes the menu bar and the Dock. The
+// scrolling content can fit under the native title bar in a shorter window.
+const MIN_FRAME_HEIGHT: i32 = if cfg!(target_os = "macos") { 444 } else { 477 };
 
 pub fn wide(w: f32, content: f32) -> bool {
     w >= FULL_RAIL && content >= 648.
@@ -45,9 +48,11 @@ pub fn initial_pair(s: Screen, prefs: &mut Prefs) -> Option<[i32; 4]> {
     }
     let gap = s.px(INSET as i32);
     let caption = rect(s, prefs)[3];
+    #[cfg(target_os = "macos")]
+    let gap = gap.min(((s.h - caption - s.px(MIN_FRAME_HEIGHT)) / 3).max(s.px(4)));
     let height = s.px(742).min(s.h - 3 * gap - caption);
     let width = s.px(1092).min(s.w - 2 * gap);
-    if width < s.px(675) || height < s.px(477) {
+    if width < s.px(675) || height < s.px(MIN_FRAME_HEIGHT) {
         return None;
     }
     let x = s.x + (s.w - width) / 2;
@@ -153,7 +158,7 @@ pub(super) fn placement(opts: &mut crate::config::Options) -> [i32; 4] {
     }
     if let Some(mut area) = opts.prefs.main_rect {
         area[2] = area[2].max(s.px(675));
-        area[3] = area[3].max(s.px(477));
+        area[3] = area[3].max(s.px(MIN_FRAME_HEIGHT));
         return s.fit(area);
     }
     let [_, top, _, h] = rect(s, &opts.prefs);
@@ -162,18 +167,48 @@ pub(super) fn placement(opts: &mut crate::config::Options) -> [i32; 4] {
     let mut available = s.h - 2 * gap;
     let above = top - s.y - 2 * gap;
     let below = s.y + s.h - top - h - 2 * gap;
-    if above.max(below) >= s.px(477) {
+    if above.max(below) >= s.px(MIN_FRAME_HEIGHT) {
         available = above.max(below);
         if below > above {
             y = top + h + gap;
         }
     }
     let width = s.px(962).min((s.w - 2 * gap).max(s.px(675)));
-    let height = s.px(746).min(available.max(s.px(477)));
+    let height = s.px(746).min(available.max(s.px(MIN_FRAME_HEIGHT)));
     s.fit([
         s.x + (s.w - width) / 2,
         y + (available - height) / 2,
         width,
         height,
     ])
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_first_caption_clears_the_controls_on_small_macs() {
+        for (width, height) in [(1024, 680), (1280, 720), (1440, 825), (1728, 1050)] {
+            let screen = Screen {
+                x: -width,
+                y: 24,
+                w: width,
+                h: height,
+                dpi: 96,
+            };
+            let mut prefs = Prefs {
+                show_russian: true,
+                ..Prefs::default()
+            };
+            let [x, y, w, h] = initial_pair(screen, &mut prefs).expect("enough room");
+            let subtitle = rect(screen, &prefs);
+            assert_eq!((x, w), (subtitle[0], subtitle[2]));
+            assert!(subtitle[1] >= y + h + 4);
+            assert!(subtitle[1] + subtitle[3] <= screen.y + height);
+            assert!(h >= MIN_FRAME_HEIGHT);
+            let saved = prefs.window_rect;
+            assert!(initial_pair(screen, &mut prefs).is_none());
+            assert_eq!(prefs.window_rect, saved);
+        }
+    }
 }
