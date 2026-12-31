@@ -119,6 +119,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, w: usize, l: isize) ->
                     RESIZED.set(true);
                 }
             }
+            WM_KILLFOCUS => {
+                access(|a| a.dismiss_theme(false));
+                return DefWindowProcW(hwnd, msg, w, l);
+            }
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 access(|a| a.monitors());
                 RESIZED.set(true);
@@ -320,10 +324,13 @@ fn placement(opts: &mut Options) -> [i32; 4] {
     ])
 }
 
-fn frame_colors(main: HWND) {
-    let p = theme::PALETTE;
+fn frame_colors(main: HWND, prefs: &crate::config::Prefs) {
+    let p = theme::Palette::new(prefs);
     for (key, value) in [
-        (DWMWA_USE_IMMERSIVE_DARK_MODE, 1u32),
+        (
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            u32::from(prefs.ui_mode == crate::config::UiMode::Dark),
+        ),
         (DWMWA_CAPTION_COLOR, bgr(p.base)),
         (DWMWA_TEXT_COLOR, bgr(p.text)),
     ] {
@@ -431,7 +438,7 @@ pub fn run(mut opts: Options) -> Result<()> {
             null(),
         );
         ensure!(!overlay.is_null(), "caption window creation failed");
-        frame_colors(main);
+        frame_colors(main, &opts.prefs);
         let mut app = App::create(main, overlay, opts)?;
         app.paint();
         ensure!(

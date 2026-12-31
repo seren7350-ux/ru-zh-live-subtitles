@@ -1,8 +1,8 @@
-# 1.5.1 开发、验证和离线打包
+# 1.5.2 开发、验证和离线打包
 
 ## Rust 桌面版
 
-桌面程序使用黑胶界面。演示与录音回放不会改写偏好。用 `target/release/ru-zh-subtitles.exe overlay-demo --language zh --show-russian --text-outline --duration 0` 可播放内置台词，无需接入麦克风。
+黑胶界面的「界面外观」位于左栏语言切换上方。支持浅色、深色、七种预设主题色和自定义 RGB。常规运行将 `ui_mode` 和 `ui_accent` 写入原偏好文件，旧配置默认使用深色和紫色。切换外观只重绘主窗，恢复字幕样式不会清除界面偏好。演示与录音回放不会改写偏好。用 `target/release/ru-zh-subtitles.exe overlay-demo --language zh --show-russian --text-outline --duration 0` 可播放内置台词，无需接入麦克风。
 
 使用 Windows x64、稳定版 MSVC Rust 工具链和 Windows SDK。默认入口为 `native/main.rs`。运行时从 EXE 旁加载 `assets`、`runtime` 和 `accelerators`。开发时也可设置 `RU_ZH_HOME` 指向完整离线安装根目录。隔离回放可分别设置 `RU_ZH_DATA`、`RU_ZH_SUBTITLES`、`RU_ZH_DOWNLOADS`。Python 仅用于对照测试和构建工具。运行窗口测试需要安装 pywin32 和 psutil。
 
@@ -34,7 +34,7 @@ python -B benchmarks/capture_native_ui.py --exe target/release/ru-zh-subtitles.e
 构建离线安装程序时，先按下文准备 `output/classroom/assets` 和同级的 Vulkan 组件。构建机需要 v0.6.0 的原始运行库 ZIP，从中提取已校验的 ONNX Runtime、PortAudio 与 MSVC DLL。分发时仅需安装程序和四个语音、翻译依赖 ZIP。外部组件的归档哈希与文件清单由 [native-deps.json](../packaging/native-deps.json) 固定。安装器沿用原 AppId 和原有组件校验流程。
 
 ```powershell
-python -B packaging/build_native.py --exe target/release/ru-zh-subtitles.exe --assets output/classroom/assets --packages output/unified-release-060/split --work build/native-inno --output dist/native/v1.5.1 --iscc "$env:LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe"
+python -B packaging/build_native.py --exe target/release/ru-zh-subtitles.exe --assets output/classroom/assets --packages output/unified-release-060/split --work build/native-inno --output dist/native/v1.5.2 --iscc "$env:LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe"
 ```
 
 ## Python 1.4.3 对照与历史构建

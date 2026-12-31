@@ -144,48 +144,41 @@ impl View<'_> {
         let (s, l, p, t) = (self.s, self.l, &self.m.p, self.p);
         let pad = vinyl::PAD;
         let left = row.x + pad;
-        let (mut name, active) = match a {
-            A::Russian => (
-                l.t(
-                    "同时显示俄文原文",
-                    "Show Russian source",
-                    "Показывать оригинал",
-                ),
-                p.show_russian,
+        let mut name = match a {
+            A::Russian => l.t(
+                "同时显示俄文原文",
+                "Show Russian source",
+                "Показывать оригинал",
             ),
-            A::AutoHeight => (
-                l.t("随字号自动调整高度", "Automatic height", "Высота по шрифту"),
-                p.window_rect.is_none_or(|r| r[3] == 0),
+            A::AutoHeight => l.t("随字号自动调整高度", "Automatic height", "Высота по шрифту"),
+            A::Double => l.t(
+                "允许中文显示两行",
+                "Allow two Chinese lines",
+                "Две строки перевода",
             ),
-            A::Double => (
-                l.t(
-                    "允许中文显示两行",
-                    "Allow two Chinese lines",
-                    "Две строки перевода",
-                ),
-                p.captions.layout == "double",
+            A::Outline => l.t("文字描边", "Text outline", "Обводка текста"),
+            A::AutoStroke => l.t(
+                "自动选择描边颜色",
+                "Automatic outline color",
+                "Автоцвет обводки",
             ),
-            A::Outline => (
-                l.t("文字描边", "Text outline", "Обводка текста"),
-                p.text_outline,
-            ),
-            A::AutoStroke => (
-                l.t(
-                    "自动选择描边颜色",
-                    "Automatic outline color",
-                    "Автоцвет обводки",
-                ),
-                p.auto_outline_color,
-            ),
-            A::Stroke => (l.t("描边颜色", "Outline color", "Цвет обводки"), false),
-            A::Color(_) => (l.t("文字颜色", "Text color", "Цвет текста"), false),
-            _ => ("", false),
+            A::Stroke => l.t("描边颜色", "Outline color", "Цвет обводки"),
+            A::Color(_) => l.t("文字颜色", "Text color", "Цвет текста"),
+            _ => "",
         };
         if rule {
             s.rect(r(row.x + pad, row.y, row.w - 2. * pad, 1.), t.line);
         }
         if self.hot == Some(a) && !a.drag() {
-            s.round(row.inset(4.), vinyl::PANEL - 4., alpha(t.hover, 0.54));
+            s.round(
+                row.inset(4.),
+                vinyl::PANEL - 4.,
+                if self.down == Some(a) {
+                    t.wash
+                } else {
+                    t.subtle
+                },
+            );
         }
         let mut end = row.right() - 70.;
         if a.drag() {
@@ -225,7 +218,7 @@ impl View<'_> {
             self.hit(a, b, b);
             end = b.x - 8.;
         } else {
-            self.switch(row, a, active, true);
+            self.switch(row, a, true);
         }
         self.fit(
             r(left, row.y, end - left, row.h),
@@ -253,12 +246,21 @@ impl View<'_> {
             let width = step.min(36.);
             let area = r(cx - width / 2., b.cy() - 18., width, 36.);
             let (x, y) = (area.cx(), area.cy());
-            if selected || self.hot == Some(a) {
+            if self.focus == Some(a) {
+                s.dot(x, y, radius + 5., p.text);
+                s.dot(x, y, radius + 2., p.card);
+            } else if selected || self.hot == Some(a) {
                 s.dot(x, y, radius + 4., if selected { p.accent } else { p.dim });
                 s.dot(x, y, radius + 2., p.card);
             }
-            s.dot(x, y, radius + 0.75, alpha(p.text, 0.24));
-            s.dot(x, y, radius, rgb(tone));
+            s.dot(
+                x,
+                y,
+                radius + 1.,
+                alpha(p.text, if tone == 0xffffff { 0.32 } else { 0.24 }),
+            );
+            let pressed = self.down == Some(a) && self.hot == Some(a);
+            s.dot(x, y, if pressed { radius - 1. } else { radius }, rgb(tone));
             if i == 0 {
                 s.text(area, "A", Font::ui(13, true), 0xff17171b, 1);
             } else if selected {
@@ -278,46 +280,25 @@ impl View<'_> {
         }
     }
     fn slider_value(&self, a: A, compact: bool) -> (&'static str, f32, String) {
-        let (p, l) = (&self.m.p, self.l);
-        match a {
-            A::Size => (
-                if compact {
-                    l.t("中文", "Chinese", "Китайский")
-                } else {
-                    l.t("中文字号", "Chinese size", "Китайский шрифт")
-                },
-                (p.chinese_font_size - 16) as f32 / 56.,
-                p.chinese_font_size.to_string(),
-            ),
-            A::RuSize => (
-                if compact {
-                    l.t("俄文", "Russian", "Русский")
-                } else {
-                    l.t("俄文字号", "Russian size", "Русский шрифт")
-                },
-                (p.russian_font_size - 10) as f32 / 38.,
-                p.russian_font_size.to_string(),
-            ),
-            A::TextAlpha => (
-                if compact {
-                    l.t("文字", "Text", "Текст")
-                } else {
-                    l.t("文字不透明度", "Text opacity", "Видимость текста")
-                },
-                p.text_opacity as f32,
-                format!("{:.0}%", p.text_opacity * 100.),
-            ),
-            A::BgAlpha => (
-                if compact {
-                    l.t("背景", "Background", "Фон")
-                } else {
-                    l.t("背景不透明度", "Background opacity", "Видимость фона")
-                },
-                p.opacity as f32,
-                format!("{:.0}%", p.opacity * 100.),
-            ),
+        let l = self.l;
+        let level = a.slider(&self.m.p).expect("slider action");
+        let label = match (a, compact) {
+            (A::Size, true) => l.t("中文", "Chinese", "Китайский"),
+            (A::Size, false) => l.t("中文字号", "Chinese size", "Китайский шрифт"),
+            (A::RuSize, true) => l.t("俄文", "Russian", "Русский"),
+            (A::RuSize, false) => l.t("俄文字号", "Russian size", "Русский шрифт"),
+            (A::TextAlpha, true) => l.t("文字", "Text", "Текст"),
+            (A::TextAlpha, false) => l.t("文字不透明度", "Text opacity", "Видимость текста"),
+            (A::BgAlpha, true) => l.t("背景", "Background", "Фон"),
+            (A::BgAlpha, false) => l.t("背景不透明度", "Background opacity", "Видимость фона"),
             _ => unreachable!(),
-        }
+        };
+        let value = if matches!(a, A::TextAlpha | A::BgAlpha) {
+            format!("{}%", level.value)
+        } else {
+            level.value.to_string()
+        };
+        (label, level.fraction(), value)
     }
     fn number(&self, b: R, value: &str) {
         let p = self.p;
@@ -347,15 +328,31 @@ impl View<'_> {
         let (s, p) = (self.s, self.p);
         let x = t.x + t.w * v.clamp(0., 1.);
         let y = t.cy();
-        let active = self.hot == Some(a) || self.down == Some(a);
+        let active = self.hot == Some(a) || self.down == Some(a) || self.focus == Some(a);
         let thickness = 6.;
         let bar = r(t.x, y - thickness / 2., t.w, thickness);
         s.round(bar, 3., p.track);
-        s.round(r(bar.x, bar.y, x - t.x, bar.h), 3., p.accent);
+        let filled = r(bar.x, bar.y, x - t.x, bar.h);
+        if p.needs_edge {
+            s.round(filled, 3., p.accent);
+            s.round(filled.inset(1.), 2., p.fill);
+        } else {
+            s.round(filled, 3., p.fill);
+        }
         if active {
             s.dot(x, y, 13., alpha(p.accent, 0.22));
         }
-        s.dot(x, y, 7., p.text);
+        if self.focus == Some(a) {
+            s.dot(x, y, 11., p.accent);
+            s.dot(x, y, 9.5, p.card);
+        }
+        if self.m.p.ui_mode == crate::config::UiMode::Light {
+            s.dot(x, y + 1., 8.5, 0x14101930);
+            s.dot(x, y, 8., 0xffb6bac6);
+            s.dot(x, y, 7.2, 0xffffffff);
+        } else {
+            s.dot(x, y, 7., p.text);
+        }
         self.hit(a, r(t.x - 10., y - 18., t.w + 20., 36.), t);
     }
 }

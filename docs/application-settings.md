@@ -1,6 +1,10 @@
 # Rust desktop controls
 
-Use **Appearance → Reset** to restore caption styling, size and position on the same display as the main window. The main window can be minimized without affecting the overlay or audio. Closing it exits the application.
+Open **Theme** just above the language selector. Choose **Light** or **Dark**, then select one of seven accent colors or use the palette button for a custom RGB color. The controls change immediately. Your caption text, outline and background stay the same. The main application remembers your choice. Demos and WAV replays leave saved preferences untouched.
+
+In the theme menu, use Tab to move between groups and the left and right arrows to change a selection. Esc closes the menu. Click the thumb of a slider or use Tab to focus it. The arrow keys move one step, Shift with an arrow moves five steps, and Home and End jump to the limits.
+
+Use **Caption style → Reset** to restore caption styling, size and position on the same display as the main window. The main window can be minimized without affecting the overlay or audio. Closing it exits the application.
 
 **Microphone** selects the input. **Speech & translation** manages translation devices, smart segmentation and pretranslation. **Files & diagnostics** opens the SRT folders, checks models and exports today's logs and subtitles to Downloads. Ctrl+H toggles the window even without speech, Ctrl+L clears the text and keeps the window, F8 starts or stops a session and Ctrl+Q exits.
 

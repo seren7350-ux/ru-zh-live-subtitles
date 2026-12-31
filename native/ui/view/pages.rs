@@ -16,7 +16,6 @@ impl View<'_> {
                 "Start listening on launch",
                 "Запускать запись при открытии",
             ),
-            m.p.auto_start,
             true,
         );
         self.section(if m.active() {
@@ -52,7 +51,12 @@ impl View<'_> {
                 continue;
             }
             if self.hot == Some(a) && enabled {
-                s.round(row.inset(vinyl::INNER), vinyl::CONTROL, self.p.hover);
+                let fill = if self.down == Some(a) {
+                    self.p.wash
+                } else {
+                    self.p.subtle
+                };
+                s.round(row.inset(vinyl::INNER), vinyl::CONTROL, fill);
             }
             if i > 0 {
                 s.rect(r(b.x + 20., row.y, b.w - 40., 1.), self.p.line);
@@ -195,7 +199,6 @@ impl View<'_> {
             0.,
             A::Smart,
             l.t("智能断句", "Smart segmentation", "Умное деление на фразы"),
-            p.captions.smart_segments,
             true,
         );
         self.setting(
@@ -207,7 +210,6 @@ impl View<'_> {
                 "Prepare translation early",
                 "Готовить перевод заранее",
             ),
-            p.captions.pretranslate,
             true,
         );
         self.note(l.t(

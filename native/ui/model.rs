@@ -2,7 +2,12 @@ use super::{
     overlay::{Screen, nearest, rect, screens},
     paint::{Icon, R},
 };
-use crate::{audio::Device, config::Prefs, mt::Runtime, worker::Stats};
+use crate::{
+    audio::Device,
+    config::{Accent, Prefs, UiMode},
+    mt::Runtime,
+    worker::Stats,
+};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Lang {
     Zh,
@@ -47,7 +52,7 @@ impl Page {
     ];
     pub fn title(self, l: Lang) -> &'static str {
         match self {
-            Self::Style => l.t("字幕样式", "Appearance", "Вид субтитров"),
+            Self::Style => l.t("字幕样式", "Caption style", "Вид субтитров"),
             Self::Mic => l.t("麦克风", "Microphone", "Микрофон"),
             Self::Engine => l.t("识别与翻译", "Speech & translation", "Речь и перевод"),
             Self::Files => l.t("文件与诊断", "Files & diagnostics", "Файлы и проверка"),
@@ -70,6 +75,10 @@ pub enum Action {
     CloseWindow,
     Page(Page),
     Language(&'static str),
+    Theme,
+    UiMode(UiMode),
+    Accent(Accent),
+    CustomAccent,
     Start,
     Hide,
     Clear,
@@ -102,6 +111,50 @@ pub enum Action {
     Scroll,
 }
 impl Action {
+    /// The same bounds and rounding drive the track, label, pointer and keyboard.
+    pub fn slider(self, p: &Prefs) -> Option<Slider> {
+        let (min, max, value) = match self {
+            Self::Size => (16, 72, p.chinese_font_size),
+            Self::RuSize => (10, 48, p.russian_font_size),
+            Self::TextAlpha => (0, 100, (p.text_opacity * 100.).round() as i32),
+            Self::BgAlpha => (0, 100, (p.opacity * 100.).round() as i32),
+            _ => return None,
+        };
+        Some(Slider { min, max, value })
+    }
+    pub fn set_level(self, p: &mut Prefs, value: i32) -> bool {
+        let Some(level) = self.slider(p) else {
+            return false;
+        };
+        let value = value.clamp(level.min, level.max);
+        if value == level.value {
+            return false;
+        }
+        match self {
+            Self::Size => p.chinese_font_size = value,
+            Self::RuSize => p.russian_font_size = value,
+            Self::TextAlpha => p.text_opacity = value as f64 / 100.,
+            Self::BgAlpha => p.opacity = value as f64 / 100.,
+            _ => return false,
+        }
+        true
+    }
+    pub fn toggle_value(self, p: &Prefs) -> Option<bool> {
+        Some(match self {
+            Self::Russian => p.show_russian,
+            Self::Double => p.captions.layout == "double",
+            Self::AutoHeight => p.window_rect.is_none_or(|r| r[3] == 0),
+            Self::Outline => p.text_outline,
+            Self::AutoStroke => p.auto_outline_color,
+            Self::AutoStart => p.auto_start,
+            Self::Smart => p.captions.smart_segments,
+            Self::Pretranslate => p.captions.pretranslate,
+            _ => return None,
+        })
+    }
+    pub fn theme_option(self) -> bool {
+        matches!(self, Self::UiMode(_) | Self::Accent(_) | Self::CustomAccent)
+    }
     pub fn drag(self) -> bool {
         matches!(
             self,
@@ -109,6 +162,20 @@ impl Action {
         )
     }
 }
+pub struct Slider {
+    pub min: i32,
+    pub max: i32,
+    pub value: i32,
+}
+impl Slider {
+    pub fn fraction(&self) -> f32 {
+        (self.value - self.min) as f32 / (self.max - self.min) as f32
+    }
+    pub fn at(&self, fraction: f32) -> i32 {
+        self.min + (fraction.clamp(0., 1.) * (self.max - self.min) as f32).round() as i32
+    }
+}
+
 #[derive(Copy, Clone)]
 pub struct Hit {
     pub action: Action,
@@ -136,6 +203,7 @@ pub enum Notice {
 pub struct Model {
     pub p: Prefs,
     pub page: Page,
+    pub theme_open: bool,
     pub phase: Phase,
     pub device: Runtime,
     pub inputs: Vec<Device>,
@@ -164,6 +232,7 @@ impl Model {
         Self {
             p,
             page: Page::Style,
+            theme_open: false,
             phase: Phase::Idle,
             device: Runtime::default(),
             inputs: vec![],

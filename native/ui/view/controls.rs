@@ -4,7 +4,7 @@ impl View<'_> {
     pub(super) fn button(&mut self, b: R, a: A, label: &str, icon: Icon, enabled: bool) {
         let p = self.p;
         let hot = enabled && self.hot == Some(a);
-        let down = enabled && self.down == Some(a);
+        let down = hot && self.down == Some(a);
         let fg = if !enabled {
             p.dim
         } else if down {
@@ -125,7 +125,8 @@ impl View<'_> {
         row
     }
 
-    pub(super) fn switch(&mut self, row: R, a: A, active: bool, enabled: bool) {
+    pub(super) fn switch(&mut self, row: R, a: A, enabled: bool) {
+        let active = a.toggle_value(&self.m.p).expect("toggle action");
         let p = self.p;
         let (width, height, knob) = (40., 24., 9.);
         let t = r(
@@ -135,20 +136,25 @@ impl View<'_> {
             height,
         );
         let hot = enabled && self.hot == Some(a);
-        let knob = if self.down == Some(a) && enabled {
+        let knob = if self.down == Some(a) && hot {
             knob - 1.
         } else if hot {
             knob + 0.65
         } else {
             knob
         };
-        let pos = if active {
-            t.right() - height / 2.
-        } else {
-            t.x + height / 2.
-        };
+        let progress = self
+            .switch_position
+            .filter(|(action, _)| *action == a)
+            .map_or(if active { 1. } else { 0. }, |(_, value)| value);
+        let pos = t.x + height / 2. + (width - height) * progress;
         let handle = if active && enabled {
-            self.s.pill(t, p.accent);
+            if p.needs_edge {
+                self.s.pill(t, p.accent);
+                self.s.pill(t.inset(1.), p.fill);
+            } else {
+                self.s.pill(t, p.fill);
+            }
             p.on_accent
         } else {
             self.s.pill(t, if hot { p.dim } else { p.track });
@@ -163,17 +169,21 @@ impl View<'_> {
             self.hit(a, area, track);
         }
     }
-    pub(super) fn setting(
-        &mut self,
-        b: R,
-        top: f32,
-        a: A,
-        label: &str,
-        active: bool,
-        enabled: bool,
-    ) {
+    pub(super) fn setting(&mut self, b: R, top: f32, a: A, label: &str, enabled: bool) {
+        if enabled && self.hot == Some(a) {
+            let hover = r(b.x, b.y + top, b.w, 52.).inset(4.);
+            self.s.round(
+                hover,
+                vinyl::PANEL - 4.,
+                if self.down == Some(a) {
+                    self.p.wash
+                } else {
+                    self.p.subtle
+                },
+            );
+        }
         let row = self.row(b, top, 52., label, 55., enabled);
-        self.switch(row, a, active, enabled);
+        self.switch(row, a, enabled);
     }
     pub(super) fn tabs(&mut self, b: R, items: &[(A, &str)], selected: A, enabled: bool) {
         let p = self.p;
@@ -182,7 +192,7 @@ impl View<'_> {
         } else {
             vinyl::PANEL
         };
-        self.s.round(b, rad, 0x43000000);
+        self.s.round(b, rad, p.segmented);
         let inset = 4.;
         let inner = rad - inset;
         let width = (b.w - 2. * inset) / items.len() as f32;
@@ -194,8 +204,13 @@ impl View<'_> {
                 b.h - 2. * inset,
             );
             let picked = selected == a;
-            if picked || self.hot == Some(a) && enabled {
-                self.s.round(button, inner, p.hover);
+            let hot = enabled && self.hot == Some(a);
+            if hot && self.down == Some(a) {
+                self.s.round(button, inner, p.wash);
+            } else if picked {
+                self.s.round(button, inner, p.selected);
+            } else if hot {
+                self.s.round(button, inner, p.subtle);
             }
             self.fit(
                 button.inset(1.),

@@ -2,13 +2,13 @@
 
 [中文](#中文) · [Русский](#русский) · [开发与验证](#开发与验证)
 
-![黑胶版主窗口与独立双语字幕窗 · Интерфейс «Винил» и отдельное окно субтитров](docs/design/vinyl-151.png)
+![浅色界面、主题色选择和独立双语字幕窗 · Светлая тема, цвет акцента и окно субтитров](docs/design/vinyl-152.png)
 
 ## 中文
 
-Windows 10/11 x64 离线课堂字幕。将俄语语音实时翻译为中文，置顶显示在 PowerPoint 等窗口上方。1.5.1 采用黑胶界面，使用 Rust 原生桌面程序，安装和运行均无需 Python。
+Windows 10/11 x64 离线课堂字幕。将俄语语音实时翻译为中文，置顶显示在 PowerPoint 等窗口上方。Rust 桌面版 1.5.2 支持深浅色切换和自定义主题色，安装和运行均无需 Python。
 
-[下载 1.5.1 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.1/RuZhSubtitles-1.5.1-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.1/SHA256SUMS.txt) · [安装与修复](docs/model-assets-setup.md)
+[下载 1.5.2 安装程序](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.2/RuZhSubtitles-1.5.2-Setup-x64.exe) · [SHA-256 校验值](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.2/SHA256SUMS.txt) · [安装与修复](docs/model-assets-setup.md)
 
 **升级**　退出旧版，运行安装程序并选择原目录。安装程序会校验并复用已有组件。若提示缺少文件，将列出的 ZIP 放到安装程序旁即可。
 
@@ -18,6 +18,12 @@ Windows 10/11 x64 离线课堂字幕。将俄语语音实时翻译为中文，�
 - [`deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip)
 - [`deps-silero-vad-0278f271d1644d40.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-silero-vad-0278f271d1644d40.zip)
 - [`deps-llama-cpu-16459663fbcc88d1.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-llama-cpu-16459663fbcc88d1.zip)
+
+### 界面外观
+
+在左下角语言选择器上方打开「界面外观」，选择浅色或深色，再选一种预设主题色或通过调色板自定义 RGB。默认沿用深色和紫色。程序会记住选择，字幕的文字、描边和背景颜色独立设置。
+
+点击滑块或按 Tab 聚焦后，可以用方向键微调。按住 Shift 每次调 5 档，Home 和 End 分别跳到最小值和最大值。
 
 ### 课堂使用
 
@@ -31,9 +37,9 @@ Silero VAD 和 GigaAM-v4 RNNT FP32 在 CPU 上运行。llama.cpp 使用 Hy-MT3-1
 
 ## Русский
 
-Автономные субтитры для Windows 10/11 x64 переводят русскую речь на китайский язык поверх слайдов PowerPoint. В версии 1.5.1 приложение на Rust получило тёмный интерфейс «Винил». Устанавливать Python не требуется.
+Автономные субтитры для Windows 10/11 x64 переводят русскую речь на китайский язык поверх слайдов PowerPoint. В версии 1.5.2 на Rust можно выбрать светлую или тёмную тему и настроить цвет акцента. Устанавливать Python не требуется.
 
-[Скачать установщик 1.5.1](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.1/RuZhSubtitles-1.5.1-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.1/SHA256SUMS.txt) · [Установка и восстановление](docs/model-assets-setup.md)
+[Скачать установщик 1.5.2](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.2/RuZhSubtitles-1.5.2-Setup-x64.exe) · [Контрольные суммы SHA-256](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v1.5.2/SHA256SUMS.txt) · [Установка и восстановление](docs/model-assets-setup.md)
 
 **Обновление.** Закройте предыдущую версию и выберите прежнюю папку при установке. Программа проверит имеющиеся компоненты. Если установщик запросит архивы, положите рядом с ним только указанные файлы.
 
@@ -43,6 +49,12 @@ Silero VAD 和 GigaAM-v4 RNNT FP32 在 CPU 上运行。llama.cpp 使用 Hy-MT3-1
 - [`deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-hy-mt3-q8_0-d2140d6c54ff8aa9.zip)
 - [`deps-silero-vad-0278f271d1644d40.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-silero-vad-0278f271d1644d40.zip)
 - [`deps-llama-cpu-16459663fbcc88d1.zip`](https://github.com/seren7350-ux/ru-zh-live-subtitles/releases/download/v0.6.0/deps-llama-cpu-16459663fbcc88d1.zip)
+
+### Оформление
+
+Нажмите «Оформление» над переключателем языка в левом нижнем углу. Выберите светлую или тёмную тему и один из семи цветов акцента либо задайте свой цвет в палитре RGB. По умолчанию используется тёмная тема с фиолетовым акцентом. Программа запомнит выбор. Цвет текста, обводка и фон субтитров настраиваются отдельно.
+
+Выберите ползунок мышью или клавишей Tab. Стрелки меняют значение на один шаг, а с Shift — на пять. Home и End устанавливают минимальное и максимальное значения.
 
 ### На занятии
 

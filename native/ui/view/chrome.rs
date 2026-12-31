@@ -14,6 +14,7 @@ impl View<'_> {
             let slot = r(margin, top + i as f32 * step, inner_w, (step - 4.).min(40.));
             self.nav_item(page, slot, full);
         }
+        self.theme_button(full);
         let lang = r(
             margin,
             body - vinyl::HEADER_HEIGHT,
@@ -68,12 +69,18 @@ impl View<'_> {
             s.round(
                 b,
                 vinyl::PANEL,
-                if active { 0xff252529 } else { 0x10ffffff },
+                if self.down == Some(a) && hot {
+                    p.wash
+                } else if active {
+                    p.nav
+                } else {
+                    p.subtle
+                },
             );
         }
         let fg = if active || hot { p.text } else { p.muted };
         let ico = if full { r(b.x + 11., b.y, 20., b.h) } else { b };
-        s.icon(ico, page.glyph(), 19, fg);
+        s.icon(ico, page.glyph(), 19, if active { p.accent } else { fg });
         if full {
             let label = r(b.x + 40., b.y, b.w - 45., b.h);
             self.fit(label, page.title(l), self.font(15, active), fg, 0);
@@ -178,8 +185,8 @@ impl View<'_> {
         let bar = vinyl::Bar::new(self.w, self.h, self.x, self.cw, self.l);
         s.round(bar.dock, vinyl::PANEL, p.card);
         let tile = bar.artwork();
-        s.gradient(tile, vinyl::CONTROL, 0xffe8cafa, 0xff8551c2);
-        s.icon(tile, Icon::Wave, 25, 0xff241436);
+        s.gradient(tile, vinyl::CONTROL, p.art[0], p.art[1]);
+        s.icon(tile, Icon::Wave, 25, 0xff191721);
         self.status(
             tile.right() + 12.,
             bar.dock.right() - vinyl::PAD,
@@ -221,19 +228,25 @@ impl View<'_> {
             Phase::Stopping => (l.t("停止中", "Stopping", "Остановка"), Icon::Stop),
         };
         let active = m.active();
-        let fill = if active { p.stop } else { p.accent };
-        let ink = p.on_accent;
+        let fill = if active { p.stop } else { p.fill };
+        let ink = if active { p.on_stop } else { p.on_accent };
         let radius = vinyl::PANEL;
         s.round(run, radius, fill);
-        if self.down == Some(A::Start) || self.hot == Some(A::Start) {
+        if !active && p.needs_edge {
+            s.border(run.inset(0.5), radius - 0.5, 1., p.accent);
+        }
+        if self.hot == Some(A::Start) {
             s.round(
                 run,
                 radius,
-                if self.down.is_some() {
-                    0x24000000
-                } else {
-                    0x22ffffff
-                },
+                alpha(
+                    if ink == 0xffffffff { 0 } else { 0xffffff },
+                    if self.down == Some(A::Start) {
+                        0.14
+                    } else {
+                        0.07
+                    },
+                ),
             );
         }
         let key = vinyl::keycap(run);
@@ -249,7 +262,12 @@ impl View<'_> {
         s.icon(r(start, run.y, 20., run.h), icon, 20, ink);
         s.text(r(start + 26., run.y, tw + 2., run.h), title, face, ink, 0);
         if show_key {
-            s.round(key, vinyl::CONTROL, alpha(ink, 0.14));
+            let cap = if ink == 0xffffffff {
+                0x1a000000
+            } else {
+                0x36ffffff
+            };
+            s.round(key, vinyl::CONTROL, cap);
             s.text(key, "F8", Font::ui(13, true), ink, 1);
         }
         if m.phase != Phase::Stopping {

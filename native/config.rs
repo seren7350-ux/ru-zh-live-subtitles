@@ -19,9 +19,34 @@ impl Default for Captions {
         }
     }
 }
+/// Main-window preferences. The caption renderer uses its own text colours.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum UiMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Purple,
+    Blue,
+    Teal,
+    Green,
+    Amber,
+    Orange,
+    Pink,
+    Custom(u32),
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Prefs {
+    pub ui_mode: UiMode,
+    pub ui_accent: Accent,
     pub ui_language: String,
     pub auto_start: bool,
     pub show_russian: bool,
@@ -45,6 +70,8 @@ impl Default for Prefs {
         let locale =
             unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff;
         Self {
+            ui_mode: UiMode::default(),
+            ui_accent: Accent::default(),
             ui_language: match locale {
                 4 => "zh",
                 25 => "ru",
@@ -75,6 +102,18 @@ pub fn color(s: &str) -> Option<u32> {
         .then(|| u32::from_str_radix(&s[1..], 16).ok())
         .flatten()
 }
+/// Relative luminance of sRGB colours, ignoring the optional alpha byte.
+pub fn luminance(rgb: u32) -> f64 {
+    let c = |n: u32| {
+        let v = ((rgb >> n) & 255) as f64 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * c(16) + 0.7152 * c(8) + 0.0722 * c(0)
+}
 impl Prefs {
     pub fn foreground(&self, ru: bool) -> u32 {
         self.text_color
@@ -86,16 +125,7 @@ impl Prefs {
         if !self.auto_outline_color {
             return color(&self.outline_color).unwrap_or(0);
         }
-        let rgb = self.foreground(false);
-        let c = |n: u32| {
-            let v = ((rgb >> n) & 255) as f64 / 255.;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        if 0.2126 * c(16) + 0.7152 * c(8) + 0.0722 * c(0) > 0.179 {
+        if luminance(self.foreground(false)) > 0.179 {
             0
         } else {
             0xffffff
@@ -114,6 +144,9 @@ impl Prefs {
                 "chinese_font_size" => v.as_i64().is_some_and(|n| (16..=72).contains(&n)),
                 "russian_font_size" => v.as_i64().is_some_and(|n| (10..=48).contains(&n)),
                 "opacity" | "text_opacity" => v.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n)),
+                "ui_mode" => serde_json::from_value::<UiMode>(v.clone()).is_ok(),
+                "ui_accent" => serde_json::from_value::<Accent>(v.clone())
+                    .is_ok_and(|tone| !matches!(tone, Accent::Custom(c) if c > 0xffffff)),
                 "ui_language" => matches!(v.as_str(), Some("zh" | "ru" | "en")),
                 "translation_mode" => matches!(v.as_str(), Some("auto" | "cpu" | "shared")),
                 "text_color" | "outline_color" => v.as_str().and_then(color).is_some(),
@@ -315,6 +348,8 @@ mod tests {
             "window_rect":[-1000, 640, 900, 0]
         }});
         let p = Prefs::parse(doc).unwrap();
+        assert_eq!(p.ui_mode, UiMode::Dark);
+        assert_eq!(p.ui_accent, Accent::Purple);
         assert_eq!(p.main_rect, Some([-1310, 20, 900, 610]));
         assert_eq!(p.window_rect, Some([-1000, 640, 900, 0]));
         assert_eq!(p.ui_language, "ru");
@@ -322,6 +357,38 @@ mod tests {
         assert!(!p.captions.pretranslate);
         assert_eq!(p.opacity, 0.);
         assert!(serde_json::to_value(p).unwrap().get("ui_look").is_none());
+    }
+    #[test]
+    fn ui_options_round_trip_and_bad_fields_fall_back_independently() {
+        for accent in [Accent::Purple, Accent::Teal, Accent::Custom(0x00a1ff)] {
+            let prefs = Prefs {
+                ui_mode: UiMode::Light,
+                ui_accent: accent,
+                text_color: Some("#ffaa11".into()),
+                ..Default::default()
+            };
+            let p = Prefs::parse(json!({"version": 1, "preferences": prefs})).unwrap();
+            assert_eq!(p.ui_mode, UiMode::Light);
+            assert_eq!(p.ui_accent, accent);
+            assert_eq!(p.foreground(false), 0xffaa11);
+        }
+        for malformed in [
+            json!({"custom": -1}),
+            json!({"custom": 16777216}),
+            json!("other"),
+            json!(true),
+        ] {
+            let p = Prefs::parse(json!({"version":1,"preferences":{"ui_accent":malformed, "ui_mode":"light", "show_russian":true}})).unwrap();
+            assert_eq!(p.ui_mode, UiMode::Light);
+            assert_eq!(p.ui_accent, Accent::Purple);
+            assert!(p.show_russian);
+        }
+        let p = Prefs::parse(
+            json!({"version":1,"preferences":{"ui_mode":"unknown", "ui_accent":"blue"}}),
+        )
+        .unwrap();
+        assert_eq!(p.ui_mode, UiMode::Dark);
+        assert_eq!(p.ui_accent, Accent::Blue);
     }
     #[test]
     fn migration_keeps_valid_fields() {

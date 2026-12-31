@@ -1,3 +1,5 @@
+mod appearance;
+mod interaction;
 use super::{
     model::{Action as A, Hit, Model, Notice, Page, Phase},
     overlay::{self, Overlay},
@@ -15,6 +17,7 @@ use crate::{
 };
 use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use interaction::SwitchMotion;
 use std::{
     fs,
     path::PathBuf,
@@ -41,6 +44,7 @@ enum Reply {
 #[derive(Clone, Copy)]
 pub enum Dialog {
     Color(bool, u32),
+    Accent(u32),
     Reset,
 }
 pub struct App {
@@ -70,6 +74,7 @@ pub struct App {
     hot: Option<A>,
     focus: Option<A>,
     press: Option<Hit>,
+    switch_motion: Option<SwitchMotion>,
     pub dialog: Option<Dialog>,
     last_rect: Option<[i32; 4]>,
     input_ready: bool,
@@ -112,6 +117,7 @@ impl App {
             hot: None,
             focus: None,
             press: None,
+            switch_motion: None,
             dialog: None,
             last_rect: None,
             input_ready: false,
@@ -430,6 +436,12 @@ impl App {
         if self.closing {
             return;
         }
+        if let Some(motion) = &self.switch_motion {
+            self.dirty = true;
+            if motion.done() {
+                self.switch_motion = None;
+            }
+        }
         let elapsed = self.since.elapsed().as_secs();
         if self.m.active() && self.m.elapsed != elapsed {
             self.m.elapsed = elapsed;
@@ -566,6 +578,9 @@ impl App {
                 self.press.map(|h| h.action),
                 self.scroll,
             );
+            if let Some(motion) = &self.switch_motion {
+                v.switch_position = Some(motion.sample());
+            }
             if v.render().is_err() {
                 // EndDraw may signal loss of a target after a display change.
                 // Retain interaction state and bind a fresh DIB on the next tick.
@@ -607,7 +622,7 @@ impl App {
     pub fn draggable_header(&self, x: i32, y: i32) -> bool {
         let scale = self.surface.as_ref().map_or(1., |s| s.scale);
         let (x, y) = (x as f32 / scale, y as f32 / scale);
-        (0. ..view::HEAD).contains(&y) && self.hit(x, y).is_none()
+        !self.m.theme_open && (0. ..view::HEAD).contains(&y) && self.hit(x, y).is_none()
     }
     pub fn leave(&mut self) {
         if self.hot.take().is_some() {
@@ -629,14 +644,28 @@ impl App {
         }
         match msg {
             WM_LBUTTONDOWN => {
+                if self.m.theme_open && hit.is_none() {
+                    if let Some(s) = &self.surface
+                        && !view::theme_bounds(s.size().1).contains(x, y)
+                    {
+                        self.dismiss_theme(false);
+                    }
+                    self.paint();
+                    return;
+                }
                 self.focus = None;
-                self.press = hit;
+                // Translate the captured track by the grab offset, leaving the
+                // hit targets themselves untouched. Bare-track clicks still seek.
+                self.press = hit.map(|h| self.grab(h, x, y));
                 self.dirty = true;
-                if let Some(h) = hit {
+                if let Some(h) = self.press {
                     unsafe {
                         SetCapture(self.hwnd);
                     }
                     if h.action.drag() {
+                        if h.action != A::Scroll {
+                            self.focus = Some(h.action);
+                        }
                         self.adjust(h, x, y);
                     }
                 }
@@ -654,42 +683,30 @@ impl App {
                     ReleaseCapture();
                 }
                 self.dirty = true;
-                if let Some(h) = down
-                    && Some(h.action) == hot
-                    && !h.action.drag()
-                {
-                    self.act(h.action);
+                if let Some(h) = down {
+                    if h.action.drag() {
+                        self.adjust(h, x, y);
+                    } else if Some(h.action) == hot {
+                        self.act(h.action);
+                    }
                 }
             }
             _ => {}
         }
         self.paint();
     }
-    fn adjust(&mut self, h: Hit, x: f32, y: f32) {
-        let v = ((x - h.track.x) / h.track.w).clamp(0., 1.);
-        let p = &mut self.m.p;
-        match h.action {
-            A::Size => p.chinese_font_size = 16 + (v * 56.).round() as i32,
-            A::RuSize => p.russian_font_size = 10 + (v * 38.).round() as i32,
-            A::TextAlpha => p.text_opacity = (v as f64 * 100.).round() / 100.,
-            A::BgAlpha => p.opacity = (v as f64 * 100.).round() / 100.,
-            A::Scroll => {
-                self.scroll = ((y - h.track.y) / h.track.h).clamp(0., 1.) * self.limit;
-                self.dirty = true;
-                return;
-            }
-            _ => return,
-        }
-        self.mark();
-    }
-
     pub fn wheel(&mut self, delta: i16) {
+        if self.m.theme_open {
+            return;
+        }
         self.scroll = (self.scroll - 52. * delta as f32 / 120.).clamp(0., self.limit);
         self.hot = None;
         self.dirty = true;
         self.paint();
     }
     fn page(&mut self, page: Page) {
+        self.dismiss_theme(false);
+        self.switch_motion = None;
         self.m.page = page;
         self.scroll = 0.;
         self.focus = None;
@@ -700,8 +717,14 @@ impl App {
         }
     }
     fn act(&mut self, a: A) {
+        if a == A::Theme || a.theme_option() {
+            self.theme_action(a);
+            return;
+        }
+        self.dismiss_theme(false);
         self.m.notice = None;
         self.dirty = true;
+        let start = a.toggle_value(&self.m.p);
         let current = self.m.window();
         match a {
             A::Minimize => unsafe {
@@ -842,11 +865,18 @@ impl App {
                     }
                     _ => return,
                 }
+                if let Some(was) = start {
+                    self.switch_motion = SwitchMotion::begin(a, was, self.switch_motion.as_ref());
+                }
                 self.mark();
             }
         }
     }
     pub fn key(&mut self, key: u16, ctrl: bool, shift: bool) {
+        if self.m.theme_open && !ctrl && self.theme_key(key, shift) {
+            self.paint();
+            return;
+        }
         match (key, ctrl) {
             (VK_F8, _) | (VK_SPACE, true) => self.act(A::Start),
             (VK_ESCAPE, _) => unsafe {
@@ -863,6 +893,7 @@ impl App {
                 self.page(pages[(at + if shift { pages.len() - 1 } else { 1 }) % pages.len()]);
             }
             (VK_TAB, false) => {
+                self.hot = None;
                 let hits = self
                     .hits
                     .iter()
@@ -896,30 +927,23 @@ impl App {
                     self.act(a);
                 }
             }
-            (VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT, _) => {
-                let dir = if key == VK_UP || key == VK_RIGHT {
-                    1
-                } else {
-                    -1
-                };
-                let p = &mut self.m.p;
-                match self.focus {
-                    Some(A::Size) => {
-                        p.chinese_font_size = (p.chinese_font_size + dir).clamp(16, 72)
+            (VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END, _) => {
+                if !self.adjust_key(key, shift) {
+                    match key {
+                        VK_HOME => self.scroll = 0.,
+                        VK_END => self.scroll = self.limit,
+                        _ => {
+                            self.wheel(if matches!(key, VK_UP | VK_RIGHT) {
+                                120
+                            } else {
+                                -120
+                            });
+                            return;
+                        }
                     }
-                    Some(A::RuSize) => {
-                        p.russian_font_size = (p.russian_font_size + dir).clamp(10, 48)
-                    }
-                    Some(A::TextAlpha) => {
-                        p.text_opacity = (p.text_opacity + dir as f64 * 0.01).clamp(0., 1.)
-                    }
-                    Some(A::BgAlpha) => p.opacity = (p.opacity + dir as f64 * 0.01).clamp(0., 1.),
-                    _ => {
-                        self.wheel(dir as i16 * 120);
-                        return;
-                    }
+                    self.hot = None;
+                    self.dirty = true;
                 }
-                self.mark();
             }
             (VK_PRIOR, _) => self.wheel(720),
             (VK_NEXT, _) => self.wheel(-720),
@@ -932,11 +956,17 @@ impl App {
             return;
         }
         let Some(color) = result else { return };
-        let p = &mut self.m.p;
         match dialog {
-            Dialog::Color(true, _) => p.outline_color = format!("#{color:06x}"),
-            Dialog::Color(false, _) => p.text_color = Some(format!("#{color:06x}")),
+            Dialog::Accent(_) => {
+                self.change_ui(None, Some(crate::config::Accent::Custom(color)));
+                self.paint();
+                return;
+            }
+            Dialog::Color(true, _) => self.m.p.outline_color = format!("#{color:06x}"),
+            Dialog::Color(false, _) => self.m.p.text_color = Some(format!("#{color:06x}")),
             Dialog::Reset => {
+                let p = &mut self.m.p;
+                self.switch_motion = None;
                 if self.m.page == Page::Style {
                     self.m.reset_style(self.last_rect);
                 } else if self.m.page == Page::Mic {
@@ -978,7 +1008,7 @@ pub fn dialog(hwnd: HWND, action: Dialog, lang: super::model::Lang) -> Option<u3
             };
             (result == IDYES).then_some(0)
         }
-        Dialog::Color(_, initial) => {
+        Dialog::Color(_, initial) | Dialog::Accent(initial) => {
             let mut palette = [0xffffff; 16];
             let mut cc = CHOOSECOLORW {
                 lStructSize: size_of::<CHOOSECOLORW>() as u32,

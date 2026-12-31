@@ -27,6 +27,10 @@ pub enum Icon {
     Help,
     Exit,
     Wave,
+    Sun,
+    Moon,
+    ChevronUp,
+    ChevronDown,
     None,
 }
 
@@ -249,6 +253,25 @@ impl Path {
                     self.poly(&[(x, 12. - half), (x, 12. + half)]);
                 }
             }
+            Sun => {
+                self.circle(12., 12., 4.5);
+                for i in 0..8 {
+                    let (y, x) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                    self.poly(&[
+                        (12. + 7.5 * x, 12. + 7.5 * y),
+                        (12. + 10. * x, 12. + 10. * y),
+                    ]);
+                }
+            }
+            Moon => {
+                self.begin(20.9, 14.3);
+                self.cubic([15.1, 16.8, 8.1, 10.4, 10.1, 3.2]);
+                self.cubic([5.9, 4.1, 2.9, 7.9, 3.0, 12.3]);
+                self.cubic([3.2, 22.6, 17.8, 24.8, 20.9, 14.3]);
+                self.end(true);
+            }
+            ChevronUp => self.poly(&[(5., 15.), (12., 8.), (19., 15.)]),
+            ChevronDown => self.poly(&[(5., 9.), (12., 16.), (19., 9.)]),
             None => {}
         }
     }
@@ -259,8 +282,28 @@ impl Paths {
         use Icon::*;
         let mut paths = vec![];
         for symbol in [
-            Captions, Mic, Translate, Folder, Keyboard, Reset, Refresh, Erase, Eye, EyeOff, Stop,
-            Cancel, Check, Palette, Download, Help, Exit, Wave,
+            Captions,
+            Mic,
+            Translate,
+            Folder,
+            Keyboard,
+            Reset,
+            Refresh,
+            Erase,
+            Eye,
+            EyeOff,
+            Stop,
+            Cancel,
+            Check,
+            Palette,
+            Download,
+            Help,
+            Exit,
+            Wave,
+            Sun,
+            Moon,
+            ChevronUp,
+            ChevronDown,
         ] {
             let path = unsafe { factory.CreatePathGeometry()? };
             let sink = Path(unsafe { path.Open()? });

@@ -520,6 +520,14 @@ mod tests {
             let pixels = overlay.surface.read_pixels();
             assert_eq!(pixels[0] >> 24, 1);
             assert!(pixels.iter().any(|v| v >> 24 == 255));
+            p.ui_mode = crate::config::UiMode::Light;
+            p.ui_accent = crate::config::Accent::Custom(0xffbb00);
+            overlay.draw(&p);
+            overlay.surface.finish()?;
+            assert!(
+                pixels == overlay.surface.read_pixels(),
+                "UI palette leaked into {name} captions"
+            );
             if let Some(path) = &dest {
                 let mut file = std::fs::File::create_new(path.join(format!("{name}.bgra")))?;
                 file.write_all(

@@ -4,7 +4,7 @@ use super::{
     view::{FOOT, HEAD, View},
     vinyl,
 };
-use crate::config::Prefs;
+use crate::config::{Accent, Prefs, UiMode};
 
 #[test]
 fn vinyl_only_pairs_unsaved_windows_on_displays_with_room() {
@@ -109,7 +109,13 @@ fn scaled_windows_have_disjoint_controls_and_working_scroll() {
         m.p.show_russian = russian;
         m.p.text_outline = outline;
         m.p.auto_outline_color = automatic;
-        for classic in [false, true] {
+        for (classic, mode) in [
+            (false, UiMode::Dark),
+            (true, UiMode::Dark),
+            (false, UiMode::Light),
+            (true, UiMode::Light),
+        ] {
+            m.p.ui_mode = mode;
             for (width, height, scale) in [
                 (946., 707., 1.),
                 (660., 438., 1.),
@@ -275,7 +281,86 @@ fn scaled_windows_have_disjoint_controls_and_working_scroll() {
             }
         }
     }
-    assert_eq!(checked, 1080);
+    assert_eq!(checked, 2160);
+}
+
+#[test]
+fn theme_controls_are_on_screen_and_isolate_all_underlying_settings() {
+    let mut m = Model::new(Prefs::default(), "subtitles".into(), false);
+    for (w, h, scale) in [
+        (675., 477., 1.),
+        (685., 445., 1.5),
+        (780., 504., 1.25),
+        (1092., 742., 1.75),
+        (960., 730., 2.),
+    ] {
+        let s = Surface::new((w * scale) as i32, (h * scale) as i32, scale).unwrap();
+        for lang in ["zh", "en", "ru"] {
+            m.p.ui_language = lang.into();
+            for mode in [UiMode::Light, UiMode::Dark] {
+                m.p.ui_mode = mode;
+                m.theme_open = false;
+                let mut closed = View::new(&s, &m, None, None, None, 0.);
+                closed.render().unwrap();
+                assert!(closed.hits.iter().any(|hit| hit.action == Action::Theme));
+                assert!(!closed.hits.iter().any(|hit| hit.action.theme_option()));
+                m.theme_open = true;
+                for tone in [Accent::Green, Accent::Custom(0xffffff)] {
+                    m.p.ui_accent = tone;
+                    let mut v = View::new(&s, &m, None, Some(Action::CustomAccent), None, 0.);
+                    v.render().unwrap();
+                    assert!(s.trimmed().is_empty(), "truncated {lang} at {w} x {h}");
+                    let menu = super::view::theme_bounds(s.size().1);
+                    assert!(menu.y > HEAD && menu.right() < w && menu.bottom() < h - FOOT);
+                    assert_eq!(
+                        v.hits
+                            .iter()
+                            .filter(|hit| hit.action.theme_option())
+                            .count(),
+                        Accent::ALL.len() + 3
+                    );
+                    for (index, hit) in v.hits.iter().enumerate() {
+                        assert!(!hit.body);
+                        let area = hit.area;
+                        if hit.action.theme_option() {
+                            assert!(area.x >= menu.x && area.right() <= menu.right());
+                            assert!(area.y >= menu.y && area.bottom() <= menu.bottom());
+                        } else {
+                            assert!(matches!(
+                                hit.action,
+                                Action::Minimize | Action::CloseWindow | Action::Theme
+                            ));
+                        }
+                        for earlier in &v.hits[..index] {
+                            assert!(!earlier.area.contains(area.cx(), area.cy()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn slider_steps_round_trip_and_clamp_at_both_ends() {
+    let mut p = Prefs::default();
+    for action in [
+        Action::Size,
+        Action::RuSize,
+        Action::TextAlpha,
+        Action::BgAlpha,
+    ] {
+        let level = action.slider(&p).unwrap();
+        for value in level.min..=level.max {
+            action.set_level(&mut p, value);
+            let current = action.slider(&p).unwrap();
+            assert_eq!(current.value, value);
+            assert_eq!(current.at(current.fraction()), value);
+            assert!(!action.set_level(&mut p, value));
+        }
+        assert_eq!(level.at(-0.5), level.min);
+        assert_eq!(level.at(1.5), level.max);
+    }
 }
 
 #[test]
@@ -370,6 +455,8 @@ fn style_reset_repositions_on_main_display_and_keeps_session_options() {
         auto_start: false,
         translation_mode: "cpu".into(),
         microphone_name: "Mic".into(),
+        ui_mode: UiMode::Light,
+        ui_accent: Accent::Teal,
         main_rect: Some(original_main),
         window_rect: Some([20, 30, 560, 400]),
         ..Default::default()
@@ -388,6 +475,8 @@ fn style_reset_repositions_on_main_display_and_keeps_session_options() {
     assert_eq!(m.p.captions.layout, "double");
     assert_eq!(m.p.text_color, None);
     assert_eq!(m.p.main_rect, Some(original_main));
+    assert_eq!(m.p.ui_mode, UiMode::Light);
+    assert_eq!(m.p.ui_accent, Accent::Teal);
     assert_eq!(m.p.microphone_name, "Mic");
     assert_eq!(m.p.translation_mode, "cpu");
     assert!(!m.p.auto_start && !m.p.captions.smart_segments && !m.p.captions.pretranslate);

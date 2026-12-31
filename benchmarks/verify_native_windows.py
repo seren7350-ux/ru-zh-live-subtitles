@@ -259,6 +259,38 @@ class Probe:
         assert gui.GetWindowRect(self.caption) == before
         assert gui.IsWindowVisible(self.caption) == present
 
+    def appearance(self, *, test_keyboard=False):
+        """Exercise the real popover without changing the caller's desktop or prefs."""
+        main = self.main
+        height = gui.GetClientRect(main)[3] / (user.GetDpiForWindow(main) / 96)
+        windows = [gui.GetWindowRect(h) for h in (main, self.caption)]
+
+        def press(key):
+            gui.SendMessage(main, c.WM_KEYDOWN, key, 0)
+            gui.SendMessage(main, c.WM_KEYUP, key, 0)
+
+        before = fingerprint(main)
+        self.click(36, height - 156)
+        self.click(105, height - 298)  # Light
+        light = fingerprint(main)
+        self.click(85, height - 217)   # Blue
+        assert light != fingerprint(main)
+        press(c.VK_ESCAPE)
+        assert not gui.IsIconic(main)
+        self.shortcut(0xBC)  # Clear keyboard focus.
+        assert before != fingerprint(main)
+        if test_keyboard:
+            # The five page buttons are followed by the appearance button.
+            for _ in range(6):
+                press(c.VK_TAB)
+            press(c.VK_RETURN)
+            for key in [c.VK_RIGHT, c.VK_DOWN, c.VK_LEFT, c.VK_ESCAPE]:
+                press(key)
+            self.shortcut(0xBC)
+            gui.SendMessage(main, 0x02a3, 0, 0)  # WM_MOUSELEAVE
+            assert not gui.IsIconic(main) and before == fingerprint(main)
+        assert windows == [gui.GetWindowRect(h) for h in (main, self.caption)]
+
     def verify_idle_and_start(self):
         # No speech, input device or worker is required to show the overlay.
         main, cap = self.main, self.caption
@@ -267,6 +299,7 @@ class Probe:
         assert not process.children()
         idle = fingerprint(cap)
         self.verify_pages()
+        self.appearance(test_keyboard=True)
         assert fingerprint(cap) == idle
         # Numeric shortcuts no longer change the window style.
         first = fingerprint(main)
@@ -366,6 +399,7 @@ class Probe:
             if self.args.wav:
                 assert any(p.name().lower() == "llama-server.exe" for p in processes)
             self.verify_pages()
+            self.appearance()
             assert processes and all(p.is_running() for p in processes)
             self.send(c.SC_MINIMIZE)
             wait(lambda: gui.IsIconic(main))

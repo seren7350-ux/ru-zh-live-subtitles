@@ -2,6 +2,8 @@
 
 [Win32 主窗口](../native/ui/mod.rs) 拥有任务栏按钮和系统菜单。[字幕层](../native/ui/overlay.rs) 是另一个无所有者的顶层窗口，设置 `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED`，不创建子控件。[鼠标交互](../native/ui/gesture.rs)使用屏幕坐标和非客户区命中测试，按下时记录初始矩形，拖动时重绘，释放后保存。透明背景保留最低一档非零 Alpha 用于命中测试。显示状态独立于识别会话，清屏只清除文字。背景不透明度为 0% 且没有可显示的字幕时，仅绘制一句等待提示，不产生字幕事件，也不写入 SRT。背景和文字均完全透明时仍收起窗口，避免拦截鼠标。最小化只改变主窗口的显示状态，消息循环仍接收识别和翻译事件并推进[阅读队列](../native/display/mod.rs)。点击关闭后停止采集、排空已确认结果，超时由主窗口所持的 Windows Job Object 终止工作进程树。
 
+[界面配色](../native/ui/theme.rs)独立于字幕文字和描边。主窗绘制[外观菜单](../native/ui/view/theme_menu.rs)，展开时隔离下方设置的鼠标命中与键盘焦点。更换模式和主题色时仅更新主窗并保存偏好，不触发字幕重新分页。开关动效使用现有窗口计时器，尊重 Windows 的动画效果设置。
+
 [绘图层](../native/ui/paint.rs)使用 Direct2D 绘制图形和控件图标，使用 DirectWrite 进行字体匹配、行宽测量和排版。主窗口根据显示器 DPI 排版，在不透明区域启用 ClearType。主窗口和字幕窗采用[同一连续圆角曲线](../native/ui/paint/continuous.rs)，外框与内嵌控件的间距由[黑胶界面尺寸](../native/ui/vinyl.rs)统一定义。字幕使用预乘 BGRA 和灰度抗锯齿，描边取自排版后的字形轮廓。半透明字幕将填充和描边一起合成，避免边缘叠加。两个窗口均使用 UpdateLayeredWindow 呈现，BitBlt 仅用于窗口打印与截图。中文优先使用本机 Noto Sans SC，缺少时依次检查思源黑体、微软雅黑等字体。英文与俄文优先使用 Segoe UI Variable Text 或 Segoe UI。应用不会在线下载字体。
 
 每次监听启动同一个 EXE 的 [worker](../native/worker.rs)。父进程先完成作业绑定，再通过标准输入发送会话配置。子进程通过标准输出逐行返回 JSON 事件。PortAudio 回调只检查输入并拷贝 512 个样本到有界队列。[识别](../native/speech/mod.rs)使用原有 Silero 和 GigaAM 图，保持样本时钟。[翻译](../native/mt/mod.rs)在独立线程串行访问本机 llama.cpp，每次启动重新生成鉴权值。GPU 预译按原文、上文、相邻译文、序号和后端代次匹配。主进程在确认原文和完成翻译时分别追加 [SRT](../native/archive.rs)，翻页不会二次归档。旧版偏好仍按 version 1 读取，主窗口和字幕窗口的位置分别保存。

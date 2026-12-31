@@ -4,6 +4,8 @@ mod appearance;
 mod chrome;
 mod controls;
 mod pages;
+mod theme_menu;
+pub(super) use theme_menu::theme_bounds;
 
 use super::{
     model::{Action as A, Hit, Lang, Model, Page, Phase},
@@ -36,6 +38,7 @@ pub struct View<'a> {
     hot: Option<A>,
     focus: Option<A>,
     down: Option<A>,
+    pub(super) switch_position: Option<(A, f32)>,
     scroll: f32,
     pub max: f32,
     w: f32,
@@ -64,12 +67,13 @@ impl<'a> View<'a> {
         Self {
             s,
             m,
-            p: super::theme::PALETTE,
+            p: Palette::new(&m.p),
             l,
             hits: vec![],
             hot,
             focus,
             down,
+            switch_position: None,
             scroll,
             max: 0.,
             w,
@@ -157,6 +161,12 @@ impl<'a> View<'a> {
         }
         self.window_buttons();
         self.footer();
+        if self.m.theme_open {
+            // Never pass clicks on the popover to settings underneath it.
+            self.hits
+                .retain(|h| matches!(h.action, A::Theme | A::Minimize | A::CloseWindow));
+            self.theme_menu();
+        }
         self.hints();
         self.s.finish()
     }
@@ -170,6 +180,7 @@ impl<'a> View<'a> {
                 A::Start
                 | A::Clear
                 | A::Hide
+                | A::Theme
                 | A::Page(_)
                 | A::Minimize
                 | A::CloseWindow
@@ -177,9 +188,23 @@ impl<'a> View<'a> {
                 | A::Refresh => vinyl::PANEL - 1.,
                 A::Language(_) => vinyl::PANEL - 5.,
                 A::Mode(_) => vinyl::CONTROL - 5.,
+                A::UiMode(_) => vinyl::CONTROL - 1.,
                 _ => vinyl::CONTROL - 1.,
             };
-            self.s.border(h.area.inset(1.), radius, 1.5, self.p.accent);
+            // Sliders and colour swatches draw their own circular focus cue.
+            if !h.action.drag() && !matches!(h.action, A::Accent(_) | A::CustomAccent | A::Color(_))
+            {
+                let ink = if h.action == A::Start {
+                    if self.m.active() {
+                        self.p.on_stop
+                    } else {
+                        self.p.on_accent
+                    }
+                } else {
+                    self.p.accent
+                };
+                self.s.border(h.area.inset(1.), radius, 1.5, ink);
+            }
             self.s.unclip();
         }
         let Some(h) = self
@@ -191,6 +216,9 @@ impl<'a> View<'a> {
         };
         let l = self.l;
         let tip = match h.action {
+            A::Theme if self.rail < 80. && !self.m.theme_open => {
+                l.t("界面外观", "Theme", "Оформление").to_owned()
+            }
             A::Page(page) if self.rail < 80. => page.title(l).to_owned(),
             A::Hide if self.compact_footer() && self.m.hidden => {
                 l.t("显示字幕", "Show captions", "Показать").to_owned()
@@ -203,7 +231,7 @@ impl<'a> View<'a> {
             _ => return,
         };
         let width = self.s.measure(self.font(14, false), &tip).ceil() + 24.;
-        let b = if matches!(h.action, A::Page(_)) {
+        let b = if matches!(h.action, A::Page(_) | A::Theme) {
             r(h.area.right() + 6., h.area.cy() - 16., width, 32.)
         } else {
             r(
@@ -213,7 +241,7 @@ impl<'a> View<'a> {
                 32.,
             )
         };
-        self.s.round(b, vinyl::CONTROL, 0xff393941);
+        self.s.round(b, vinyl::CONTROL, self.p.tip);
         self.txt(b, &tip, 14, false, 0xffffffff, 1);
     }
 }
