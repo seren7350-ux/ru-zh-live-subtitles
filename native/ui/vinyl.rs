@@ -149,13 +149,15 @@ impl Bar {
     }
 }
 
-/// A previous Mac build could save the paired caption but omit the main
-/// frame. Recover only an exact match to the computed first-run defaults.
-/// In particular, do not move or resize a customised caption.
+/// Older Mac profiles may have only the bottom, auto-height caption. The
+/// Dock can change the available height between launches. Anchor the missing
+/// frame to the saved top edge instead of moving the user's caption.
 #[cfg(target_os = "macos")]
 fn missing_main_frame(s: Screen, prefs: &Prefs) -> Option<[i32; 4]> {
-    let saved = prefs.window_rect?;
-    if prefs.main_rect.is_some() || saved[3] != 0 {
+    let [x, top, width, 0] = prefs.window_rect? else {
+        return None;
+    };
+    if prefs.main_rect.is_some() {
         return None;
     }
     let mut fresh = Prefs {
@@ -163,7 +165,25 @@ fn missing_main_frame(s: Screen, prefs: &Prefs) -> Option<[i32; 4]> {
         ..prefs.clone()
     };
     let initial = initial_pair(s, &mut fresh)?;
-    (fresh.window_rect == Some(saved)).then_some(initial)
+    let [expected_x, expected_top, expected_width, _] = fresh.window_rect?;
+    if x != expected_x || width != expected_width {
+        return None;
+    }
+    if top == expected_top {
+        return Some(initial);
+    }
+    // Allow minor shifts of the usable desktop, never infer from an
+    // arbitrarily repositioned or manually resized panel.
+    let inset = s.px(INSET as i32);
+    if (top - expected_top).abs() > inset || top >= s.y + s.h {
+        return None;
+    }
+    let gap = inset.min((top - s.y - s.px(MIN_FRAME_HEIGHT)) / 2);
+    if gap < s.px(4) {
+        return None;
+    }
+    let height = (top - s.y - 2 * gap).min(s.px(742));
+    Some([x, top - height - gap, width, height])
 }
 
 pub(super) fn placement(opts: &mut crate::config::Options) -> [i32; 4] {
@@ -222,13 +242,30 @@ mod tests {
         let original = p.window_rect.unwrap();
         assert_eq!(original, [210, 746, 1092, 0]);
         assert_eq!(missing_main_frame(screen, &p), Some(expected));
+        // The caption anchor stays fixed when the Dock changes its height.
+        for dh in [-10, -1, 1, 9] {
+            assert_eq!(
+                missing_main_frame(
+                    Screen {
+                        h: screen.h + dh,
+                        ..screen
+                    },
+                    &p
+                ),
+                Some(expected)
+            );
+        }
         assert_eq!(p.window_rect, Some(original));
         p.main_rect = Some([30, 110, 811, 480]);
         assert!(missing_main_frame(screen, &p).is_none());
         p.main_rect = None;
         for index in 0..4 {
             let mut custom = original;
-            custom[index] += if index == 3 { 150 } else { 1 };
+            custom[index] += match index {
+                1 => -90,
+                3 => 150,
+                _ => 1,
+            };
             p.window_rect = Some(custom);
             assert!(missing_main_frame(screen, &p).is_none());
             assert_eq!(p.window_rect, Some(custom));

@@ -11,6 +11,7 @@ def launch(exe: Path, profile: Path) -> list[int]:
     env.update(RU_ZH_DATA=str(profile), RU_ZH_FRAME_CHECK="1", RU_ZH_SUBTITLES=str(profile / "srt"))
     result = subprocess.run([exe, "live-overlay", "--no-auto-start", "--language", "zh"],
                             env=env, capture_output=True, text=True, check=True, timeout=15)
+    print(" ".join(s for s in result.stdout.splitlines() if s.startswith(("screen=", "frame="))), flush=True)
     frame = next(line for line in result.stdout.splitlines() if line.startswith("frame="))
     return json.loads(frame.removeprefix("frame="))
 
@@ -31,7 +32,9 @@ def check(exe: Path, profile: Path) -> None:
     # This is the exact kind of snapshot written by the first Mac build.
     initial["preferences"]["main_rect"] = None
     path.write_text(json.dumps(initial), encoding="utf8")
-    assert launch(exe, profile) == first
+    print("Migrating caption", caption, flush=True)
+    migrated = launch(exe, profile)
+    assert migrated == first, (migrated, first, caption)
     recovered = json.loads(path.read_bytes())["preferences"]
     assert recovered["main_rect"] == first and recovered["window_rect"] == caption
     print("Recovered missing main frame; caption unchanged")

@@ -64,9 +64,9 @@ jobs:
           python-version: '3.12'
       - name: Verify first launch, saved frames, and reference pagination
         run: |
-          python3 -B packaging/macos/check_frames.py target/debug/ru-zh-subtitles "$RUNNER_TEMP/frames"
           PYTHONPATH=src python3 -B -c 'from live_subtitles.gui.word_breaks import word_boundaries; assert word_boundaries("中文分词")'
           REFERENCE_PYTHON="$(command -v python3)" cargo test --locked reference::parity -- --ignored --nocapture
+          python3 -B packaging/macos/check_frames.py target/debug/ru-zh-subtitles "$RUNNER_TEMP/frames"
       - name: Build the standalone offline app
         if: github.event_name == 'push'
         env:

@@ -195,6 +195,13 @@ void rz_prepare(void) {
 }
 void rz_create(const int32_t *area,void **mainHandle,void **captionHandle) {
     @autoreleasepool {
+#ifdef RZ_UI_TEST
+        if (NSProcessInfo.processInfo.environment[@"RU_ZH_FRAME_CHECK"]) {
+            int32_t s[4]={0}; rz_screens(s,1);
+            printf("screen=[%d,%d,%d,%d] requested=[%d,%d,%d,%d]\n",
+                   s[0],s[1],s[2],s[3],area[0],area[1],area[2],area[3]);
+        }
+#endif
         NSUInteger style=NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|
                          NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable;
         NSRect frame=convert(area);
